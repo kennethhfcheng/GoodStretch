@@ -1,0 +1,1281 @@
+{
+  "appVersion": "4.1.0",
+  "updateRepo": "kennethhfcheng/GoodStretch",
+  "minNativeVersionCode": 410,
+  "exercises": {
+    "E01": {
+      "id": "E01",
+      "name": "Legs-Up-the-Wall 360° Breathing",
+      "category": "Mobility",
+      "target": "Supported breathing exercise",
+      "defaultHold": 60,
+      "defaultRest": 0,
+      "breathing": "Slow nasal inhale 4s (expand lower ribs 360° into hands) → long relaxed exhale 6s (let ribs drop & lower back melt flat).",
+      "cues": [
+        "Set hips ~15–20 cm from the wall with knees softly bent so hamstrings feel zero yank.",
+        "As you exhale, gently draw your heels down against the wall without sliding your feet."
+      ],
+      "mistake": "Scooting too close to the wall so tight hamstrings curl your tailbone off the floor.",
+      "regression": "Slide hips 5–10 cm further from the wall (deeper knee bend) or plant feet flat on the wall at 90/90.",
+      "primer": null,
+      "video": {
+        "id": "QdkE6Tdgpvk",
+        "start": 0,
+        "end": 45,
+        "channel": "Zack Henderson (PRI 90/90)",
+        "title": "90/90 Breathing For Back Health & Core",
+        "clipLabel": "0:00–0:45"
+      },
+      "deepDive": {
+        "id": "btWsyF_P4xE",
+        "channel": "Man Flow Yoga",
+        "title": "10-Min Deadlift Lower-Back Recovery"
+      },
+      "swaps": {
+        "extension": "Supported breathing exercise",
+        "flexion": "Use a comfortable knee bend and keep your back supported."
+      },
+      "cueShort": "Breathe into your ribs and let your back soften."
+    },
+    "E02": {
+      "id": "E02",
+      "name": "Supine Pelvic Tilts",
+      "category": "Mobility",
+      "target": "Lower lumbar segments, lumbopelvic awareness, deep lower abs",
+      "defaultHold": 2,
+      "defaultRest": 15,
+      "breathing": "Exhale softly as belt buckle tilts toward ribs and low back flattens; inhale smoothly back to neutral.",
+      "cues": [
+        "Imagine rolling a marble from tailbone toward belly button until low back softly kisses the mat.",
+        "Keep hips ON the floor, glutes mostly relaxed, and shoulders heavy."
+      ],
+      "mistake": "Pushing hard through the feet or lifting hips off the floor into a bridge.",
+      "regression": "Cut range in half — just a gentle 1–2 cm rock between neutral and lightly flattened.",
+      "primer": null,
+      "video": {
+        "id": "4IsHdPiDWik",
+        "start": 0,
+        "end": 16,
+        "channel": "E3 Rehab",
+        "title": "Hooklying Supine Pelvic Tilts",
+        "clipLabel": "0:00–0:16"
+      },
+      "deepDive": {
+        "id": "btWsyF_P4xE",
+        "channel": "Man Flow Yoga",
+        "title": "10-Min Deadlift Lower-Back Recovery"
+      },
+      "swaps": {
+        "extension": "Extension swap: Move neutral ↔ flat back only. Skip arching into a deep lumbar hollow.",
+        "flexion": "Keep range tiny and pain-free; stop before deep lumbar rounding."
+      },
+      "cueShort": "Exhale and tilt your belt buckle toward your ribs."
+    },
+    "E03": {
+      "id": "E03",
+      "name": "Knees-to-Chest Stretch",
+      "category": "Mobility",
+      "target": "Optional knees-to-chest stretch",
+      "defaultHold": 30,
+      "defaultRest": 15,
+      "breathing": "Inhale as knees ease slightly away; long slow exhale as arms draw knees gently closer to chest.",
+      "cues": [
+        "Keep head, neck, and shoulders completely flat and relaxed on the mat.",
+        "Let arms do the gentle hugging while legs stay dead-weight relaxed."
+      ],
+      "mistake": "Yanking knees aggressively or curling your head and shoulders off the floor.",
+      "regression": "Hug ONE knee at a time while the opposite foot stays flat on the floor (or hold behind thighs).",
+      "primer": null,
+      "video": {
+        "id": "mNRR88sxuFs",
+        "start": 0,
+        "end": 16,
+        "channel": "E3 Rehab",
+        "title": "Double Knee to Chest Decompression",
+        "clipLabel": "0:00–0:16"
+      },
+      "deepDive": {
+        "id": "btWsyF_P4xE",
+        "channel": "Man Flow Yoga",
+        "title": "10-Min Deadlift Lower-Back Recovery"
+      },
+      "swaps": {
+        "extension": "Optional knees-to-chest stretch",
+        "flexion": "Skip this movement if bending forward hurts. Stop if you feel pain."
+      },
+      "cueShort": "Hug both knees gently without lifting your head."
+    },
+    "E04": {
+      "id": "E04",
+      "name": "Cat-Cow Segmental Spine Flow",
+      "category": "Stretch",
+      "target": "Upper and lower back mobility",
+      "defaultHold": 5,
+      "defaultRest": 0,
+      "breathing": "Exhale smoothly into rounded Cat; inhale cleanly into gentle Cow.",
+      "cues": [
+        "Lead like a wave from your pelvis (tailbone first, head last) inside a pain-free range.",
+        "Keep the movement small and smooth. Avoid forcing either end of the range."
+      ],
+      "mistake": "Collapsing heavily into a sharp lower-back hinge during Cow or cranking the neck up.",
+      "regression": "Keep range small: move smoothly between flat neutral and soft Cat only.",
+      "primer": null,
+      "video": {
+        "id": "vC-2eq5vwKY",
+        "start": 25,
+        "end": 75,
+        "channel": "Man Flow Yoga",
+        "title": "Cat-Cow Form & Common Errors",
+        "clipLabel": "0:25–1:15"
+      },
+      "deepDive": {
+        "id": "TES-dWPs-vo",
+        "channel": "Man Flow Yoga",
+        "title": "10-Min Deadlift Spine Warm-Up"
+      },
+      "swaps": {
+        "extension": "Extension swap: Move Cat ↔ flat neutral only. Skip dipping into Cow.",
+        "flexion": "Flexion swap: Keep Cat rounding tiny; stay mostly neutral-to-gentle Cow."
+      },
+      "cueShort": "Move one vertebra at a time with your breath."
+    },
+    "E05": {
+      "id": "E05",
+      "name": "Supine Active Hamstring Sweep",
+      "category": "Stretch",
+      "target": "Supported hamstring movement",
+      "defaultHold": 2,
+      "defaultRest": 0,
+      "breathing": "Exhale smoothly as you extend the knee upward; inhale as you bend back to 90°.",
+      "cues": [
+        "Keep thigh glued vertical in hands and tailbone anchored flat on the floor.",
+        "Stop before the pelvis rolls backward. Relax your knee between repetitions."
+      ],
+      "mistake": "Letting the thigh drift forward or curling your tailbone off the mat to chase a locked knee.",
+      "regression": "Relax ankle (don't pull toes back) and angle thigh slightly away from vertical (~75°).",
+      "primer": null,
+      "video": {
+        "id": "vt2wmtm1Nko",
+        "start": 0,
+        "end": 30,
+        "channel": "BSR Physical Therapy",
+        "title": "Supine Active Hamstring Stretch",
+        "clipLabel": "0:00–0:30"
+      },
+      "deepDive": {
+        "id": "btWsyF_P4xE",
+        "channel": "Man Flow Yoga",
+        "title": "10-Min Deadlift Lower-Back Recovery"
+      },
+      "swaps": {
+        "extension": "Standard execution works great — keep low back softly neutral.",
+        "flexion": "Flexion swap: Stop extending the knee BEFORE your tailbone starts curling off the floor."
+      },
+      "cueShort": "Keep your thigh still and slowly straighten your knee."
+    },
+    "E06": {
+      "id": "E06",
+      "name": "Half-Kneeling Glute-Tuck Stretch",
+      "category": "Stretch",
+      "target": "Iliopsoas, rectus femoris, anterior hip capsule",
+      "defaultHold": 30,
+      "defaultRest": 15,
+      "breathing": "Exhale as you squeeze the back glute, tuck pelvis, and glide forward; breathe slowly while holding.",
+      "cues": [
+        "Squeeze back glute + tuck tailbone FIRST (reciprocal inhibition relaxes hip flexors), then glide 3–6 cm forward.",
+        "Keep ribs stacked directly over pelvis — a tiny 3 cm shift with a glute squeeze beats a giant arched lunge."
+      ],
+      "mistake": "Lunging too far forward and arching the lower back.",
+      "regression": "Rest a hand on a wall for balance and hold the vertical glute tuck without gliding forward.",
+      "primer": null,
+      "video": {
+        "id": "vIDzsqJiAIo",
+        "start": 0,
+        "end": 15,
+        "channel": "E3 Rehab",
+        "title": "Half-Kneeling Hip Flexor Stretch",
+        "clipLabel": "0:00–0:15"
+      },
+      "deepDive": {
+        "id": "-vUpP8TdUUA",
+        "channel": "Man Flow Yoga",
+        "title": "10-Min Psoas & Hip Flexor Routine"
+      },
+      "swaps": {
+        "extension": "Extension swap: Prioritize a strong glute tuck and tiny 2–3 cm shift — zero lumbar arch.",
+        "flexion": "Standard execution works well — keep torso stacked tall."
+      },
+      "cueShort": "Tuck your pelvis and squeeze the back glute."
+    },
+    "E07": {
+      "id": "E07",
+      "name": "Wall Upright Bent-Knee Lift (L1)",
+      "category": "Hip Flexor",
+      "target": "Deep iliopsoas in shortened range (Level 1 — short lever)",
+      "defaultHold": 2,
+      "defaultRest": 30,
+      "breathing": "Exhale smoothly as you lift and hold; inhale during a controlled 3s lower.",
+      "cues": [
+        "Glue tailbone, mid-back, shoulder blades, and head flat against the wall.",
+        "Lift ONE bent leg cleanly 3–5 cm from deep in the hip crease with zero torso lean."
+      ],
+      "mistake": "Peeling lower back off the wall or leaning sideways away from the lifting leg.",
+      "regression": "Slide feet closer to hips and try a 1–2 cm lift.",
+      "primer": "Optional low-effort warm-up. Sit upright and press your thigh gently into your palm for 10 seconds, then relax.",
+      "video": {
+        "id": "g8G5xxvbhrI",
+        "start": 0,
+        "end": 15,
+        "channel": "E3 Rehab",
+        "title": "Seated Active Hip Flexion (Bent-Knee)",
+        "clipLabel": "0:00–0:15"
+      },
+      "deepDive": {
+        "id": "FRZXl3-TvuY",
+        "channel": "Squat University",
+        "title": "Unlock Tight Hip Flexors Without Stretching"
+      },
+      "swaps": {
+        "extension": "Keep your ribs over your pelvis. Limit the lift to a comfortable height.",
+        "flexion": "Flexion swap: Stay strictly tall against the wall (never C-slumped); stand up 20s between sets if sitting irritates."
+      },
+      "cueShort": "Stay tall against the wall as you lift one knee."
+    },
+    "E08": {
+      "id": "E08",
+      "name": "Wall Single Straight-Leg Lift (L2)",
+      "category": "Hip Flexor",
+      "target": "Shortened-range iliopsoas & rectus femoris (Level 2)",
+      "defaultHold": 3,
+      "defaultRest": 35,
+      "breathing": "Exhale firmly through pursed lips on lift + hold; inhale on a slow 3s lower.",
+      "cues": [
+        "Non-working knee stays BENT flat on floor (anchors pelvis & removes hamstring pull).",
+        "Lock working quad, press fingertips lightly into floor, and lift heel 5–10 cm without back peeling off wall."
+      ],
+      "mistake": "Swinging leg up with momentum, bending working knee, or letting shoulder blades lift off the wall.",
+      "regression": "Add a tiny 10° micro-bend, lower lift height to 2–3 cm, or drop back to E07 for remaining reps.",
+      "primer": "Optional low-effort warm-up. Sit upright and press your thigh gently into your palm for 10 seconds, then relax.",
+      "video": {
+        "id": "vlyAfKAfGrE",
+        "start": 0,
+        "end": 14,
+        "channel": "E3 Rehab",
+        "title": "Seated Straight-Leg Raise",
+        "clipLabel": "0:00–0:14"
+      },
+      "deepDive": {
+        "id": "FRZXl3-TvuY",
+        "channel": "Squat University",
+        "title": "Unlock Tight Hip Flexors Without Stretching"
+      },
+      "swaps": {
+        "extension": "Keep your ribs over your pelvis. Limit the lift to a comfortable height.",
+        "flexion": "Flexion swap: Keep torso dead-tall; regress to E07 if straight-leg sitting pulls on your lower back."
+      },
+      "cueShort": "Keep your back on the wall and lift one straight leg."
+    },
+    "E09": {
+      "id": "E09",
+      "name": "Freestanding Upright Leg Lift (L3)",
+      "category": "Hip Flexor",
+      "target": "Shortened-range hip-flexor strength & upright compression (Level 3 — Reel Target)",
+      "defaultHold": 3,
+      "defaultRest": 40,
+      "breathing": "Steady exhale on lift & isometric hold; inhale through a slow 3s eccentric lower.",
+      "cues": [
+        "Stack ears over shoulders over hips — zero backward torso lean even 1 cm.",
+        "Start with your hands beside your hips. For more support, place them slightly behind you."
+      ],
+      "mistake": "Leaning back onto your hands or rounding your lower back into a C-shape to force height.",
+      "regression": "Slide hands back beside/behind hips, bend non-working knee flat on floor, or return to E08 (wall).",
+      "primer": "Optional low-effort warm-up. Sit upright and press your thigh gently into your palm for 10 seconds, then relax.",
+      "video": {
+        "id": "vlyAfKAfGrE",
+        "start": 0,
+        "end": 14,
+        "channel": "E3 Rehab",
+        "title": "Seated Straight-Leg Lift Demo",
+        "clipLabel": "0:00–0:14"
+      },
+      "deepDive": {
+        "id": "-vUpP8TdUUA",
+        "channel": "Man Flow Yoga",
+        "title": "Force Your Hip Flexors to Engage (Psoas)"
+      },
+      "swaps": {
+        "extension": "Keep your ribs over your pelvis. Limit the lift to a comfortable height.",
+        "flexion": "Flexion swap: Avoid C-slumping; stay at E07/E08 against a wall if freestanding sitting rounds your lumbar spine."
+      },
+      "cueShort": "Sit tall and lift one heel without leaning back."
+    },
+    "E10": {
+      "id": "E10",
+      "name": "Glute Bridge with Pelvic Tuck",
+      "category": "Core & Glutes",
+      "target": "Glutes and hip extension",
+      "defaultHold": 3,
+      "defaultRest": 30,
+      "breathing": "Exhale as you tuck pelvis and drive hips up; inhale cleanly as you lower slowly.",
+      "cues": [
+        "Flatten low back first, then drive through heels until knees, hips, and shoulders form ONE straight diagonal line.",
+        "Keep front ribs knitted down — feel strong glute squeeze (not lumbar arch)."
+      ],
+      "mistake": "Over-extending hips too high so ribs flare and lower back arches.",
+      "regression": "Lift only to half-height (low bridge) with a lighter 2s squeeze, or bring heels 3–5 cm closer to glutes.",
+      "primer": null,
+      "video": {
+        "id": "_bCmHW_mLCU",
+        "start": 0,
+        "end": 31,
+        "channel": "E3 Rehab",
+        "title": "Glute Bridge Clean Execution",
+        "clipLabel": "0:00–0:31"
+      },
+      "deepDive": {
+        "id": "tl6xvm4-Qk0",
+        "channel": "Squat University",
+        "title": "How To Properly Perform The Glute Bridge"
+      },
+      "swaps": {
+        "extension": "Extension swap: Stop strictly at (or slightly below) a straight knee-hip-shoulder line.",
+        "flexion": "Keep your ribs down and use a comfortable range."
+      },
+      "cueShort": "Tuck first, then lift your hips without arching."
+    },
+    "E11": {
+      "id": "E11",
+      "name": "Dead Bug (Heel-Tap to Reach)",
+      "category": "Core & Glutes",
+      "target": "Deep anterior core (transverse abdominis), anti-extension lumbar control",
+      "defaultHold": 3,
+      "defaultRest": 30,
+      "breathing": "Long steady exhale through mouth as leg lowers (locks ribs down & pins low back); inhale to return.",
+      "cues": [
+        "Lower back stays softly pinned into the mat — zero daylight underneath throughout the entire rep.",
+        "Week 2: Heel-Tap (arms stay vertical, 90° knee hinge). Week 3: Full Opposite Arm + Leg Reach (3s lower)."
+      ],
+      "mistake": "Letting lower back arch off the floor as the leg gets heavy, or holding your breath.",
+      "regression": "Start with both feet on the floor (bent knees) and march one knee up to 90° and back down.",
+      "primer": null,
+      "video": {
+        "id": "BZYaCzbP09M",
+        "start": 0,
+        "end": 19,
+        "channel": "E3 Rehab",
+        "title": "Dead Bug (Full Opposite Reach)",
+        "clipLabel": "0:00–0:19"
+      },
+      "videoHeelTap": {
+        "id": "g2Rq1SwpQCM",
+        "start": 0,
+        "end": 25,
+        "channel": "E3 Rehab",
+        "title": "Dead Bug (Week 2 Legs-Only / Heel-Tap)",
+        "clipLabel": "0:00–0:25"
+      },
+      "deepDive": {
+        "id": "0XVbn86Btj0",
+        "channel": "Squat University",
+        "title": "You're Doing Dead Bugs WRONG!"
+      },
+      "swaps": {
+        "extension": "Shorten the reach if your back starts to arch.",
+        "flexion": "Great neutral-spine core endurance move."
+      },
+      "cueShort": "Keep your ribs down as you slowly lower one heel."
+    },
+    "E12": {
+      "id": "E12",
+      "name": "Bird-Dog Anti-Rotation Reach",
+      "category": "Core & Glutes",
+      "target": "Back muscles, glutes and obliques",
+      "defaultHold": 3,
+      "defaultRest": 30,
+      "breathing": "Exhale gently as you brace and reach long; breathe lightly during 3s hold; inhale cleanly back.",
+      "cues": [
+        "Push heel LONG toward the back wall (never above hip height) and clench reaching fist for core stiffness.",
+        "Keep hips dead-level like balancing a full glass of water on your lower back."
+      ],
+      "mistake": "Swinging back leg above hip height (sags lower back) or rolling the lifted hip open.",
+      "regression": "Reach LEG ONLY with both hands planted on the floor (or slide toes along the mat without lifting).",
+      "primer": null,
+      "video": {
+        "id": "egKWoMZ6cXM",
+        "start": 0,
+        "end": 20,
+        "channel": "E3 Rehab",
+        "title": "Bird Dog Anti-Rotation Demo",
+        "clipLabel": "0:00–0:20"
+      },
+      "deepDive": {
+        "id": "2_e4I-brfqs",
+        "channel": "Squat University",
+        "title": "McGill Big 3 Core Exercises"
+      },
+      "swaps": {
+        "extension": "Extension swap: Keep back heel slightly BELOW hip height so lumbar never arches.",
+        "flexion": "Reach only as far as you can keep your trunk steady."
+      },
+      "cueShort": "Reach long and keep both hips level."
+    },
+    "S01": {
+      "id": "S01",
+      "name": "Eccentric Touchdown / Heel-Elevated Split Squat",
+      "category": "Ski Prep",
+      "target": "Slow lowering and knee tracking on one leg",
+      "defaultHold": 4,
+      "defaultRest": 45,
+      "breathing": "Inhale slowly during the 4-second controlled lowering; exhale smoothly as you drive up.",
+      "cues": [
+        "Elevate front heel slightly (book, plate, or low step) to mimic ski-boot forward shin angle.",
+        "Lower for four seconds while keeping your front knee in line with your toes."
+      ],
+      "mistake": "Dropping fast into the bottom or letting the front knee cave inward toward the midline.",
+      "regression": "Start flat-footed with hands lightly touching a wall/rack for balance and limit depth to pain-free range.",
+      "primer": "Practice lowering on one leg with support nearby.",
+      "video": {
+        "id": "BtQ_S-XRP74",
+        "start": 45,
+        "end": 105,
+        "channel": "Squat University",
+        "title": "BULLETPROOF Your Knees — Touchdown Squat",
+        "clipLabel": "0:45–1:45"
+      },
+      "deepDive": {
+        "id": "2hDjZbotMfI",
+        "channel": "Man Flow Yoga",
+        "title": "10-Min Knee Strength & Hip Mobility"
+      },
+      "swaps": {
+        "extension": "Keep torso gently angled forward over front thigh with ribs stacked — avoid lumbar over-arch.",
+        "flexion": "Keep chest proud and spine neutral; avoid rounding forward at the bottom."
+      },
+      "cueShort": "Lower for four seconds and lightly tap your heel."
+    },
+    "S02": {
+      "id": "S02",
+      "name": "Hip Airplane",
+      "category": "Hip Mobility",
+      "target": "Hip internal/external rotation, glute medius, single-leg carving stability",
+      "defaultHold": 3,
+      "defaultRest": 30,
+      "breathing": "Exhale smoothly as you open the pelvis toward the ceiling; inhale cleanly as you close hips square.",
+      "cues": [
+        "Hinge on one slightly bent stance leg (hold a rack/wall lightly with fingertips until balance is locked).",
+        "Rotate your pelvis and torso together over the standing hip."
+      ],
+      "mistake": "Twisting through the lower back instead of rotating cleanly inside the stance hip socket.",
+      "regression": "Keep both fingertips lightly supported on a countertop/wall and use smaller open/close arcs.",
+      "primer": "Practice a small hip rotation with a hand on the wall.",
+      "video": {
+        "id": "zNGpdD6ig4U",
+        "start": 100,
+        "end": 160,
+        "channel": "Squat University",
+        "title": "The #1 Exercise for Strong & Mobile Hips",
+        "clipLabel": "1:40–2:40"
+      },
+      "deepDive": {
+        "id": "TES-dWPs-vo",
+        "channel": "Man Flow Yoga",
+        "title": "10-Min Deadlift Warm-Up (Single-Leg Airplane)"
+      },
+      "swaps": {
+        "extension": "Keep ribs knitted down during the hinge so lumbar spine stays dead-neutral.",
+        "flexion": "Maintain a flat hinged back — stop before any lumbar rounding."
+      },
+      "cueShort": "Hinge at the hip and rotate with control."
+    },
+    "S03": {
+      "id": "S03",
+      "name": "Copenhagen Adductor Plank",
+      "category": "Ski Prep",
+      "target": "Hip adductors (groin), lateral obliques, knee carving stability",
+      "defaultHold": 20,
+      "defaultRest": 35,
+      "breathing": "Steady nasal inhales and controlled pursed-lip exhales while holding a rigid straight body line.",
+      "cues": [
+        "Rest top knee/shin (shorter lever) or top ankle (harder) on a sturdy bench or couch; stack elbow strictly under shoulder.",
+        "Drive hips straight up into a flat line — squeeze top inner thigh firmly."
+      ],
+      "mistake": "Letting hips sag toward the floor or rolling chest forward instead of staying stacked sideways.",
+      "regression": "Short-lever version: place the TOP KNEE (instead of ankle) on the bench and keep bottom knee bent lightly touching floor for assistance.",
+      "primer": "Try the shorter knee-supported variation first.",
+      "video": {
+        "id": "aDsaGBnvDQo",
+        "start": 0,
+        "end": 11,
+        "channel": "E3 Rehab",
+        "title": "Copenhagen Adductor Plank",
+        "clipLabel": "0:00–0:11"
+      },
+      "deepDive": {
+        "id": "2_e4I-brfqs",
+        "channel": "Squat University",
+        "title": "McGill Side Plank & Core Bracing"
+      },
+      "swaps": {
+        "extension": "Great neutral-spine lateral core & groin builder.",
+        "flexion": "Great neutral-spine stabilizer — keep torso straight, never curled."
+      },
+      "cueShort": "Lift your hips and hold a straight shoulder-to-knee line."
+    },
+    "S04": {
+      "id": "S04",
+      "name": "Ski-Tuck Isometric Wall Sit",
+      "category": "Ski Prep",
+      "target": "Wall-supported bodyweight exercise",
+      "defaultHold": 45,
+      "defaultRest": 45,
+      "breathing": "Calm, rhythmic 3s inhale / 4s exhale — relaxing your breathing cuts perceived thigh burn on long runs.",
+      "cues": [
+        "Glue lower back and shoulder blades flat against the wall with thighs parallel to floor (90° knee angle).",
+        "Ski progression: Alternate micro-lifting one heel 2 cm for 5s each to simulate edging pressure shifts."
+      ],
+      "mistake": "Resting hands on thighs (cheating load) or letting knees drift inward.",
+      "regression": "Slide slightly higher up the wall (~60° knee bend) for 30s intervals until 60s feels solid.",
+      "primer": "Wall-supported bodyweight exercise",
+      "video": {
+        "id": "RG7z0P9qrLk",
+        "start": 0,
+        "end": 11,
+        "channel": "E3 Rehab",
+        "title": "Isometric Wall Sit",
+        "clipLabel": "0:00–0:11"
+      },
+      "deepDive": {
+        "id": "2hDjZbotMfI",
+        "channel": "Man Flow Yoga",
+        "title": "10-Min Knee Strengthening Routine"
+      },
+      "swaps": {
+        "extension": "Keep your back supported and use a comfortable depth.",
+        "flexion": "Keep chest tall against the wall; stand and walk 15s between sets."
+      },
+      "cueShort": "Press your back to the wall and sit into your heels."
+    },
+    "S05": {
+      "id": "S05",
+      "name": "Lateral Skater Bounds (Stick & Hold)",
+      "category": "Ski Prep",
+      "target": "Side-to-side movement, balance and landing control",
+      "defaultHold": 2,
+      "defaultRest": 40,
+      "breathing": "Exhale crisply as you absorb the landing silently; brief calm breath during the 2s freeze.",
+      "cues": [
+        "Bound sideways from one leg to the other and STICK the landing dead-still for a full 2 seconds before pushing back.",
+        "Land silently on mid-foot with hips pushed back slightly and knee aligned squarely over your 2nd toe."
+      ],
+      "mistake": "Bouncing rapidly side-to-side without stability, or letting the landing knee cave inward.",
+      "regression": "Reduce hop width to a quick lateral step-and-stick with zero airtime until landings are rock-solid.",
+      "primer": "Try a side step before adding a hop.",
+      "video": {
+        "id": "1WGyNm-xexo",
+        "start": 0,
+        "end": 11,
+        "channel": "E3 Rehab",
+        "title": "Lateral Jumps (Stick Landing)",
+        "clipLabel": "0:00–0:11"
+      },
+      "deepDive": {
+        "id": "BtQ_S-XRP74",
+        "channel": "Squat University",
+        "title": "Knee Valgus & Landing Mechanics"
+      },
+      "swaps": {
+        "extension": "Absorb softly through hips & knees rather than arching your low back upright.",
+        "flexion": "Keep torso hinged cleanly with a braced flat back on every stick."
+      },
+      "cueShort": "Land softly on one leg and freeze before switching."
+    },
+    "S06": {
+      "id": "S06",
+      "name": "Ankle Dorsiflexion (Knee-to-Wall)",
+      "category": "Ankle Mobility",
+      "target": "Anterior ankle mobility, shin-forward ski-boot flex, squat depth",
+      "defaultHold": 3,
+      "defaultRest": 0,
+      "breathing": "Exhale smoothly as you glide your front knee forward over your toes; inhale back.",
+      "cues": [
+        "Half-kneeling facing a wall: keep your ENTIRE front heel glued firmly to the floor while driving knee straight over 2nd/3rd toe.",
+        "Move your knee forward slowly and stop before your heel starts to lift."
+      ],
+      "mistake": "Letting the front heel peel off the floor or letting the arch collapse inward.",
+      "regression": "Start with toes 4–5 cm from the wall and build outward to 10–12 cm over 2–3 weeks.",
+      "primer": "Keep your heel grounded throughout the movement.",
+      "video": {
+        "id": "IZD6N8fd8Rs",
+        "start": 0,
+        "end": 21,
+        "channel": "E3 Rehab",
+        "title": "Half-Kneeling Knee-to-Wall Ankle Mobilization",
+        "clipLabel": "0:00–0:21"
+      },
+      "deepDive": {
+        "id": "IikP_teeLkI",
+        "channel": "Squat University",
+        "title": "Top 3 Ankle Mobility Exercises"
+      },
+      "swaps": {
+        "extension": "Keep the torso upright and use a comfortable range",
+        "flexion": "Keep the torso upright and use a comfortable range"
+      },
+      "cueShort": "Glide your knee toward the wall with your heel down."
+    },
+    "U01": {
+      "id": "U01",
+      "name": "Wall Angels (Ribs-Down Scapular Slide)",
+      "category": "Desk Posture",
+      "target": "Lower traps, serratus anterior, pec/lat opening, thoracic extension",
+      "defaultHold": 2,
+      "defaultRest": 20,
+      "breathing": "Exhale steadily as arms slide overhead (locks ribs flat against wall); inhale smoothly pulling elbows down to W.",
+      "cues": [
+        "Stand with feet ~15–20 cm forward from the wall and knees softly bent so your lower back stays gently flat on the wall.",
+        "Keep elbows and wrists touching the wall WITHOUT flaring your ribs — stop at the exact height where your low back stays anchored."
+      ],
+      "mistake": "Arching your lower back and popping your ribcage forward to force wrists onto the wall.",
+      "regression": "Step feet 5–10 cm further forward, keep arms slightly in front of the wall (forearm wall slide), or stop at 120° elevation until pecs loosen.",
+      "primer": "Slide your arms only as high as feels comfortable.",
+      "video": {
+        "id": "oMSVe7PWJ3o",
+        "start": 0,
+        "end": 35,
+        "channel": "[P]rehab",
+        "title": "Wall Slides for Scapular & Serratus Control",
+        "clipLabel": "0:00–0:35"
+      },
+      "deepDive": {
+        "id": "RoiWkNKDEBU",
+        "channel": "Squat University",
+        "title": "Tight Chest & Rounded Shoulders Fix"
+      },
+      "swaps": {
+        "extension": "Key rule for extension-sensitive backs: keep ribs pinned down and low back flat on the wall throughout.",
+        "flexion": "Great upright thoracic opener — breaks up slouched desk flexion."
+      },
+      "cueShort": "Keep your ribs down as you slide both arms up."
+    },
+    "U02": {
+      "id": "U02",
+      "name": "Prone Y-T-W & Swimmers Floor Flow",
+      "category": "Desk Posture",
+      "target": "Rotator cuff external rotators, mid/lower traps, rhomboids, posterior shoulders",
+      "defaultHold": 3,
+      "defaultRest": 30,
+      "breathing": "Exhale softly as you lift arms off the floor and sweep smoothly; breathe steadily during isometric pauses.",
+      "cues": [
+        "Lie face-down with forehead resting on a thin book or rolled towel (keeps neck completely neutral). Lightly tuck pelvis & squeeze glutes.",
+        "Sweep straight arms slowly from overhead Y → wide T (thumbs up) → internally rotated behind your lower back without touching the floor."
+      ],
+      "mistake": "Shrugging shoulders up toward your ears or arching your lower back off the floor to lift arms higher.",
+      "regression": "Start bodyweight-only (skip books/weights) and perform 6 slow Prone T-raises + 6 W-raises separately before combining into full Swimmers.",
+      "primer": "Try each arm position separately.",
+      "video": {
+        "id": "adaYRRBFG2M",
+        "start": 0,
+        "end": 20,
+        "channel": "E3 Rehab",
+        "title": "Prone Swimmers (Full Shoulder Mobility)",
+        "clipLabel": "0:00–0:20"
+      },
+      "deepDive": {
+        "id": "biHou0HJQ3k",
+        "channel": "Squat University",
+        "title": "Why Your Shoulders Keep Rounding Forward"
+      },
+      "swaps": {
+        "extension": "Place a thin pillow/folded towel under your lower belly/hips and gently squeeze glutes so lumbar never hyperextends.",
+        "flexion": "Excellent prone thoracic & posterior-chain counter to slouched sitting."
+      },
+      "cueShort": "Reach long and lift your arms without arching."
+    },
+    "U03": {
+      "id": "U03",
+      "name": "Side-Lying Open-Book Thoracic Rotation",
+      "category": "Desk Posture",
+      "target": "Mid-back (thoracic) rotation, anterior chest/pec opening, ribcage mobility",
+      "defaultHold": 3,
+      "defaultRest": 15,
+      "breathing": "Long slow 4s exhale as your top arm opens wide and ribs rotate toward the floor; inhale back cleanly.",
+      "cues": [
+        "Lie on your side with bottom leg straight and top knee bent 90° pressed firmly onto a foam roller, pillow, or floor (locks lumbar spine neutral).",
+        "Follow your top hand with your eyes as you arc your arm across your chest toward the opposite floor without letting your top knee lift."
+      ],
+      "mistake": "Letting the top knee roll off the floor/block so the twist comes from your lower back instead of your mid-back.",
+      "regression": "Bend your top elbow (hand behind head or on ribs) to shorten the lever if your front shoulder feels pinched.",
+      "primer": "Keep your upper knee supported as you rotate.",
+      "video": {
+        "id": "XmpMtdllbfQ",
+        "start": 0,
+        "end": 19,
+        "channel": "E3 Rehab",
+        "title": "Open Book Thoracic Rotation",
+        "clipLabel": "0:00–0:19"
+      },
+      "deepDive": {
+        "id": "5wv670fHuG4",
+        "channel": "Squat University",
+        "title": "Ultimate Thoracic Mobility Routine"
+      },
+      "swaps": {
+        "extension": "Keep ribs gently stacked and top knee pinned down so movement stays strictly in the thoracic spine.",
+        "flexion": "Support your top knee on a pillow or block."
+      },
+      "cueShort": "Keep your knees stacked as you open your top arm."
+    },
+    "U04": {
+      "id": "U04",
+      "name": "Wall Chin Tucks (Deep Neck Flexor Reset)",
+      "category": "Desk Posture",
+      "target": "Neck movement and head position",
+      "defaultHold": 5,
+      "defaultRest": 15,
+      "breathing": "Calm nasal breath while holding the gentle retraction; keep jaw, throat, and upper traps relaxed.",
+      "cues": [
+        "Stand or sit tall against a wall (head, mid-back, and tailbone lightly touching). Keep eyes locked straight ahead on a horizontal line.",
+        "Glide your chin STRAIGHT BACKWARD horizontally (gentle 'double chin') while imagining a string lengthening the crown of your head upward."
+      ],
+      "mistake": "Nodding your chin down toward your chest, tilting your head back, or clenching your neck/jaw muscles hard.",
+      "regression": "Perform lying flat on your back (Supine Chin Tuck) with a thin folded towel under your head at 20% effort for 5s holds.",
+      "primer": "Keep your eyes level and make the movement small.",
+      "video": {
+        "id": "3xnRr1oUekI",
+        "start": 0,
+        "end": 15,
+        "channel": "E3 Rehab",
+        "title": "Chin Tuck (Deep Neck Flexor Reset)",
+        "clipLabel": "0:00–0:15"
+      },
+      "deepDive": {
+        "id": "9fkIkKC8Ltg",
+        "channel": "Squat University",
+        "title": "How to Fix Your Posture (Instant Changes!)"
+      },
+      "swaps": {
+        "extension": "Keep your ribs over your pelvis and your gaze level.",
+        "flexion": "Keep your ribs over your pelvis and your gaze level."
+      },
+      "cueShort": "Slide your chin straight back with your eyes level."
+    }
+  },
+  "quickRoutines": [
+    {
+      "id": "morning",
+      "src": "mobility",
+      "title": "Morning Full-Body",
+      "summary": "Cat-cow, open books, wall angels, hips and hamstrings",
+      "moves": ["E04", "U03", "U01", "E06", "E05"]
+    },
+    {
+      "id": "posture",
+      "src": "posture",
+      "title": "Desk & Shoulder Reset",
+      "summary": "Neck, upper back and shoulders after sitting"
+    },
+    {
+      "id": "unwind",
+      "src": "mobility",
+      "title": "Lower-Back & Hip Unwind",
+      "summary": "Pelvic tilts, hip flexors and supported breathing",
+      "moves": ["E02", "E06", "E03", "E01"]
+    },
+    {
+      "id": "squat",
+      "src": "recovery",
+      "title": "Post-Leg Day Unload",
+      "summary": "Ankle glides, hip airplanes and 90/90 wall breathing",
+      "moves": ["S06", "S02", "E06", "E10", "E03", "E01"]
+    },
+    {
+      "id": "bench",
+      "src": "recovery",
+      "title": "Post-Upper Body Open",
+      "summary": "Shoulders and upper back after presses, rows or pulls",
+      "moves": ["U01", "U03", "U02"]
+    }
+  ],
+  "weeks": [
+    {
+      "week": 1,
+      "days": [
+        1,
+        7
+      ],
+      "title": "Breathing and upright control",
+      "duration": "~10 min",
+      "summary": "Practice supported breathing, leg movement and wall-supported bent-knee lifts.",
+      "moves": [
+        {
+          "id": "E02",
+          "rx": "2 sets × 10 slow reps (2s flat hold)",
+          "rest": 15,
+          "hold": 2
+        },
+        {
+          "id": "E04",
+          "rx": "1 set × 8 slow breath-led reps",
+          "rest": 0,
+          "hold": 5
+        },
+        {
+          "id": "E05",
+          "rx": "1 set × 8 reps/side (2s top pause)",
+          "rest": 0,
+          "hold": 2
+        },
+        {
+          "id": "E06",
+          "rx": "2 sets × 20s/side (glute tuck first)",
+          "rest": 15,
+          "hold": 20
+        },
+        {
+          "id": "E07",
+          "rx": "2 sets × 8 reps/side (2s hold · 3s lower)",
+          "rest": 30,
+          "hold": 2
+        },
+        {
+          "id": "E10",
+          "rx": "2 sets × 10 reps (2s top squeeze)",
+          "rest": 25,
+          "hold": 2
+        }
+      ]
+    },
+    {
+      "week": 2,
+      "days": [
+        8,
+        14
+      ],
+      "title": "Anti-Extension Core & Straight-Leg Bridge",
+      "duration": "~11 min",
+      "summary": "Step up to Wall Single Straight-Leg Lifts (L2) and build anti-extension control with Heel-Tap Dead Bugs.",
+      "moves": [
+        {
+          "id": "E02",
+          "rx": "1 set × 12 slow reps",
+          "rest": 0,
+          "hold": 2
+        },
+        {
+          "id": "E05",
+          "rx": "1 set × 10 reps/side (2s top pause)",
+          "rest": 0,
+          "hold": 2
+        },
+        {
+          "id": "E06",
+          "rx": "2 sets × 30s/side",
+          "rest": 15,
+          "hold": 30
+        },
+        {
+          "id": "E08",
+          "rx": "2 sets × 6–8 reps/side (2s hold; drop to E07 if wall peels)",
+          "rest": 35,
+          "hold": 2
+        },
+        {
+          "id": "E11",
+          "rx": "2 sets × 8 reps/side (Heel-Tap mode, slow 3s lower)",
+          "rest": 30,
+          "hold": 3,
+          "variant": "heel-tap"
+        },
+        {
+          "id": "E10",
+          "rx": "2 sets × 12 reps (3s top squeeze)",
+          "rest": 30,
+          "hold": 3
+        }
+      ]
+    },
+    {
+      "week": 3,
+      "days": [
+        15,
+        21
+      ],
+      "title": "Shortened-Range Endurance & Anti-Rotation",
+      "duration": "~12 min",
+      "summary": "Build 3s isometric holds on L2, upgrade Dead Bug to Full Reach, and add Bird-Dog anti-rotation.",
+      "moves": [
+        {
+          "id": "E04",
+          "rx": "1 set × 10 slow breath-led reps",
+          "rest": 0,
+          "hold": 5
+        },
+        {
+          "id": "E06",
+          "rx": "2 sets × 30s/side",
+          "rest": 15,
+          "hold": 30
+        },
+        {
+          "id": "E08",
+          "rx": "3 sets × 8–10 reps/side (3s hold; finish last rep 5s)",
+          "rest": 35,
+          "hold": 3
+        },
+        {
+          "id": "E11",
+          "rx": "2 sets × 10 reps/side (Full Opposite Reach, 3s lower)",
+          "rest": 30,
+          "hold": 3,
+          "variant": "full-reach"
+        },
+        {
+          "id": "E12",
+          "rx": "2 sets × 8 reps/side (3s top pause)",
+          "rest": 30,
+          "hold": 3
+        },
+        {
+          "id": "E01",
+          "rx": "1 × 60–90s slow 4s/6s nasal breathing",
+          "rest": 0,
+          "hold": 75
+        }
+      ]
+    },
+    {
+      "week": 4,
+      "days": [
+        22,
+        30
+      ],
+      "title": "Freestanding Upright Mastery & Spine Reset",
+      "duration": "~12 min",
+      "summary": "Graduate to the freestanding upright lift (L3), lock in posterior chain endurance, and re-test Days 29–30.",
+      "moves": [
+        {
+          "id": "E05",
+          "rx": "1 set × 10 reps/side (clears hamstring brake first)",
+          "rest": 0,
+          "hold": 2
+        },
+        {
+          "id": "E06",
+          "rx": "2 sets × 30s/side",
+          "rest": 15,
+          "hold": 30
+        },
+        {
+          "id": "E09",
+          "rx": "3 sets × 8–10 reps/side (3s hold · hips → mid-thighs)",
+          "rest": 40,
+          "hold": 3
+        },
+        {
+          "id": "E12",
+          "rx": "2 sets × 10 reps/side (3s top pause)",
+          "rest": 30,
+          "hold": 3
+        },
+        {
+          "id": "E10",
+          "rx": "2 sets × 15 reps (3s top squeeze)",
+          "rest": 30,
+          "hold": 3
+        },
+        {
+          "id": "E03",
+          "rx": "2 × 30s slow exhales (swap to E01 if flexion-sensitive)",
+          "rest": 15,
+          "hold": 30
+        }
+      ]
+    }
+  ],
+  "skiProgram": {
+    "trainingIntegration": [
+      {
+        "dayType": "Heavy Back / Zercher Squat Days",
+        "plan": "Optional warm-up with S06, S02 and E10 or E12. Optional post-lift movements include E01 and E06."
+      },
+      {
+        "dayType": "Non-Squat / Bench Days (2–3×/wk)",
+        "plan": "Ski Prep includes split squats, side planks, wall sits and skater bounds."
+      },
+      {
+        "dayType": "Tennis / Court Days",
+        "plan": "Skip S05 (Skater Bounds) on heavy tennis days so lateral volume stays fresh; finish with the 8-min Après-Ski / Post-Lift Recovery flow."
+      }
+    ],
+    "referenceVideos": [
+      {
+        "id": "btWsyF_P4xE",
+        "channel": "Man Flow Yoga",
+        "title": "10-Min Deadlift Workout Recovery (Post-Lift / Après-Ski Blueprint)"
+      },
+      {
+        "id": "TES-dWPs-vo",
+        "channel": "Man Flow Yoga",
+        "title": "10-Min Deadlift Warm-Up (Core, Glutes & Single-Leg Prep)"
+      },
+      {
+        "id": "BtQ_S-XRP74",
+        "channel": "Squat University",
+        "title": "BULLETPROOF Your Knees — Touchdown Squat"
+      },
+      {
+        "id": "zNGpdD6ig4U",
+        "channel": "Squat University",
+        "title": "The #1 Exercise for Strong & Mobile Hips (Hip Airplane)"
+      }
+    ],
+    "phases": [
+      {
+        "id": "phase1",
+        "label": "Phase 1 · Tendon & Mobility",
+        "subtitle": "Weeks 1–2 before trip · 2×/week (~14 min)",
+        "summary": "Practice slow lowering, ankle movement and hip control.",
+        "moves": [
+          {
+            "id": "S06",
+            "rx": "2 sets × 10 glides/side (3s end hold)",
+            "rest": 0,
+            "hold": 3
+          },
+          {
+            "id": "S02",
+            "rx": "2 sets × 6 slow opens/side (fingertip wall assist)",
+            "rest": 25,
+            "hold": 3
+          },
+          {
+            "id": "S01",
+            "rx": "3 sets × 6–8 reps/side (4s slow eccentric lower)",
+            "rest": 45,
+            "hold": 4
+          },
+          {
+            "id": "S03",
+            "rx": "2 sets × 20s/side (short-lever knee on bench)",
+            "rest": 35,
+            "hold": 20
+          },
+          {
+            "id": "S04",
+            "rx": "2 sets × 45s (back flat, thighs parallel)",
+            "rest": 45,
+            "hold": 45
+          },
+          {
+            "id": "E01",
+            "rx": "1 × 60s slow 4s/6s wall breathing unload",
+            "rest": 0,
+            "hold": 60
+          }
+        ]
+      },
+      {
+        "id": "phase2",
+        "label": "Phase 2 · Carving & Burn",
+        "subtitle": "Weeks 3–4 before trip · 2–3×/week (~16 min)",
+        "summary": "Peak ski conditioning: longer isometric wall-sit burn with heel shifts, full-lever Copenhagen planks, and single-leg lateral stick-landings.",
+        "moves": [
+          {
+            "id": "S06",
+            "rx": "1 set × 10 weighted knee-to-wall glides/side",
+            "rest": 0,
+            "hold": 3
+          },
+          {
+            "id": "S02",
+            "rx": "2 sets × 8 freestanding Hip Airplanes/side",
+            "rest": 25,
+            "hold": 3
+          },
+          {
+            "id": "S01",
+            "rx": "3 sets × 8–10 reps/side (4s lower · crisp drive)",
+            "rest": 45,
+            "hold": 4
+          },
+          {
+            "id": "S05",
+            "rx": "3 sets × 10 lateral bounds (2s dead-still stick)",
+            "rest": 40,
+            "hold": 2
+          },
+          {
+            "id": "S03",
+            "rx": "3 sets × 25–30s/side (ankle on bench)",
+            "rest": 35,
+            "hold": 25
+          },
+          {
+            "id": "S04",
+            "rx": "3 sets × 60–75s (alternate 5s heel hovers)",
+            "rest": 50,
+            "hold": 60
+          }
+        ]
+      },
+      {
+        "id": "apres",
+        "label": "Après-Ski & Post-Lift Reset",
+        "subtitle": "On-trip evenings & heavy squat/deadlift days (~8 min)",
+        "summary": "Optional breathing, hip and ankle movements.",
+        "moves": [
+          {
+            "id": "E01",
+            "rx": "1 × 90s Legs-Up-the-Wall 4s/6s breathing",
+            "rest": 0,
+            "hold": 90
+          },
+          {
+            "id": "E02",
+            "rx": "1 set × 10 gentle supine pelvic tilts",
+            "rest": 0,
+            "hold": 2
+          },
+          {
+            "id": "E06",
+            "rx": "2 sets × 30s/side Half-Kneeling Hip Opener",
+            "rest": 15,
+            "hold": 30
+          },
+          {
+            "id": "S06",
+            "rx": "1 set × 8 gentle ankle ski-boot resets/side",
+            "rest": 0,
+            "hold": 3
+          },
+          {
+            "id": "E10",
+            "rx": "2 sets × 10 slow glute bridges (flushes hip flexors)",
+            "rest": 20,
+            "hold": 3
+          },
+          {
+            "id": "E03",
+            "rx": "2 × 25s gentle knees-to-chest (swap to E01 if flexion hurts)",
+            "rest": 15,
+            "hold": 25
+          }
+        ]
+      }
+    ]
+  },
+  "postureProgram": {
+    "title": "Desk & Shoulder Mobility",
+    "duration": "~7–8 min",
+    "summary": "Four upper-body movements for a break from sitting.",
+    "scheduleTips": [
+      {
+        "when": "Mid-Day Office Break (2–3 min)",
+        "plan": "Run U04 (Chin Tucks) + U01 (Wall Angels) right next to any office wall — zero floor mat needed."
+      },
+      {
+        "when": "Pre-Bench / Pre-Back Squat / Pre-Tennis",
+        "plan": "Run U03 (Open-Book Thoracic) + U01 (Wall Angels) so your shoulders & mid-back open cleanly without forcing lower-back arching."
+      },
+      {
+        "when": "2–3× / Week Evening Full Reset (~8 min)",
+        "plan": "Complete all 4 moves (U04 → U03 → U01 → U02 Prone Y-T-W & Swimmers) alongside Daily Mobility."
+      }
+    ],
+    "moves": [
+      {
+        "id": "U04",
+        "rx": "2 sets × 8 slow glides (5s tall hold)",
+        "rest": 15,
+        "hold": 5
+      },
+      {
+        "id": "U03",
+        "rx": "2 sets × 8 slow opens/side (3s open exhale)",
+        "rest": 15,
+        "hold": 3
+      },
+      {
+        "id": "U01",
+        "rx": "2 sets × 10–12 controlled slides (ribs flat)",
+        "rest": 20,
+        "hold": 2
+      },
+      {
+        "id": "U02",
+        "rx": "2 sets × 6–8 slow Y-T-W / Swimmers (bodyweight first)",
+        "rest": 30,
+        "hold": 3
+      }
+    ]
+  },
+  "gentleDay": {
+    "title": "Optional Shorter Routine",
+    "duration": "~8–10 min",
+    "summary": "Pain or stiffness at 5/10 or above limits suggestions to this shorter routine. Pain at 7/10, stiffness at 8/10 or any red flag pauses guided exercise until a new check-in. Stop if you feel pain.",
+    "moves": [
+      {
+        "id": "E01",
+        "rx": "1 × 90s slow 4s/6s wall breathing (passive unload)",
+        "rest": 0,
+        "hold": 90
+      },
+      {
+        "id": "E02",
+        "rx": "2 sets × 10 tiny pain-free tilts",
+        "rest": 15,
+        "hold": 2
+      },
+      {
+        "id": "E03",
+        "rx": "2 × 25s gentle hug (skip & add 30s E01 if flexion hurts)",
+        "rest": 15,
+        "hold": 25
+      },
+      {
+        "id": "E04",
+        "rx": "1 set × 8 gentle small-range reps",
+        "rest": 0,
+        "hold": 5
+      },
+      {
+        "id": "E05",
+        "rx": "1 set × 8 gentle sweeps/side (stop before strong pull)",
+        "rest": 0,
+        "hold": 2
+      },
+      {
+        "id": "E10",
+        "rx": "2 sets × 8 half-height low bridges (2s gentle hold)",
+        "rest": 20,
+        "hold": 2
+      }
+    ]
+  },
+  "habits": [
+    {
+      "id": "h1",
+      "shortTitle": "Chair reset · 60s",
+      "title": "Every 45–60 Min: 60s 'Undo the Chair'",
+      "desc": "Stand up into a staggered stance, squeeze your back glute with a gentle tailbone tuck 20s/side, and take 3 slow exhales."
+    },
+    {
+      "id": "h2",
+      "shortTitle": "Sit on sit bones",
+      "title": "Sit-Bones, Not Tailbone",
+      "desc": "Keep both feet planted flat with knees level with or slightly below hips, ribs stacked gently over pelvis."
+    },
+    {
+      "id": "h3",
+      "shortTitle": "Unload · 2 min",
+      "title": "After a workout · 2-minute reset",
+      "desc": "After training, spend 2 minutes in E01 (4s/6s wall breathing) before sitting down."
+    },
+    {
+      "id": "h4",
+      "shortTitle": "Brisk walk · 5–10 min",
+      "title": "Daily 5–10 Min Brisk Walk",
+      "desc": "Choose a comfortable walking pace. Stop if pain or new symptoms occur."
+    }
+  ]
+}

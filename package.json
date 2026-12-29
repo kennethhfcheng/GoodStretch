@@ -1,0 +1,16 @@
+{
+  "name": "goodstretch",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "python tools/build_web.py",
+    "test": "node --test tests/unit/*.test.mjs",
+    "test:e2e": "node tests/e2e/lift.spec.cjs",
+    "test:motion": "node tests/e2e/motion.spec.cjs",
+    "verify": "python tools/verify.py"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1"
+  }
+}

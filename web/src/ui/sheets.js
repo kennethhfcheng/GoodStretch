@@ -1,0 +1,130 @@
+import { effects, state } from "../core/context.js";
+import { DATA } from "../core/data.js";
+import { $, btn, copy, dialog, esc, icon } from "../core/dom.js";
+import { exField, exName, exSwap, routineField, rxLabel, t } from "../core/i18n.js";
+import { validSafetyAck } from "../core/model.js";
+import { quickRoutines } from "../core/rules.js";
+import { activeSession, canChooseSessions } from "../core/session.js";
+import { clearVideo, externalVideo, mountMotion, mountStages, videoSpec } from "./stage.js";
+
+let sheetDismissTimer;
+export let sheetGen = 0;
+export function closeSheet(gen) {
+  if (typeof gen === "number" && gen !== sheetGen) return;
+  clearTimeout(sheetDismissTimer);
+  if (!dialog.open || !validSafetyAck(state?.safetyAck)) return;
+  if ($(".stage",dialog)) clearVideo();
+  dialog.classList.remove("dragging");
+  dialog.style.transform = "";
+  document.body.append($("#toast"));
+  dialog.close();
+  dialog.innerHTML = "";
+  effects.openNextShare();
+  if (!dialog.open) {
+    const prior = $("main .stageWrap");
+    if (prior) mountMotion(prior);
+  }
+}
+
+export function sheet(title,html,firstUse = false) {
+  const required = !validSafetyAck(state?.safetyAck);
+  if (required && !firstUse) return;
+  sheetGen++;
+  clearTimeout(sheetDismissTimer);
+  clearVideo();
+  dialog.classList.remove("dragging");
+  dialog.style.transform = "";
+  document.body.append($("#toast"));
+  const grab = required ? "" : '<div class="sheetGrab" aria-hidden="true"><span></span></div>';
+  dialog.innerHTML = `${grab}<div class="row spread sheetHead"><h2 id="sheetTitle">${copy(title)}</h2>
+    ${required ? "" : btn(icon("Close"),"close","","dismiss",`aria-label="${esc(t("Close"))}"`)}</div>${html}`;
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  mountStages(dialog);
+}
+(() => {
+  const dlg = document.querySelector("dialog");
+  if (!dlg) return;
+  dlg.addEventListener("cancel",e => { e.preventDefault(); closeSheet(); });
+  let drag = null;
+  dlg.addEventListener("touchstart",e => {
+    if (!dlg.open || !validSafetyAck(state?.safetyAck) || e.touches.length !== 1) return;
+    if (!e.target.closest(".sheetGrab,.sheetHead") || e.target.closest("button,a,input,select,textarea")) return;
+    const t = e.touches[0], now = performance.now();
+    drag = {x0:t.clientX,y0:t.clientY,t0:now,lastY:t.clientY,prevY:t.clientY,lastT:now,prevT:now,active:false,dy:0};
+  },{passive:true});
+  dlg.addEventListener("touchmove",e => {
+    if (!drag || e.touches.length !== 1) return;
+    const t = e.touches[0], rawDy = t.clientY - drag.y0, dx = t.clientX - drag.x0;
+    if (!drag.active) {
+      if (Math.abs(rawDy) < 6 && Math.abs(dx) < 6) return;
+      if (Math.abs(dx) > Math.abs(rawDy)) { drag = null; return; }
+      drag.active = true;
+      dlg.classList.add("dragging");
+    }
+    e.preventDefault();
+    const now = performance.now();
+    drag.prevY = drag.lastY;
+    drag.prevT = drag.lastT;
+    drag.lastY = t.clientY;
+    drag.lastT = now;
+    drag.dy = rawDy;
+    const offset = rawDy < 0 ? Math.max(-28,rawDy * 0.22) : rawDy;
+    dlg.style.transform = `translateY(${offset.toFixed(1)}px)`;
+  },{passive:false});
+  const finishDrag = cancel => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    if (!d.active) return;
+    dlg.classList.remove("dragging");
+    const dt = Math.max(1,d.lastT - d.prevT);
+    const totalDt = Math.max(1,performance.now() - d.t0);
+    const vel = Math.max((d.lastY - d.prevY) / dt,d.dy / totalDt);
+    if (!cancel && (d.dy > 90 || (d.dy > 24 && vel > 0.5))) {
+      dlg.style.transform = "translateY(100%)";
+      clearTimeout(sheetDismissTimer);
+      sheetDismissTimer = setTimeout(closeSheet,190);
+    } else {
+      dlg.style.transform = "";
+    }
+  };
+  dlg.addEventListener("touchend",() => finishDrag(false),{passive:true});
+  dlg.addEventListener("touchcancel",() => finishDrag(true),{passive:true});
+})();
+export function instructions(ex,active = "How-to",variant) {
+  const v = videoSpec(ex.id,variant);
+  const swap = exSwap(ex,state.sensitivity);
+  const topics = {
+    "How-to":`<p>${copy(exField(ex,"target"))}</p><p>${copy(exField(ex,"breathing"))}</p>`,
+    Form:exField(ex,"cues").map(c => `<p>${copy(c)}</p>`).join("") + (swap ? `<p>${copy(swap)}</p>` : ""),
+    Avoid:copy(exField(ex,"mistake")),Easier:copy(exField(ex,"regression")),Primer:copy(exField(ex,"primer") || exField(ex,"breathing")),
+    "Video source":`${esc(v.title)} · ${esc(v.channel)} · ${esc(v.clipLabel)}<p>${externalVideo(v)}</p>`
+      + (ex.deepDive?.id ? `${esc(ex.deepDive.title)} · ${externalVideo(ex.deepDive)}` : "")
+  };
+  return Object.entries(topics).map(([key,body]) => `<details ${key === active ? "open" : ""}>
+    <summary>${esc(t(key))}</summary><div class="prose">${body}</div></details>`).join("");
+}
+
+export function sessionChoices(cards) {
+  const all = [...cards,...quickRoutines];
+  return all.filter((card,i)=>all.findIndex(c=>c.id===card.id)===i);
+}
+export const sheetActions = {
+  help(topic) {
+    const {move,variant} = activeSession();
+    const ex = DATA.exercises[move.id];
+    effects.sheet(exName(ex.id),`<p>${copy(rxLabel(move.rx))}</p>`+instructions(ex,topic,variant));
+    $('details[open]',dialog)?.scrollIntoView({block:"nearest"});
+  },
+  sessions() {
+    if (!canChooseSessions()) return effects.navigate("Today");
+    const row = ({id,title,summary}) => btn(`<span>${esc(title)}${summary ? "<small>"+esc(summary)+"</small>" : ""}</span>${icon("ChevronRight")}`,"choose",id,"listRow");
+    const packs = [];
+    if (state.sportPacks?.ski) packs.push({id:"ski",title:t("Ski Prep")});
+    if (state.sportPacks?.racket) packs.push({id:"tennis",title:t("Racket Sports Recovery")});
+    effects.sheet(t("Quick Routines"),quickRoutines.map(r => row({id:r.id,title:routineField(r,"title"),summary:routineField(r,"summary")})).join("")+
+      `<h3>${esc(t("Daily Mobility · 30 days"))}</h3>`+row({id:"lb",title:t("Day {n}",{n:state.currentDay})})+row({id:"gentle",title:t("Gentle Day")})+
+      (packs.length ? `<h3>${esc(t("Sport Packs"))}</h3>`+packs.map(row).join("") : ""));
+  },
+};

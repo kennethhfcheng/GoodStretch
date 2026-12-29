@@ -1,0 +1,53 @@
+<svg viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="68%">
+      <stop offset="0%" stop-color="#1A2130"/>
+      <stop offset="62%" stop-color="#0E121A"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#3F4858" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#FB7154" stop-opacity="0.35"/>
+    </linearGradient>
+    <radialGradient id="hipCoral" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FB7154" stop-opacity="0.55"/>
+      <stop offset="55%" stop-color="#FB7154" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#FB7154" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="hipTeal" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.42"/>
+      <stop offset="60%" stop-color="#2DD4BF" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="frontLeg" x1="56" y1="68" x2="94" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="55%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#0F9F92"/>
+    </linearGradient>
+    <linearGradient id="backLeg" x1="58" y1="68" x2="26" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF9B82"/>
+      <stop offset="55%" stop-color="#FB7154"/>
+      <stop offset="100%" stop-color="#D94B32"/>
+    </linearGradient>
+    <linearGradient id="torso" x1="54" y1="22" x2="82" y2="74" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#E2E8F0"/>
+      <stop offset="100%" stop-color="#B8C4D4"/>
+    </linearGradient>
+    <linearGradient id="mat" x1="20" y1="101" x2="108" y2="101" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#334155" stop-opacity="0.25"/>
+      <stop offset="50%" stop-color="#64748B" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#334155" stop-opacity="0.25"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="122" height="122" rx="28" fill="url(#bg)" stroke="url(#rim)" stroke-width="2"/>
+  <circle cx="52" cy="76" r="26" fill="url(#hipCoral)"/>
+  <circle cx="66" cy="72" r="24" fill="url(#hipTeal)"/>
+  <rect x="20" y="99" width="88" height="4.5" rx="2.25" fill="url(#mat)"/>
+  <path d="M58 70 L84 70 Q91 70 91.5 77 L93 95" stroke="url(#frontLeg)" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M58 70 L49 91 Q47 95.5 42 95.5 L28 95.5" stroke="url(#backLeg)" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M58 70 L58 43" stroke="url(#torso)" stroke-width="11.5" stroke-linecap="round"/>
+  <path d="M58 46 Q68 30 85 25" stroke="url(#torso)" stroke-width="8.5" stroke-linecap="round"/>
+  <circle cx="58" cy="26" r="8.5" fill="url(#torso)"/>
+</svg>

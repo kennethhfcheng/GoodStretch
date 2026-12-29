@@ -1,0 +1,852 @@
+{
+  "E01": {
+    "sources": {
+      "/weeks/2/moves/5": "wall",
+      "/skiProgram/phases/0/moves/5": "wall",
+      "/skiProgram/phases/2/moves/0": "wall",
+      "/gentleDay/moves/0": "wall"
+    },
+    "rules": {
+      "wall": {
+        "active": [
+          "abs",
+          "hamstrings"
+        ],
+        "stabilizer": [
+          "obliques_serratus"
+        ],
+        "contact": "heels on wall, ribs under hands",
+        "constraints": {
+          "required": "heels on wall, ribs under hands"
+        }
+      }
+    }
+  },
+  "E02": {
+    "sources": {
+      "/weeks/0/moves/0": "standard",
+      "/weeks/1/moves/0": "standard",
+      "/skiProgram/phases/2/moves/1": "standard",
+      "/gentleDay/moves/1": "tiny"
+    },
+    "rules": {
+      "standard": {
+        "active": [
+          "abs"
+        ],
+        "stabilizer": [
+          "glutes"
+        ],
+        "contact": "pelvis and feet grounded",
+        "constraints": {
+          "required": "pelvis and feet grounded"
+        }
+      },
+      "tiny": {
+        "active": [
+          "abs"
+        ],
+        "stabilizer": [
+          "glutes"
+        ],
+        "contact": "pelvis and feet grounded",
+        "constraints": {
+          "required": "pelvis and feet grounded"
+        }
+      }
+    }
+  },
+  "E03": {
+    "sources": {
+      "/weeks/3/moves/5": "hug-30",
+      "/skiProgram/phases/2/moves/5": "hug-25",
+      "/gentleDay/moves/2": "hug-25"
+    },
+    "rules": {
+      "hug-30": {
+        "active": [
+          "lumbar_erectors",
+          "glutes"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "head and shoulders down",
+        "constraints": {
+          "required": "head and shoulders down"
+        }
+      },
+      "hug-25": {
+        "active": [
+          "lumbar_erectors",
+          "glutes"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "head and shoulders down",
+        "constraints": {
+          "required": "head and shoulders down"
+        }
+      }
+    }
+  },
+  "E04": {
+    "sources": {
+      "/weeks/0/moves/1": "standard",
+      "/weeks/2/moves/0": "standard",
+      "/gentleDay/moves/3": "small-range"
+    },
+    "rules": {
+      "standard": {
+        "active": [
+          "lumbar_erectors"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "palms and knees fixed",
+        "constraints": {
+          "required": "palms and knees fixed",
+          "knees": "fixed",
+          "palms": "fixed",
+          "spine": "neutral-between-directions"
+        },
+        "requiredContacts": {
+          "knee.L": {
+            "surface": "Mat",
+            "maxMm": 8
+          },
+          "knee.R": {
+            "surface": "Mat",
+            "maxMm": 8
+          },
+          "hand.L": {
+            "surface": "Mat",
+            "maxMm": 8
+          },
+          "hand.R": {
+            "surface": "Mat",
+            "maxMm": 8
+          },
+          "shoe.L": {
+            "surface": "Mat",
+            "maxMm": 8
+          },
+          "shoe.R": {
+            "surface": "Mat",
+            "maxMm": 8
+          },
+          "palm.L": {
+            "surface": "Mat",
+            "maxMm": 8
+          },
+          "palm.R": {
+            "surface": "Mat",
+            "maxMm": 8
+          },
+          "digits.L": {
+            "surface": "Mat",
+            "maxMm": 8
+          },
+          "digits.R": {
+            "surface": "Mat",
+            "maxMm": 8
+          }
+        }
+      },
+      "small-range": {
+        "active": [
+          "lumbar_erectors"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "palms and knees fixed",
+        "constraints": {
+          "required": "palms and knees fixed",
+          "knees": "fixed",
+          "palms": "fixed",
+          "spine": "neutral-between-directions"
+        }
+      }
+    }
+  },
+  "E05": {
+    "sources": {
+      "/weeks/0/moves/2": "standard",
+      "/weeks/1/moves/1": "standard",
+      "/weeks/3/moves/0": "standard",
+      "/gentleDay/moves/4": "standard"
+    },
+    "rules": {
+      "standard": {
+        "active": [
+          "hamstrings"
+        ],
+        "stabilizer": [
+          "quads"
+        ],
+        "contact": "thigh vertical in hands",
+        "constraints": {
+          "required": "thigh vertical in hands"
+        }
+      }
+    }
+  },
+  "E06": {
+    "sources": {
+      "/weeks/0/moves/3": "kneel-20",
+      "/weeks/1/moves/2": "kneel-30",
+      "/weeks/2/moves/1": "kneel-30",
+      "/weeks/3/moves/1": "kneel-30",
+      "/skiProgram/phases/2/moves/2": "kneel-30"
+    },
+    "rules": {
+      "kneel-20": {
+        "active": [
+          "psoas",
+          "quads"
+        ],
+        "stabilizer": [
+          "glutes"
+        ],
+        "contact": "rear knee, tucked rear ball of foot and front sole on flat mat, hands on hips",
+        "constraints": {
+          "required": "rear knee, tucked rear ball of foot and front sole on flat mat, hands on hips",
+          "rearKnee": "mat",
+          "frontFoot": "mat",
+          "hands": "hips",
+          "glideCm": [
+            3,
+            6
+          ],
+          "rearBallOfFoot": "mat",
+          "midShin": "clear",
+          "shinSlopeDeg": [
+            8,
+            12
+          ]
+        },
+        "requiredContacts": {
+          "shoe.L": {
+            "surface": "Mat",
+            "maxMm": 5
+          },
+          "shoe.R": {
+            "surface": "Mat",
+            "maxMm": 5
+          },
+          "knee.R": {
+            "surface": "Mat",
+            "maxMm": 5
+          }
+        }
+      },
+      "kneel-30": {
+        "active": [
+          "psoas",
+          "quads"
+        ],
+        "stabilizer": [
+          "glutes"
+        ],
+        "contact": "rear knee, tucked rear ball of foot and front sole on flat mat, hands on hips",
+        "constraints": {
+          "required": "rear knee, tucked rear ball of foot and front sole on flat mat, hands on hips",
+          "rearKnee": "mat",
+          "frontFoot": "mat",
+          "hands": "hips",
+          "glideCm": [
+            3,
+            6
+          ],
+          "rearBallOfFoot": "mat",
+          "midShin": "clear",
+          "shinSlopeDeg": [
+            8,
+            12
+          ]
+        },
+        "requiredContacts": {
+          "shoe.L": {
+            "surface": "Mat",
+            "maxMm": 5
+          },
+          "shoe.R": {
+            "surface": "Mat",
+            "maxMm": 5
+          },
+          "knee.R": {
+            "surface": "Mat",
+            "maxMm": 5
+          }
+        }
+      }
+    }
+  },
+  "E07": {
+    "sources": {
+      "/weeks/0/moves/4": "bent"
+    },
+    "rules": {
+      "bent": {
+        "active": [
+          "psoas"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "back on wall, opposite foot down",
+        "constraints": {
+          "required": "back on wall, opposite foot down"
+        }
+      }
+    }
+  },
+  "E08": {
+    "sources": {
+      "/weeks/1/moves/3": "early",
+      "/weeks/2/moves/2": "advanced"
+    },
+    "rules": {
+      "early": {
+        "active": [
+          "psoas",
+          "quads"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "back on wall, opposite knee bent",
+        "constraints": {
+          "required": "back on wall, opposite knee bent",
+          "oppositeKnee": "bent",
+          "back": "wall",
+          "workingKnee": "extended",
+          "liftCm": [
+            5,
+            10
+          ]
+        }
+      },
+      "advanced": {
+        "active": [
+          "psoas",
+          "quads"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "back on wall, opposite knee bent",
+        "constraints": {
+          "required": "back on wall, opposite knee bent",
+          "oppositeKnee": "bent",
+          "back": "wall",
+          "workingKnee": "extended",
+          "liftCm": [
+            5,
+            10
+          ]
+        }
+      },
+      "advanced-final": {
+        "active": [
+          "psoas",
+          "quads"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "back on wall, opposite knee bent",
+        "constraints": {
+          "required": "back on wall, opposite knee bent",
+          "oppositeKnee": "bent",
+          "back": "wall",
+          "workingKnee": "extended",
+          "liftCm": [
+            5,
+            10
+          ]
+        }
+      }
+    }
+  },
+  "E09": {
+    "sources": {
+      "/weeks/3/moves/2": "beside-hips"
+    },
+    "rules": {
+      "beside-hips": {
+        "active": [
+          "psoas",
+          "quads"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "palms at beside-hips, pelvis down",
+        "constraints": {
+          "required": "palms at beside-hips, pelvis down"
+        }
+      }
+    }
+  },
+  "E10": {
+    "sources": {
+      "/weeks/0/moves/5": "standard",
+      "/weeks/1/moves/5": "progressed",
+      "/weeks/3/moves/4": "progressed",
+      "/skiProgram/phases/2/moves/4": "progressed",
+      "/gentleDay/moves/5": "half-height"
+    },
+    "rules": {
+      "standard": {
+        "active": [
+          "glutes",
+          "hamstrings"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "heels, shoulders, head planted",
+        "constraints": {
+          "required": "heels, shoulders, head planted"
+        }
+      },
+      "progressed": {
+        "active": [
+          "glutes",
+          "hamstrings"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "heels, shoulders, head planted",
+        "constraints": {
+          "required": "heels, shoulders, head planted"
+        }
+      },
+      "half-height": {
+        "active": [
+          "glutes",
+          "hamstrings"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "heels, shoulders, head planted",
+        "constraints": {
+          "required": "heels, shoulders, head planted"
+        }
+      }
+    }
+  },
+  "E11": {
+    "sources": {
+      "/weeks/1/moves/4": "heel-tap",
+      "/weeks/2/moves/3": "full-reach"
+    },
+    "rules": {
+      "heel-tap": {
+        "active": [
+          "abs"
+        ],
+        "stabilizer": [
+          "transversus"
+        ],
+        "contact": "lumbar contact throughout, arms vertical on tap",
+        "constraints": {
+          "required": "lumbar contact throughout, arms vertical on tap",
+          "lumbar": "continuous",
+          "arm": "vertical",
+          "heel": "touch",
+          "kneeDegrees": 90
+        },
+        "stabilizerCue": "Teal posterolateral lumbar-to-mat contact only. Coral anterior abs. Exclude lats."
+      },
+      "full-reach": {
+        "active": [
+          "abs"
+        ],
+        "stabilizer": [
+          "transversus"
+        ],
+        "contact": "lumbar contact throughout, arms vertical on tap",
+        "constraints": {
+          "required": "lumbar contact throughout, arms vertical on tap",
+          "lumbar": "continuous",
+          "arm": "contralateral",
+          "heel": "hover",
+          "kneeDegrees": 0
+        },
+        "stabilizerCue": "Teal posterolateral lumbar-to-mat contact only. Coral anterior abs. Exclude lats."
+      }
+    }
+  },
+  "E12": {
+    "sources": {
+      "/weeks/2/moves/4": "opposites",
+      "/weeks/3/moves/3": "opposites"
+    },
+    "rules": {
+      "opposites": {
+        "active": [
+          "glutes",
+          "hamstrings"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "contralateral knee and palm planted",
+        "constraints": {
+          "required": "contralateral knee and palm planted"
+        }
+      }
+    }
+  },
+  "S01": {
+    "sources": {
+      "/skiProgram/phases/0/moves/2": "split",
+      "/skiProgram/phases/1/moves/2": "split"
+    },
+    "rules": {
+      "split": {
+        "active": [
+          "quads"
+        ],
+        "stabilizer": [
+          "glutes"
+        ],
+        "contact": "front heel on wedge, rear toes planted",
+        "constraints": {
+          "required": "front heel on wedge, rear toes planted",
+          "frontHeel": "elevated-supported",
+          "rearToes": "planted"
+        }
+      }
+    }
+  },
+  "S02": {
+    "sources": {
+      "/skiProgram/phases/0/moves/1": "fingertip-wall",
+      "/skiProgram/phases/1/moves/1": "free"
+    },
+    "rules": {
+      "fingertip-wall": {
+        "active": [
+          "glutes"
+        ],
+        "stabilizer": [
+          "obliques_serratus"
+        ],
+        "contact": "stance foot fixed, fingertip-wall",
+        "constraints": {
+          "required": "stance foot fixed, fingertip-wall"
+        }
+      },
+      "free": {
+        "active": [
+          "glutes"
+        ],
+        "stabilizer": [
+          "obliques_serratus"
+        ],
+        "contact": "stance foot fixed, free",
+        "constraints": {
+          "required": "stance foot fixed, free"
+        }
+      }
+    }
+  },
+  "S03": {
+    "sources": {
+      "/skiProgram/phases/0/moves/3": "phase1-knee-20",
+      "/skiProgram/phases/1/moves/4": "phase2-ankle-25"
+    },
+    "rules": {
+      "phase1-knee-20": {
+        "active": [
+          "adductors"
+        ],
+        "stabilizer": [
+          "obliques_serratus"
+        ],
+        "contact": "forearm planted, bench at phase1-knee",
+        "constraints": {
+          "required": "forearm planted, bench at phase1-knee",
+          "benchSupport": "knee"
+        }
+      },
+      "phase2-ankle-25": {
+        "active": [
+          "adductors"
+        ],
+        "stabilizer": [
+          "obliques_serratus"
+        ],
+        "contact": "forearm planted, bench at phase2-ankle",
+        "constraints": {
+          "required": "forearm planted, bench at phase2-ankle",
+          "benchSupport": "ankle"
+        }
+      },
+      "phase2-ankle-30": {
+        "active": [
+          "adductors"
+        ],
+        "stabilizer": [
+          "obliques_serratus"
+        ],
+        "contact": "forearm planted, bench at phase2-ankle",
+        "constraints": {
+          "required": "forearm planted, bench at phase2-ankle",
+          "benchSupport": "ankle"
+        }
+      }
+    }
+  },
+  "S04": {
+    "sources": {
+      "/skiProgram/phases/0/moves/4": "static",
+      "/skiProgram/phases/1/moves/5": "hover-60"
+    },
+    "rules": {
+      "static": {
+        "active": [
+          "quads"
+        ],
+        "stabilizer": [
+          "glutes"
+        ],
+        "contact": "back on wall, soles down",
+        "constraints": {
+          "required": "back on wall, soles down"
+        }
+      },
+      "hover-60": {
+        "active": [
+          "quads",
+          "calves"
+        ],
+        "stabilizer": [
+          "glutes"
+        ],
+        "contact": "back on wall, both forefeet planted",
+        "constraints": {
+          "required": "back on wall, both forefeet planted"
+        }
+      },
+      "hover-75": {
+        "active": [
+          "quads",
+          "calves"
+        ],
+        "stabilizer": [
+          "glutes"
+        ],
+        "contact": "back on wall, both forefeet planted",
+        "constraints": {
+          "required": "back on wall, both forefeet planted"
+        }
+      }
+    }
+  },
+  "S05": {
+    "sources": {
+      "/skiProgram/phases/1/moves/3": "alternating"
+    },
+    "rules": {
+      "alternating": {
+        "active": [
+          "glutes",
+          "quads"
+        ],
+        "stabilizer": [
+          "calves"
+        ],
+        "contact": "single midfoot landing, knee tracks toes",
+        "constraints": {
+          "required": "single midfoot landing, knee tracks toes",
+          "landing": "single-midfoot",
+          "freezeSeconds": 2
+        }
+      }
+    }
+  },
+  "S06": {
+    "sources": {
+      "/skiProgram/phases/0/moves/0": "standard",
+      "/skiProgram/phases/1/moves/0": "weighted",
+      "/skiProgram/phases/2/moves/3": "gentle"
+    },
+    "rules": {
+      "standard": {
+        "active": [
+          "calves"
+        ],
+        "stabilizer": [
+          "quads"
+        ],
+        "contact": "front heel planted, rear knee down, standard",
+        "constraints": {
+          "required": "front heel planted, rear knee down, standard"
+        }
+      },
+      "weighted": {
+        "active": [
+          "calves"
+        ],
+        "stabilizer": [
+          "quads"
+        ],
+        "contact": "front heel planted, rear knee down, weighted",
+        "constraints": {
+          "required": "front heel planted, rear knee down, weighted"
+        }
+      },
+      "gentle": {
+        "active": [
+          "calves"
+        ],
+        "stabilizer": [
+          "quads"
+        ],
+        "contact": "front heel planted, rear knee down, gentle",
+        "constraints": {
+          "required": "front heel planted, rear knee down, gentle"
+        }
+      }
+    }
+  },
+  "U01": {
+    "sources": {
+      "/postureProgram/moves/2": "wall"
+    },
+    "rules": {
+      "wall": {
+        "active": [
+          "obliques_serratus"
+        ],
+        "stabilizer": [
+          "abs"
+        ],
+        "contact": "wrists and elbows on wall",
+        "constraints": {
+          "required": "wrists and elbows on wall"
+        }
+      }
+    }
+  },
+  "U02": {
+    "sources": {
+      "/postureProgram/moves/3": "swimmer"
+    },
+    "rules": {
+      "swimmer": {
+        "active": [
+          "rhomboids",
+          "delts"
+        ],
+        "stabilizer": [
+          "glutes"
+        ],
+        "contact": "forehead on book, arms hovering",
+        "constraints": {
+          "required": "forehead on book, arms hovering",
+          "head": "forehead-supported",
+          "arms": "hover",
+          "path": [
+            "Y",
+            "T",
+            "W",
+            "behind"
+          ]
+        },
+        "requiredContacts": {
+          "shoe.L": {
+            "surface": "Mat",
+            "maxMm": 8
+          },
+          "shoe.R": {
+            "surface": "Mat",
+            "maxMm": 8
+          },
+          "chest": {
+            "surface": "Mat",
+            "maxMm": 8
+          },
+          "pelvis": {
+            "surface": "Mat",
+            "maxMm": 6
+          },
+          "forehead": {
+            "surface": "Head pad",
+            "maxMm": 8
+          }
+        }
+      }
+    }
+  },
+  "U03": {
+    "sources": {
+      "/postureProgram/moves/1": "open-book"
+    },
+    "rules": {
+      "open-book": {
+        "active": [
+          "pecs",
+          "obliques_serratus"
+        ],
+        "stabilizer": [
+          "glutes"
+        ],
+        "contact": "top knee on block",
+        "constraints": {
+          "required": "top knee on block",
+          "lowerLeg": "straight",
+          "topKneeDegrees": 90,
+          "topKnee": "pinned"
+        }
+      }
+    }
+  },
+  "U04": {
+    "sources": {
+      "/postureProgram/moves/0": "wall"
+    },
+    "rules": {
+      "wall": {
+        "active": [
+          "deep_neck_flexors"
+        ],
+        "stabilizer": [
+          "suboccipital"
+        ],
+        "contact": "occiput to wall, eyes horizontal",
+        "constraints": {
+          "required": "occiput to wall, eyes horizontal",
+          "occiput": "wall",
+          "gaze": "horizontal",
+          "proxy": "deep_neck_flexors",
+          "proxyUse": "editorial-only",
+          "clinicalApproval": false
+        },
+        "requiredContacts": {
+          "head": {
+            "surface": "Wall",
+            "maxMm": 8
+          },
+          "back": {
+            "surface": "Wall",
+            "maxMm": 8
+          },
+          "pelvis": {
+            "surface": "Wall",
+            "maxMm": 6
+          }
+        }
+      }
+    }
+  }
+}

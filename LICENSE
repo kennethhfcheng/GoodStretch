@@ -1,0 +1,47 @@
+GoodStretch split license
+========================
+
+MIT License
+-----------
+
+The MIT License below covers original GoodStretch source code, scripts, tests,
+documentation, vector icons, GIFs, JavaScript and JSON, including the original
+code and data under motion/. Third-party components retain their own licenses.
+
+Copyright (c) 2026 GoodStretch contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+------------------------------------------------------------------------
+
+motion/*.mp4, motion/*.webp, motion/female/*.mp4 and motion/female/*.webp are licensed under CC BY-SA 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/legalcode
+Keep the credits, source links, modification notice and applicable terms
+in THIRD_PARTY_NOTICES.md and motion/LICENSES.txt with redistributed media.
+
+Exercise illustrations and third-party material
+-----------------------------------------------
+
+The 23 art/*.webp files
+
+Original AI-generated exercise illustrations created for GoodStretch using Google Gemini image generation on 2026-12-27; not derived from Z-Anatomy or BodyParts3D. Dedicated to the public domain under CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/).
+
+Third-party software, models, marks, linked videos and reference materials
+remain subject to their respective owners' terms. See THIRD_PARTY_NOTICES.md.
