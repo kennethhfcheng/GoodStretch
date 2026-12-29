@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { data } from "./_fixtures.mjs";
 import { alertEvent, client, date, lift, memoryIDB, openTab, recoveryStorage, session, tabs } from "./_harness.mjs";
+import { validSafetyAck } from "../../web/src/core/model.js";
 import { planToday, aggregateDays } from "../../web/src/core/rules.js";
 import * as rules from "../../web/src/core/rules.js";
 import * as store from "../../web/src/core/store.js";
@@ -25,7 +26,7 @@ test("Sport Packs start off, including the completed Today screen and stale sele
 });
 test("Sport Pack controls reveal trip fields only while enabled and keep an explicit opt-out",async()=>{
   const app=client();
-  const settings=()=>{app.settingsSheet();return app.ui.sheet.html;};
+  const settings=app.settingsView;
   const change=(id,checked,value)=>app.changeSetting({target:{id,checked,value}});
   app.safetySheet();
   assert.doesNotMatch(app.ui.sheet.html,/sport packs|weight unit|ski trip/i);
@@ -42,10 +43,9 @@ test("Sport Pack controls reveal trip fields only while enabled and keep an expl
   change("skiPack",false);
   assert.equal(app.document.innerHTML,"");
   assert.doesNotMatch(settings(),/skiDate|skiPhase/);
-  const saved=app.validateBackup(JSON.parse(app.backupJSON()));
+  const saved=app.state;
   assert.equal(saved.skiDate,date);
   assert.deepEqual(saved.sportPacks,{ski:false,racket:true});
-  await app.restore(saved);
   assert.doesNotMatch(app.todayView(),/Ski Prep/);
 });
 
@@ -65,9 +65,9 @@ test("Quick sessions can finish without advancing Daily Mobility or clearing unr
 test("Check-in keeps everyday ratings, notes and red flags visible above optional benchmarks",async()=>{
   const app=client(),html=app.checkIn();
   const [main,optional]=html.split("<details><summary>Optional mobility benchmarks</summary>");
-  assert.match(main,/Soreness \/ Discomfort \(0–10\).*Stiffness \(0–10\).*name="notes".*Red flags.*name="flag"/s);
+  assert.match(main,/Soreness \(0–5\).*Stiffness \(0–5\).*name="notes".*Red flags.*name="flag"/s);
   assert.doesNotMatch(main,/name="trigger"|name="liftLeft"/);
-  for (const field of ["backPain","morningStiffness"]) assert.equal(main.split('name="'+field+'"').length,12);
+  for (const field of ["backPain","morningStiffness"]) assert.equal(main.split('name="'+field+'"').length,7);
   for (const label of ["Directional Trigger","Upright Hip-Flexor Benchmark","Modified Thomas Test","Active Hamstring Sweep (ASLR)","Core Anti-Rotation Hold"])
     assert.ok(optional.split("</details>")[0].includes(label));
   const form=new FormData();
@@ -77,19 +77,18 @@ test("Check-in keeps everyday ratings, notes and red flags visible above optiona
   assert.deepEqual([a.backPain,a.morningStiffness,a.notes,a.redFlags],[5,3,"Desk day",[]]);
   assert.equal(app.canChooseSessions(),false);
   assert.doesNotMatch(app.todayView(),/Quick Routines|Post-Leg Day/);
-  for (const [field,limit] of [["backPain",7],["morningStiffness",8]]) {
-    for(const [value,id] of [[4,"squat"],[5,"lb"],[limit-1,"lb"],[limit,"pause"]])
-      assert.equal(planToday({date,assessment:{[field]:value},sets:[lift("Squat")]})[0].id,id);
+  for (const [field,limit] of [["backPain",4],["morningStiffness",4]]) {
+    for(const [value,id] of [[2,"squat"],[3,"lb"],[limit,"pause"],[5,"pause"]])
+      assert.equal(planToday({date,assessment:{scale:5,[field]:value},sets:[lift("Squat")]})[0].id,id);
   }
 });
 test("Back comfort preference keeps the original values and readable option labels",()=>{
   const app=client();
   for(const [value,label] of Object.entries({standard:"Standard",flexion:"Avoid deep rounding (flexion)",extension:"Avoid deep arching (extension)"})) {
     app.changeSetting({target:{id:"sensitivity",value}});
-    app.settingsSheet();
-    assert.match(app.ui.sheet.html,/Back comfort preference/);
-    assert.ok(app.ui.sheet.html.includes('<option value="'+value+'" selected>'+label+'</option>'));
-    assert.equal(app.validateBackup(JSON.parse(app.backupJSON())).sensitivity,value);
+    assert.match(app.settingsView(),/Back comfort preference/);
+    assert.ok(app.settingsView().includes('<option value="'+value+'" selected>'+label+'</option>'));
+    assert.equal(app.state.sensitivity,value);
   }
 });
 
@@ -107,23 +106,15 @@ test("A2 safety transition forces focused Lift to redraw and blocks stale contro
 test("N5 hostile custom exercises never become markup", () => {
   const valid = {exercise:"Curl",tags:[],timed:false,rest:90};
   const app = client();
-  const backup = {schema:"goodstretch.backup.v3",state:app.state};
-  assert.deepEqual(app.validateBackup(backup),app.state);
-  for (const bad of [{rest:3601},{rest:1.5},{timed:1},{tags:[3]},{exercise:" "},{rest:"<img onerror=alert(1)>"}]) {
-    app.state.custom = [{...valid,...bad}];
-    assert.throws(() => app.validateBackup(backup),/Invalid GoodStretch backup/);
-  }
+  app.state.custom = [{...valid,exercise:"<img onerror=alert(1)>"}];
   assert.doesNotMatch(app.liftPicker(),/<img/);
-  app.state.custom = [valid];
-  app.state.safetyAck = "invalid";
-  assert.throws(() => app.validateBackup(backup),/Invalid GoodStretch backup/);
 });
 
 test("O8 completed day remains visible on Today for that calendar date", () => {
   const event = {id:"lb",k:"session",src:"lb",date:rules.localDay(),meta:{day:4}};
   const app = client({initial:{events:[event],currentDay:5}});
-  assert.match(app.todayView(),/Day 4 complete ✓/);
-  assert.match(app.todayView(),/data-action="sessions"/);
+  assert.match(app.todayView(),/Day 4 complete — nice work!/);
+  assert.match(app.todayView(),/data-action="replayDay"/);
   assert.doesNotMatch(app.todayView(),/Day 5/);
 });
 
@@ -160,8 +151,9 @@ test("completed stretch and ski sessions remain accessible and repeatable withou
     {id:"lb1",k:"session",src:"lb",date:today,meta:{key:"d-4",day:4}},
     {id:"sk1",k:"session",src:"ski",date:today,meta:{key:"phase1"}}
   ]}});
-  assert.match(app.todayView(),/Review \/ Replay/);
-  assert.match(app.todayView(),/data-value="ski"/);
+  assert.match(app.todayView(),/Replay/);
+  app.sheetActions.sessions();
+  assert.match(app.ui.sheet.html,/data-value="ski"/);
   app.todayActions.choose("lb-done");
   assert.match(app.todayView(),/Repeat round/);
   app.todayActions.repeat();
@@ -202,15 +194,15 @@ test("First-use gate requires a checked box, and records only a durable choice",
   app.document.checked=true;
   await app.settingsActions.setMode("full");
   assert.equal(app.state.safetyAck.mode,"full");
-  const saved=app.validateBackup(JSON.parse(app.backupJSON()));
+  const saved=app.state;
   assert.ok(saved.safetyAck.ts>0);
   for (const change of [{version:2},{mode:"other"},{ts:-1},{ts:null}])
-    assert.throws(()=>app.validateBackup({schema:"goodstretch.backup.v3",state:{...saved,safetyAck:{...saved.safetyAck,...change}}}));
+    assert.equal(validSafetyAck({...saved.safetyAck,...change}),false);
   const failing=client({initial:{safetyAck:null},commit:async()=>{throw Error("quota");}});
   await assert.rejects(failing.settingsActions.setMode("tracking_only"),/quota/);
   assert.equal(failing.state.safetyAck,null);
 });
-test("Tracking only suppresses exercise routes, persists on reopen and survives backup restore",async()=>{
+test("Tracking only suppresses exercise routes, persists on reopen",async()=>{
   const env={storage:recoveryStorage(),indexedDB:memoryIDB(store.migrateV2())};
   const {app}=await openTab(env);
   await app.settingsActions.setMode("tracking_only");
@@ -225,12 +217,10 @@ test("Tracking only suppresses exercise routes, persists on reopen and survives 
   }
   assert.match(reopened.liftView(),/id="dayLog"/);
   assert.doesNotMatch(reopened.liftView()+reopened.progressView(),/Post-Squat|data-action="choose"|data-action="programDay"/);
-  await reopened.restore({...reopened.state,safetyAck:{mode:"full",version:1,ts:2}});
-  assert.equal(reopened.state.safetyAck.mode,"tracking_only");
 });
 test("Pain and stiffness override heavy lift cards, stale selections and emergency guidance",()=>{
   for(const [assessment,id] of [[{backPain:7},"pause"],[{morningStiffness:8},"pause"],[{redFlags:true},"safety"],
-    [{backPain:5},"lb"],[{morningStiffness:5},"lb"],[{morningStiffness:7},"lb"],[{backPain:6},"lb"]]){
+    [{backPain:5},"lb"],[{morningStiffness:5},"lb"],[{morningStiffness:7},"pause"],[{backPain:6},"lb"]]){
     const ctx={date,latestAssessment:{date,...assessment},sets:[lift("Back Squat"),lift("Bench"),lift("Tennis")]};
     const cards=planToday(ctx);
     assert.deepEqual(cards.map(c=>c.id),[id]);

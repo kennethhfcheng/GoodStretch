@@ -1,122 +1,209 @@
 {
   "E11-full-reach": {
     "variant": "full-reach",
-    "src": "c0453b274c1f33d60af51d96f3a881f1edb6fbdd04a091c125f129ef9639846f",
-    "poster": "b8bae298a2488ba84510e8f176ec7323d0363ac61da9f562102120ac2dc0eeea"
+    "src": "9b2bce8e1020d553fcbf2a8469306bab36040001648564b9533b0e706180a1e4",
+    "poster": "e5330c3f72a5d230472f2fb962e942b9dfc187844e41c838fe8085e224541e46",
+    "bright": {
+      "src": "3ed74c5dee824e223c1b1693bc8e28b7a0671db2267ecda8d017cfe91c4f3d41",
+      "poster": "68f82e632b58e4a8bd5b97639de2337d6fe4af6cc7f5428323ae1e269fdcf34a"
+    }
   },
   "E11-heel-tap": {
     "variant": "heel-tap",
-    "src": "5e8b3dafc8a95bd02ea4c7b091651df092abb71b3f87474e7d20669c29b16d21",
-    "poster": "2860d67a3b56ecb892ce375ed75721d488955101126e8bf137e60e388a7b9890"
+    "src": "1c615c47ebb0c7a8d85239307b93ec2e5b905b85de0771c623d41f70e9970765",
+    "poster": "8815a43784bcfea5ef55345ee579d02cdac88a5d0117015284fc26675cfc6247",
+    "bright": {
+      "src": "84c8313808aafd61fe89a1658899802e1fdcc0a6232073114ec9731a430b3d3d",
+      "poster": "ec2703fde06c846d036685dd380973602857eea8722966cfa200023bbf367d96"
+    }
   },
   "E04": {
     "variant": "standard",
-    "src": "30b8f0fc7c7d984b9d97b9c631aa04950c37efef362f148e20202a9527d32c55",
-    "poster": "9608d57f3adeee46a52256503297b4977b707061480867481d60f093a5e72fb0"
+    "src": "b6afa778972917bf4b0a45f33f83a7d3f2b3b37937cbce6959613cb2937a0737",
+    "poster": "bc72034ecfdacd2a049daa7eff77a1534de422ff9bceee0a97e960e133ed846d",
+    "bright": {
+      "src": "7cc6dba8facee19d6080d16129801e9d85c9a4c74a6a0dd483c0c3e9648559bf",
+      "poster": "913a01c34b1e0019ed0c9e0eb8cc09f809392f427f35326dbddef864cf833057"
+    }
   },
   "S04": {
     "variant": "static",
-    "src": "94da08a4abdf432b4f76b049487dd121e34a3e1f6360bbc1f9934e9043d6d430",
-    "poster": "74ae589e29bbae38deef870e8e5a24f287823a390d84547be3a86bb9a9b4ec13"
+    "src": "09a4f87f425cdf2632eecbc1c3fab6e12065bfedc09e04de815a929f1d047765",
+    "poster": "64845d4b800a1e6e1ce7e393c52a0ed8067d199a4c06fda6d18fca8c304f96bf",
+    "bright": {
+      "src": "81f25443edd6451656d937f64a913b59bbb250002e6726d8614601866dfe0e49",
+      "poster": "65fc8bd2dc9a2fc072198955a773f898eb524c8b9c80f461eb19ea38faeb0aaa"
+    }
   },
   "S05": {
     "variant": "alternating",
-    "src": "48630350cdde9969479e9f476410f855ae92ee3038b369b36eaf3dd203dfaae3",
-    "poster": "250045eeadf833e40d041737c3eb4fca780c07f53540a25b4e1c29542751b3ba"
+    "src": "ab04449a8be6958590e734401e1a58ef3601e9cfe40f4b4a2674305f040c1190",
+    "poster": "110d703d9f8431d9f54828d8ec554f62da3f66644a00ec71c45beee1f4312753",
+    "bright": {
+      "src": "3420657587eac6803dd08ff71fa52253e595c4819e2d5d7c15f6dec6026593d9",
+      "poster": "d3b60c7575e8235a38961acdc8a3d57acde23c564145a79fd15f95de70e9b29f"
+    }
   },
   "U02": {
     "variant": "swimmer",
-    "src": "64355771eac310926ffffb584b4338739fd3a65cd8b2e42672670d6b5170e98c",
-    "poster": "fd1156a8241441750a071a67119cb4f57f7300210dabb57308863eab59f147f2"
+    "src": "7bc42a186d1784d7ed8d857c7d90226d2768827c558362618aae18dea238f10e",
+    "poster": "cc13d35b1f6b0023005fdbbe07616d9eb36511fdb28b9fc0ca055d026d7ca05d",
+    "bright": {
+      "src": "2ec3ac5e7bdccdb0367b8df5f6dfeacf599945f8d780f7d46b1fc3f5bd9eae25",
+      "poster": "f2a9cb221ba84fa81e37f5753556dbdd96877bd990f3e84b65c44c2f39c01a01"
+    }
   },
   "S01": {
     "variant": "split",
-    "src": "ea4355bfe9bacef7d63944d6913dc800fbca6eaac69bff20c35a3bcbc7cbb5e5",
-    "poster": "a367d26bdb83b8abaec67f609ede7f50a26988b1204273176e229c8507dfb179"
+    "src": "28bd58707e86b102e11d9eda5cd118c5c3fb73ffa6847980fc6dc4a51964c595",
+    "poster": "68f62fda47470c50edc793dcd1212c4c5bfdf7e19fe584805b26d5e8a35e9a1d",
+    "bright": {
+      "src": "c514b2b9b99beb8732d4196777e94fd0a6832c565214544e520efb185db2bb16",
+      "poster": "f4883f829b328609e7515b520d9984a9b19de1ba9e8b7caf6cc655a31fe7edf1"
+    }
   },
   "U03": {
     "variant": "open-book",
-    "src": "8822b0f61645e472331b2c77e606a59d526f79d5032db3c15283dab2904030df",
-    "poster": "bd7b70978a7f3b9273db5a10a4974dcacdc98739fbffd46f18c61fb57de65260"
+    "src": "f6167335007706c07cc385d3da0c5639f01405b1da1412402373bf191808e946",
+    "poster": "ac7ff5e846318833f8cc4d318f9a62ecf5683d1d5917209f666b949dd33dfca2",
+    "bright": {
+      "src": "ebb74c52a3fdf077bcf967917cf0c2b5dc932f3ebc2a7e6b33608b6e3b0897fc",
+      "poster": "d6ea112461ad67c526cd7252b330c42774e4d32b0a78c799452c0c5db5ec5f03"
+    }
   },
   "E01": {
     "variant": "wall",
-    "src": "6ac5fda9818515c7ace810b98385e5298f768e272b34a7c3b0315580e8cbb3c1",
-    "poster": "34712243beb2f29263694d402cd60086f1284cee3b80621ef259037dd66bb34f",
-    "formStill": "ba1394f040b9a4a7f29d8ad9274e13ab7b9742d350dd8439bb683a3f1f9e87c1"
+    "src": "bc282abb712e404c0da48c2311e0e46dd8360ce8a25fb88441bf9155717af597",
+    "poster": "1db312cddb8a2c9240d1f6af07e7b1b02fd07257c7365d42fde604701583ac4d",
+    "bright": {
+      "src": "641802dce7d836a4b44902cee9f55ecf7f8c4af5dbceb8b868491a4392b1a223",
+      "poster": "87ee1ae90b4c87934f0c55a956a18e54f5909925d2bd4a1e4f5cbc2a27c79946"
+    }
   },
   "E06": {
     "variant": "kneel-20",
-    "src": "e4b86e6802ab39eb362381f31a9dd5c89256cfa64e30da3b7a1ac76f4933158b",
-    "poster": "4f6940bbb793aaffa1897fcac7f8c70eee6fed4ed65cb2ae2e5404138f9717f1"
+    "src": "1a6f02152e7398c556f75e06c848beb2fdb3ad925274e4ac3d7c9a29ba9b190e",
+    "poster": "ce16fe7acbc9944e985f87e2b983ad572ae60ab536295b072cca4c5fe79d2340",
+    "bright": {
+      "src": "21fca10a93108680db64667c5ee46e305704e7d9f2999d1e2eb42d57ae43e5a9",
+      "poster": "ebdb445a813e768d09332145dbb4cd9f73da97453d6ef13189279e2be5425289"
+    }
   },
   "E03": {
     "variant": "hug-25",
-    "src": "e394a4d64d9a490b057901367e01c79f2771089e881efc6e7bf7e87e51ef3064",
-    "poster": "f48c2adae8f788ca9e5bda8d8f27281300fe5da9e4ce7c95105168b333376758"
+    "src": "f0af9df302f90909187cc3bd65d843bc459989d987eb828c06780f38a900757d",
+    "poster": "bd6cef0cebb40375ef58b8bfad5b6d0e46c68f08c8c57ed29dbb61fd3ab9db70",
+    "bright": {
+      "src": "7e43a90fbf11419b5e904ea887ff9d52bc1c7347458ab55cc900d36991d53e00",
+      "poster": "9e12c5aae0069d48078bdb1b142de9480d46b55ecf3655fafd59203f10769bed"
+    }
   },
   "S03": {
     "variant": "phase1-knee-20",
-    "src": "bc478b804ae739f24fc50a36c4bedbe5592c14059cc580adfd6542671fcf76df",
-    "poster": "b331ba02035adbaad2c85a3ac56cd9f422afc9b5b659cb23895bc7f8067f532e",
-    "formStill": "fa6c324d9155c61f1ae6ccdbddec717dc5cfbf5535f0e315c2f95c1bfde4d96b"
+    "src": "e99f028ef54fb8097300ba955b2964340617612b45bba17a135e9ac9f509c939",
+    "poster": "4f55556d40c8cd2a3421db77d60be79dc4effcb30fad3f0d168e2d29705ee102",
+    "bright": {
+      "src": "02bb8c10a0e6d43da5c93d0489137380f5314d30196001197ecfec428f9647dc",
+      "poster": "a01f5c32ed63e7007cd1a4e6896e929b9a774c81f3c171fcfc6b2e081076950f"
+    }
   },
   "S02": {
     "variant": "fingertip-wall",
-    "src": "2425cbe4183d235b46c01e413d651ceced3da99fcfdf37c6e2728445ec784162",
-    "poster": "2d52aedaa6edb0e3330b1c61a483519bd2c5de67824bf4779ae3ef0fe7f56f7d",
-    "formStill": "71544de715460e06286cd1f2fba848d87f52f1adc89dee3bdb6c1cbdec672772"
+    "src": "1ba70ff40d63f3fcdd84f26f8e025bca3f2e2f9cf2552d48964764ad6e42bace",
+    "poster": "2245c1860ad97f9e2713e12605f11dc09bd33edff573612e3d6cab68eb0105ab",
+    "bright": {
+      "src": "d05946d43f3048624174d13a4313f64706235157b6d97f40c6cd841e8a4c17bf",
+      "poster": "ecffe9b0c1df3b3e589e7e2e9f01617a269c53ea44523d352007af7a4584263e"
+    }
   },
   "E07": {
     "variant": "bent",
-    "src": "938298d62c3bba7384f7336c746c924e5a271655da02e8ae9186f95d74ee64cc",
-    "poster": "b37a95018ceb547dd2ca47145732b820392de1609be2d394c986d337b9da7cbe"
+    "src": "f9e0d985517fa9fd99329238e8f8e2720ec615a53e9e352083cdfadf565f605c",
+    "poster": "4d9200d5ba48aac2b74ba127d4dc8b95812fb62b30c54dc18d0fb7d4c5c49c03",
+    "bright": {
+      "src": "39bba1d3e83c69ad8af72e1232561e550a4a01b85c088c65a1ba883c8afa8741",
+      "poster": "4452bd8b6d7fcc03947ebbac63dd0cb721f8c3fc1770797926fa9757aeab91a1"
+    }
   },
   "E10": {
     "variant": "progressed",
-    "src": "24d69120a7d88755622d3ee36faccd3e6f2bbcd13d6023e7d83156be1aacd56e",
-    "poster": "af1fb24fd2aef42485c23be8a2e65495cb40acc22b8a42ad10f4779c7ccc80a0"
+    "src": "47c3569234fb6f6d2158e1f5f71476f6b4104ab948e94bcfa133f7ad93a41d4c",
+    "poster": "38fe574d1a294903da11f114184802fc07736e17ec98747bd780d9cc26641b09",
+    "bright": {
+      "src": "e695c45810356a9778593174b638cf498646a5ca8102e2f65e613f0e946b9d84",
+      "poster": "d3bf3b5345fb5ec1dab1c327ee856a86c182f4a4a7683ee2e2ee89a792ce1a57"
+    }
   },
   "E08": {
     "variant": "early",
-    "src": "06823ad01643d3fe4c8e1e993a7a4df4393d35b45ac43cec397a93d15ef3d286",
-    "poster": "a542c0a5cdb80728368185f7b9a0da46167447cfb35dcffdf1ace21682ee98d1"
+    "src": "4d6ae524307722cccc6cbea02c7e85f252030d612701a0200a89a0fc079cc167",
+    "poster": "0669b52731ec792e6227d81d09c98bddab55d2a0242b3c024e461e8cc2fcc3a1",
+    "bright": {
+      "src": "d2b3685cc3a500c5fe03ca1585632c65031065880bcdf1614176e57d13e963c3",
+      "poster": "fb2db6e22bddb2a6c952ea1aeea5e0d067662f5d87bf8ccb9f1ae04d95322f42"
+    }
   },
   "E09": {
     "variant": "beside-hips",
-    "src": "497e64e91605a79b6b7b4fc82d00fe1d00703d10e0a9fb43d486eac9566e27d4",
-    "poster": "9e8bea354fe7f7b1bd4a43b174e3c9c7044f817430da264d6d2296382e2842c7",
-    "formStill": "bcdf8eef40090374936fbfd667c80cec51ae3045b5052dee0d942ce1bd042fbf"
+    "src": "d036c768b45b3b1cd23f2ad3561e3941fe25b7b47cd51db7f3bbb585ee352ad2",
+    "poster": "097ca299ac3af8fb693106eaa570700fdf237b53d264fa536bb14fc34e5aab4b",
+    "bright": {
+      "src": "eed5d7a41b5e871f5fa7e921d33e72d1064584b4cbc7858a08a7e6cba9d15680",
+      "poster": "1820a366d14fe94e05e14c5af4e54f283d03028da7343f7d792c57ff7c9a8c1a"
+    }
   },
   "E12": {
     "variant": "opposites",
-    "src": "e7399e4c7c99ad321841581ea67311203531cc80ed7d938212cdb4a82ae0efb8",
-    "poster": "ea458dc5d14b773326d2d54548429d626321db70013d182a09772af3fa729718"
+    "src": "3bc20b166a739cf4bc368455686ff5fc791e0c621b90b556ae1488d25270c621",
+    "poster": "43fb581d19f3d110866ace010cf9df35122d22a7933d41ed514c97369c7d380f",
+    "bright": {
+      "src": "ead2bcd7883631835925eb0e72c77fe82bb3e5c8bba82ae0af427b8b91c642da",
+      "poster": "b68cd7e4d72767a0a30d3813b0d3d25bd3ab8ce20ba11d4966b9c85e999ddfa4"
+    }
   },
   "U04": {
     "variant": "wall",
-    "src": "97551e1594d52d7c09bf37bdfb8c6eb605b789495b5077f065ec8b32bd145965",
-    "poster": "15f72f9f1d059284bd3b73498c392b064cc8f5f48377149ba1290b6b901836de"
+    "src": "219b0b31c6537291bb1b6f1565037d18582237f54c5f76f896cfb37725d43c2a",
+    "poster": "b1d2123a8fe673b1fd0aa8dee822772ffb12cb568b35fe9a43dd2228ee2e4913",
+    "bright": {
+      "src": "d4282fed91c18276ff01a19a4af1781f56b7d39fb53e0db43f22061627734168",
+      "poster": "3158b94d0023e84cec3f08159a949a626d48855899bbc8fdbb4e3a2a6935e137"
+    }
   },
   "U01": {
     "variant": "wall",
-    "src": "a1347e3013bfb71a0545276690385c44874ff556533b4bb191d3308c8e2fc4dd",
-    "poster": "ed888ee12fedcd4d8b0dab22ecb1470dbd89385e23a8038a395f65c76967888c"
+    "src": "cae96de5c260f398a533439ea2d6e35e09ff274697772d306b2138bdb0d00404",
+    "poster": "fc0bf4d2a5dea16090241227080b0e033a0a10df7ee952a6f08cbb33e30d0a41",
+    "bright": {
+      "src": "d85cf11dc8bf73d2f3865ee86d7e910bf867c8ef4b0e63989170824d310e4b78",
+      "poster": "5e2cca9c628ded84c211d7e64bd9ccd2cefbb02b697324e913089b3ed5bfe2ec"
+    }
   },
   "E02": {
     "variant": "standard",
-    "src": "c73a36c1fe1c23780d59cc9550dd35ce0e6d76421ed34dfb368d458baa6b83b8",
-    "poster": "30fc2a148ac15697405e7339efe7cf6b8628883f50304e400082af913bb18324"
+    "src": "c3001ea05d337db9fdabb211d202a2cbb6a7e82af4621b2f4590f0115506bf32",
+    "poster": "0761a8583daab48f1156e01dfe282204bf0aa6058c36344bcdcbc506c1b9af3f",
+    "bright": {
+      "src": "768f1fd01f2bd1feaa3e70fd0e92c5875151793a3d83b7abe40d4878c27b67f3",
+      "poster": "b392be5f7b341f08c75973c2ac5e00fadd7b062c78259fc6994159bcee340de6"
+    }
   },
   "E05": {
     "variant": "standard",
-    "src": "1aecb1dc171b09ab3f18057629b10a906c7bc3f0157fd916d59a21f11c2a9848",
-    "poster": "2c579ba9703e8e051835bc6ac2ba73f103869074456efa37c5118d6f4b19ebda"
+    "src": "21314dec24afce127fc506a94c65cb2ac14f3f0e10b7ad70a40e8c8225af04f3",
+    "poster": "b20c2050800682d6c34430ae6aef1c9282c9c2c0231417c188394891815499b4",
+    "bright": {
+      "src": "6bb262a13a1227aad6387af2acda36280c8915703fd14126569d8daeb07d5ea5",
+      "poster": "d49683ebd6ac5fcc9bf1acdd43196c734c18fadee842bbf6c9521d29e18bd773"
+    }
   },
   "S06": {
     "variant": "standard",
-    "src": "6fb2ffce9b2d06d941d7894a466cb13b4e75691ce7c094be66728a2e7d480779",
-    "poster": "99db4f7962a95d02154e4f18cac24a67b6274b4266a3cd1d0eb0c01948eb1742",
-    "formStill": "3d927fe6f35cd630d11b3409820f8baa37292207491cd6cc7b58a3f19aa72959"
+    "src": "6328aca2cf74341fa77fdd1c911e21fbae3b1da422c2f07046a7db7ac449b3bf",
+    "poster": "46851e6e681e4ef062ca545b7d3474038f838d355bad1ef1bf92f5a695c989ab",
+    "bright": {
+      "src": "1092af9d1a838e085443a0577fd81e13f7fa38dfc1037d0f752c844fa96346f7",
+      "poster": "38cd2ddfaccdd38b4d9230c37c1d4a93f74b42db1bc30a2ec718959c844a112d"
+    }
   }
 }

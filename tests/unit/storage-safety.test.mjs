@@ -38,6 +38,7 @@ test("V4A1 stale hold, rest and queue controls cannot train after another tab re
     await b.liftActions.template(0);
     b.liftActions.openExercise("Back Squat");
     const before=await db.read();
+    if (action==="extend") b.state.timer={gen:1,endsAt:Date.now()+30000,meta:{purpose:"hold"}};
     if (action==="adjust") b.state.rest={gen:3,endsAt:Date.now()+30000};
     await a.record([alertEvent]);
     const renders=b.ui.renders;
@@ -114,7 +115,7 @@ test("P0-A quota failure invalidates both clear markers and holds even an existi
   assert.equal(storage.getItem(legacy),null);
   assert.equal(attempts.length,2);
   assert.ok(attempts.every(([k,m])=>k===key && m.initialized && planToday({date,latestAssessment:m.latestSafety})[0].id==="safety"));
-  assert.ok(primary.ui.warnings.includes("Backup safety metadata unavailable · Free browser storage"));
+  assert.ok(primary.ui.warnings.includes("Safety metadata unavailable · Free browser storage"));
   storage.setItem=write;
   assert.ok(storage.getItem("goodstretch_v4_fallback"));
   assert.equal((await disk.read()).storageSafetyHold,true);
@@ -166,7 +167,7 @@ test("P0-A a failed timer write rejects and cancels the scheduled native generat
 test("P0-B ordinary fallback from a superseded restore contributes only its newer safety report",async()=>{
   const storage=recoveryStorage(), indexedDB=memoryIDB(store.migrateV2());
   const {app:primary,db}=await openTab({storage,indexedDB});
-  await primary.restore({...store.migrateV2(),sets:[lift("A")]});
+  await primary.replaceSnapshot({...store.migrateV2(),sets:[lift("A")]});
   const {app:offline}=await openTab({storage});
   await offline.record([{...alertEvent,id:"clear",meta:{id:"clear",date,ts:100,redFlags:[]}}]);
   await offline.logSets([lift("PreB")]);
@@ -174,7 +175,7 @@ test("P0-B ordinary fallback from a superseded restore contributes only its newe
   assert.equal(pending.restoreGen,1);
   assert.equal(pending.restoreId,primary.state.restoreId);
   assert.equal(pending.replacedGen,undefined);
-  await primary.restore({...store.migrateV2(),sets:[lift("Final")]});
+  await primary.replaceSnapshot({...store.migrateV2(),sets:[lift("Final")]});
   assert.equal(primary.state.restoreGen,2);
   assert.notEqual(primary.state.restoreId,pending.restoreId);
   await offline.record([{...alertEvent,meta:{...alertEvent.meta,ts:200}}]);
@@ -195,7 +196,7 @@ test("P0-B ordinary fallback from a superseded restore contributes only its newe
 test("P0-B ordinary recovery at the current generation requires the same restore ID",async()=>{
   const storage=recoveryStorage(), indexedDB=memoryIDB(store.migrateV2());
   const {app:primary,db}=await openTab({storage,indexedDB});
-  await primary.restore({...store.migrateV2(),sets:[lift("A")]});
+  await primary.replaceSnapshot({...store.migrateV2(),sets:[lift("A")]});
   const {app:offline}=await openTab({storage});
   await offline.record([{...alertEvent,id:"clear",meta:{id:"clear",date,ts:100,redFlags:[]}}]);
   await offline.logSets([lift("Offline")]);
@@ -216,8 +217,8 @@ test("P0-B competing equal-generation restores keep only the winner and preserve
   const {app:offline}=await openTab({storage,locks});
   const replacement=name=>({...store.migrateV2(),sets:[lift(name)],events:[session("event-"+name)]});
   keys.length=0;
-  await offline.restore(replacement("A"));
-  await primary.restore(replacement("B"));
+  await offline.replaceSnapshot(replacement("A"));
+  await primary.replaceSnapshot(replacement("B"));
   assert.equal(primary.state.restoreGen,offline.state.restoreGen);
   assert.ok(primary.state.restoreId && offline.state.restoreId && primary.state.restoreId!==offline.state.restoreId);
   assert.ok(primary.state.replacedAt>=offline.state.replacedAt && offline.state.replacedAt>0);
@@ -225,7 +226,7 @@ test("P0-B competing equal-generation restores keep only the winner and preserve
   const pending=storage.getItem("goodstretch_v4_fallback");
   for (const gen of [1,2]) {
     if (gen===2) {
-      await primary.restore(replacement("C"));
+      await primary.replaceSnapshot(replacement("C"));
       storage.setItem("goodstretch_v4_fallback",pending);
     }
     const name=gen===1 ? "B" : "C";
@@ -245,8 +246,8 @@ test("P0-B a newer fallback replacement wins as a unit and rejects writes from t
   const storage=recoveryStorage(), indexedDB=memoryIDB(store.migrateV2());
   const {app:primary,db}=await openTab({storage,indexedDB});
   const {app:offline}=await openTab({storage});
-  await offline.restore({...store.migrateV2(),sets:[lift("A")]});
-  await primary.restore({...store.migrateV2(),sets:[lift("B")],events:[alertEvent]});
+  await offline.replaceSnapshot({...store.migrateV2(),sets:[lift("A")]});
+  await primary.replaceSnapshot({...store.migrateV2(),sets:[lift("B")],events:[alertEvent]});
   const pending=JSON.parse(storage.getItem("goodstretch_v4_fallback"));
   pending.replacedAt=primary.state.replacedAt+1;
   storage.setItem("goodstretch_v4_fallback",JSON.stringify(pending));
@@ -321,7 +322,7 @@ test("P0-1 primary safety metadata blocks degraded training and timers without a
       {id:"safety",title:"Storage safety hold",storageHold:true}]);
     await assert.rejects(offline.logSets([lift("Squat")]),{name:"SafetyAlert"});
     await assert.rejects(offline.startTimer("timer",30),{name:"SafetyAlert"});
-    assert.equal(JSON.parse(offline.backupJSON()).state.sets.length,0);
+    assert.equal(offline.state.sets.length,0);
     if (!flagged) {
       await offline.record([{...alertEvent,meta:{...meta,redFlags:[]}}]);
       assert.notEqual(planToday(offline.context())[0].id,"safety");
@@ -337,8 +338,8 @@ test("P0-2 a degraded restore replaces history and settings but keeps a concurre
   await db.commit({...old,sets:[lift("Old")],events:[session("old")]});
   const disk=await client({storage}).openDatabase(), offline=client({initial:await disk.read()});
   offline.useDb(disk);
-  const backup={...store.migrateV2(),currentDay:17,events:[session("new")],sets:[lift("New")]};
-  await offline.restore(backup);
+  const snapshot={...store.migrateV2(),currentDay:17,events:[session("new")],sets:[lift("New")]};
+  await offline.replaceSnapshot(snapshot);
   await offline.savePrefs("theme");
   assert.equal(JSON.parse(storage.getItem("goodstretch_v4_fallback")).replacedGen,1);
   await db.commit(old,{events:[alertEvent]});
@@ -346,8 +347,8 @@ test("P0-2 a degraded restore replaces history and settings but keeps a concurre
     const saved=await db.read();
     assert.equal(saved.currentDay,17);
     assert.equal(saved.restoreGen,1);
-    assert.deepEqual(saved.sets,backup.sets);
-    assert.deepEqual(saved.events,backup.events);
+    assert.deepEqual(saved.sets,snapshot.sets);
+    assert.deepEqual(saved.events,snapshot.events);
     assert.deepEqual(saved.safetyReport.redFlags,["weakness"]);
     assert.equal(saved.replacedGen,undefined);
   }

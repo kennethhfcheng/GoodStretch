@@ -2,11 +2,11 @@
 
 **GoodStretch** — *A local-first, ad-free, open-source stretching, mobility, and lifting tracker for desk workers and lifters.*
 
-- **Five Quick Routines** draw from a library of 22 moves with 3D demonstrations and offline illustrations. Start with **Morning Full-Body**, take a desk break with **Desk & Shoulder Reset**, or finish the day with **Lower-Back & Hip Unwind**.
+- **Five Quick Routines** draw from a library of 22 moves with 3D demonstrations and offline posters. Start with **Morning Full-Body**, take a desk break with **Desk & Shoulder Reset**, or finish the day with **Lower-Back & Hip Unwind**.
 - **Daily Mobility** follows a 30-day progression with a gentle option. A quick routine or Desk Reset leaves your place in the program intact.
-- **Lifting Log** tracks sets, warmups, rest timers and personal records. After training, Today suggests **Post-Leg Day Unload** or **Post-Upper Body Open**. Import and export FitNotes CSV, or import a FitNotes backup on Android.
+- **Lifting Log** tracks sets, warmups, rest timers and personal records. After training, Today suggests **Post-Leg Day Unload** or **Post-Upper Body Open**.
 - **Optional Sport Packs** add Ski Prep or Racket Sports recovery. Both start off for new users. Turn them on in **Settings**.
-- **On-device privacy** keeps 100% of your training and check-in history on your device unless you export it. No account, ads or analytics. Android supports signed updates from GitHub Releases on request.
+- **On-device privacy** keeps 100% of your training and check-in history on your device unless you share a workout summary. No account, ads or analytics. Android supports signed updates from GitHub Releases on request.
 
 At first launch, acknowledge the safety notice to enable guidance or choose **Use tracking only** to log workouts, measurements and check-ins. Change modes in **Settings → Exercise mode**.
 
@@ -15,15 +15,15 @@ At first launch, acknowledge the safety notice to enable guidance or choose **Us
 1. Follow [Build and verify](#build-and-verify), then open `dist/index.html` in a modern browser with the rest of `dist/` beside it, or install a signed Android APK from a trusted release. For an installable web app, serve the generated web assets from a dedicated HTTPS origin (such as GitHub Pages via [the Pages workflow](.github/workflows/pages.yml)) or localhost.
 2. **iPhone & iPad (iOS PWA):** Open the hosted HTTPS URL in Safari, tap **Share → Add to Home Screen**, then launch **GoodStretch** from your Home Screen. Installing to the Home Screen enables full-screen mode, offline 3D motion clips, and persistent local storage (regular Safari tabs may clear site data after 7 days of inactivity).
 3. Use **Lift** for sets, warmups, timers and body metrics. **Progress** shows activity, streaks, check-ins, records and charts. Guided mode adds **Today** and the **Moves** library. High symptom ratings pause guided exercise. See [Health and safety](HEALTH_AND_SAFETY.md).
-4. The Android package and local folder include offline media. The hosted web app caches its shell and illustrations, then caches motion clips (with iOS Safari byte-range playback support) as you use them. **Video** opens an external YouTube reference. **Settings → Updates** checks GitHub Releases on request.
+4. The Android package and local folder include offline media. The hosted web app caches its shell and posters, then caches motion clips (with iOS Safari byte-range playback support) as you use them. **Video** opens an external YouTube reference. **Settings → Updates** checks GitHub Releases on request.
 
-## Data and backups
+## Daily guidance and local records
 
-Records stay on the device in IndexedDB with a limited local storage fallback. Storage is separate for each app, browser profile and origin. GoodStretch installs as a separate Android app (`app.goodstretch`). Before switching, export a JSON backup from your previous installation. GoodStretch can restore earlier v3 backups. Verify your records before clearing the previous installation. See [Privacy](PRIVACY.md).
+Choose **Auto** on Today to follow the remaining moves. Auto times each side and set, then previews the next exercise for 15 seconds. Switching away pauses the countdown. Resume when you’re ready. Skipping a move leaves it unlogged.
 
-- **Settings → Data & Backups** imports a FitNotes CSV or, on Android, a `.fitnotes` backup. Android also accepts shared CSV text. Review the preview before importing. CSV notes longer than 2,000 characters are shortened.
-- FitNotes CSV export uses eight columns by default. Select **Include warmups & notes** for a Comment column and **Include mobility sessions** to export session rows.
-- **JSON backup** exports local history and preferences in the `goodstretch.backup.v3` format, including private check-ins. **Restore JSON** replaces history and preferences after confirmation, discards obsolete settings and resets running timers. The current device’s exercise mode stays in effect. Store exported files privately.
+Rate soreness and stiffness from 0 to 5. A score of 3 limits guidance to a shorter routine. A score of 4 or 5 pauses guidance. On **Today**, choose **Accept** to keep that limit or **Ignore** to restore the scheduled routine. You can switch until your next check-in or local midnight, whichever comes first. Red flags still pause training and require a new check-in to clear.
+
+**Settings** offers Bright, Dim and System themes, figure selection, Credits and Sources & Licenses. Records stay in IndexedDB with a limited local storage fallback. Each browser profile, origin and Android installation has separate storage. Clearing storage or uninstalling can permanently erase history. See [Privacy](PRIVACY.md).
 
 ## Build and verify
 
@@ -47,7 +47,7 @@ For a sideload build, install JDK 17, Android SDK 35 with build tools 35.0.0, an
 
 GoodStretch supports hybrid in-app updates from GitHub Releases (**Settings → Updates → Check for updates**):
 
-- **Web / art / motion changes (OTA):** Bump `appVersion` in [web/data/exercises.json](web/data/exercises.json) and `versionCode`/`versionName` in [android/app/build.gradle.kts](android/app/build.gradle.kts) while keeping `minNativeVersionCode` unchanged. Installed APKs verify the manifest signature, SHA-256 file inventory and bundle hash, apply `goodstretch-ota.zip` in-app, and reload without an Android installer prompt (with automatic rollback if a bundle fails to boot twice).
+- **Web / motion changes (OTA):** Bump `appVersion` in [web/data/exercises.json](web/data/exercises.json) and `versionCode`/`versionName` in [android/app/build.gradle.kts](android/app/build.gradle.kts) while keeping `minNativeVersionCode` unchanged. Installed APKs verify the manifest signature, SHA-256 file inventory and bundle hash, apply `goodstretch-ota.zip` in-app, and reload without an Android installer prompt (with automatic rollback if a bundle fails to boot twice).
 - **Native Kotlin changes (APK):** Bump `minNativeVersionCode` in [web/data/exercises.json](web/data/exercises.json) to the new `versionCode`. Installed APKs download `GoodStretch.apk`, verify its hash, package name, version and signing certificate, then request confirmation through Android PackageInstaller.
 
 ### Release signing & automated publish
@@ -63,6 +63,6 @@ GoodStretch supports hybrid in-app updates from GitHub Releases (**Settings → 
 
 ## Licensing and policies
 
-The [split license](LICENSE) covers original software and documentation under MIT, motion clips and stills under CC BY-SA 4.0, and the 23 separate exercise illustrations under CC0 1.0 Universal. See [third-party notices](THIRD_PARTY_NOTICES.md) and [bundled credits](assets/motion/LICENSES.txt) for sources, modifications and Android library terms.
+The [split license](LICENSE) covers original software and documentation under MIT, motion clips and posters under CC BY-SA 4.0, and the 23 separate exercise illustrations under CC0 1.0 Universal. See [third-party notices](THIRD_PARTY_NOTICES.md) and [bundled credits](assets/motion/LICENSES.txt) for sources, modifications and Android library terms.
 
 Read [Terms](TERMS.md), [Privacy](PRIVACY.md), [Health and safety](HEALTH_AND_SAFETY.md) and [Security](SECURITY.md). The [exercise programming notes](research/youtube-fitness-research.md) list external demonstrations.

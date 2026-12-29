@@ -9,7 +9,7 @@
   const sessions = new WeakMap();
   let active, nativeSuspended = false, docHidden = document.hidden;
   const settings = wrap => {
-    const owner = wrap.closest("dialog") ? wrap : document;
+    const owner = wrap.closest("dialog,.autoView") ? wrap : document;
     if (!sessions.has(owner)) sessions.set(owner,{paused:false, speed:1});
     return sessions.get(owner);
   };
@@ -17,28 +17,17 @@
     if (cache.has(path)) URL.revokeObjectURL(cache.get(path));
     cache.delete(path);
   }
-  function release(wrap,fade=false) {
+  function release(wrap) {
     if (!active || (wrap && !wrap.contains(active.wrap))) return;
     const {video,layer,abort,frame,raf,options,key} = active;
-    options.continueAt = !fade && video.readyState>=2 ? {key,time:video.currentTime,variant:active.variant,extended:active.extended} : null;
+    options.continueAt = video.readyState>=2 ? {key,time:video.currentTime,variant:active.variant,extended:active.extended} : null;
     active = null;
     abort.abort();
     if (frame!==undefined) video.cancelVideoFrameCallback?.(frame);
     cancelAnimationFrame(raf);
     video.onerror = null;
     video.pause();
-    if (fade) {
-      // Freeze the actual displayed frame while releasing its decoder immediately.
-      const still = document.createElement("canvas");
-      still.style.transform = getComputedStyle(video).transform;
-      still.width = 1260;
-      still.height = 720;
-      if (video.readyState >= 2) still.getContext("2d").drawImage(video,0,0);
-      else still.style.background = 'center/contain no-repeat url("' + video.poster + '")';
-      video.replaceWith(still);
-      layer.classList.add("fading");
-      setTimeout(() => layer.remove(),150);
-    } else layer.remove();
+    layer.remove();
     video.removeAttribute("src");
     video.load();
   }
@@ -52,21 +41,21 @@
     const {wrap,video,options} = state;
     const pause = wrap.querySelector('[data-action="pause"]');
     const speed = wrap.querySelector('[data-action="speed"]');
-    if (!pause || !speed) return;
-    pause.dataset.paused = options.paused;
-    pause.setAttribute("aria-pressed",options.paused);
-    const pauseLabel = options.paused ? "Resume animation" : "Pause animation";
-    pause.setAttribute("aria-label",window.__goodstretchT?.(pauseLabel) || pauseLabel);
-    pause.querySelector("path").setAttribute("d",options.paused ? "M7 5v14l12-7z" : "M6 5h4v14H6zM14 5h4v14h-4z");
-    speed.dataset.speed = options.speed;
-    speed.setAttribute("aria-pressed",options.speed !== 1);
-    speed.querySelector("span").textContent = options.speed+"×";
+    if (pause && speed) {
+      pause.dataset.paused = options.paused;
+      pause.setAttribute("aria-pressed",options.paused);
+      const pauseLabel = options.paused ? "Resume animation" : "Pause animation";
+      pause.setAttribute("aria-label",window.__goodstretchT?.(pauseLabel) || pauseLabel);
+      pause.querySelector("path").setAttribute("d",options.paused ? "M7 5v14l12-7z" : "M6 5h4v14H6zM14 5h4v14h-4z");
+      speed.dataset.speed = options.speed;
+      speed.setAttribute("aria-pressed",options.speed !== 1);
+      speed.querySelector("span").textContent = options.speed+"×";
+    }
     video.defaultPlaybackRate = video.playbackRate = options.speed;
-    if (options.paused || nativeSuspended || docHidden) video.pause();
+    if (wrap.closest('.autoView[data-paused="true"]') || options.paused || nativeSuspended || docHidden) video.pause();
     else if (video.hasAttribute("src") && video.paused) video.play().catch(e => {
       if (active !== state || e.name === "AbortError") return;
-      if (e.name === "NotAllowedError") { options.paused=true; refresh(); }
-      else state.fail();
+      state.fail();
     });
   }
   function hud(state,clip) {
@@ -108,26 +97,27 @@
   }
   function entry(map,key) {
     const clip=map?.[key];
-    return document.documentElement?.dataset?.figure==="female" ? clip?.figures?.female : clip;
+    const prefs = document.documentElement?.dataset;
+    const item = prefs?.figure==="female" ? clip?.figures?.female : clip?.figures?.male || clip;
+    const bright = prefs?.theme==="light" && item?.bright;
+    return bright ? {...item,src:bright.mp4,poster:bright.poster} : item;
   }
   function id(code,variant) {
     const key = code==="E11" ? code+"-"+(variant ?? "full-reach") : code;
     const clip = entry(local,key);
     return clip && (variant == null || variant===clip.variant || clip.compatibleVariants?.includes(variant)) ? key : null;
   }
-  function formEntry(code,variant) {
-    const matched = id(code,variant);
-    if (matched) return entry(local,matched);
-    if (document.documentElement?.dataset?.figure!=="female") return null;
-    return entry(local,code==="E11" ? code+"-"+(variant ?? "full-reach") : code);
+  function poster(code,variant) {
+    const key = code==="E11" ? code+"-"+(variant ?? "full-reach") : code;
+    return entry(local,key)?.poster;
   }
-  async function mount(wrap, fallback, fade=false) {
+  async function mount(wrap,fallback,play=false) {
     release();
     const key = id(wrap.dataset.code,wrap.dataset.mode);
     const spec = entry(local,key);
     if (!spec || wrap.dataset.view !== "motion") return;
     const layer = document.createElement("div");
-    layer.className = "motionLayer"+(fade ? " fading" : "");
+    layer.className = "motionLayer";
     layer.innerHTML = '<video playsinline muted loop preload="auto"></video><b></b><span><i></i></span>';
     const video = layer.querySelector("video");
     video.muted = true;
@@ -144,7 +134,7 @@
     }
     video.onerror = fail;
     wrap.querySelector(".stage").append(layer);
-    if (fade) { void layer.offsetWidth; layer.classList.remove("fading"); }
+    if (play || wrap.closest(".autoView")) state.options.paused = false;
     hud(state,spec);
     refresh();
     try {
@@ -191,8 +181,7 @@
   addEventListener("pagehide",dispose);
   window.__goodstretchResumeMedia = () => suspend(false);
   window.StretchMotion = {mount,release,dispose,toggle,suspend,
-    workingSide:(code,variant,form)=>(form ? formEntry(code,variant) : entry(local,id(code,variant)))?.[form ? "formStillWorkingSide" : "workingSide"],
-    formStill:(code,variant)=>formEntry(code,variant)?.formStill,
+    poster,workingSide:(code,variant)=>entry(local,id(code,variant) || code)?.workingSide,
     defaultVariant:code=>local[code==="E11" ? "E11-full-reach" : code]?.variant,
     has:(code,variant)=>id(code,variant)!==null};
 })();

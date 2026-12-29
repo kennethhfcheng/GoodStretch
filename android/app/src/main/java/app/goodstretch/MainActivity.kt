@@ -13,7 +13,6 @@ import android.view.WindowManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.HapticFeedbackConstants
-import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -32,9 +31,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.URLEncoder
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
@@ -43,22 +40,11 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private var fullscreenView: View? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
-    private var filePathCallback: ValueCallback<Array<Uri>>? = null
-    private class PendingShare(var text: String? = null, var ready: Boolean = false)
-    private val pendingShares = ArrayDeque<PendingShare>()
-    private val shareReader = java.util.concurrent.Executors.newSingleThreadExecutor()
-    private var deliveringSharedText = false
-    private var pageGeneration = 0L
-    private var pageReady = false
-    private var importPending = false
     private val timers by lazy { TimerScheduler(this) }
     private val updater by lazy { AppUpdater(applicationContext) }
     private var backCallback: OnBackInvokedCallback? = null
 
     companion object {
-        private const val FILE_CHOOSER_REQUEST = 1001
-        private const val FITNOTES_REQUEST = 1002
-        private const val MAX_SHARED_BYTES = 10 * 1024 * 1024 // 10 MB cap
         private const val ASSET_HOST = "appassets.androidplatform.net"
         private const val ORIGIN = "https://$ASSET_HOST"
         private const val START_URL = "$ORIGIN/assets/index.html"
@@ -73,10 +59,10 @@ class MainActivity : Activity() {
         pruneExports()
 
         rootLayout = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#09090B"))
+            setBackgroundColor(Color.parseColor("#F4F6F9"))
         }
         webView = WebView(this)
-        webView.setBackgroundColor(Color.parseColor("#09090B"))
+        webView.setBackgroundColor(Color.parseColor("#F4F6F9"))
         rootLayout.addView(
             webView,
             FrameLayout.LayoutParams(
@@ -126,8 +112,6 @@ class MainActivity : Activity() {
                                 args.getLong(2), args.optBoolean(3))
                             "cancelTimer" -> bridge.cancelTimer(args.getString(0), args.getLong(1))
                             "timerStatus" -> Unit
-                            "pickFitNotesBackup" -> bridge.pickFitNotesBackup()
-                            "shareFile" -> bridge.shareFile(args.getString(0), args.getString(1), args.getString(2))
                             "shareText" -> bridge.shareText(args.getString(0), args.getString(1))
                             "haptic" -> bridge.haptic(args.getString(0))
                             "setKeepScreenOn" -> bridge.setKeepScreenOn(args.getBoolean(0))
@@ -231,19 +215,10 @@ class MainActivity : Activity() {
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                pageGeneration++
-                pageReady = false
-                deliveringSharedText = false
                 if (url?.startsWith("$ORIGIN/") != true) {
                     view.stopLoading()
                     view.loadUrl(START_URL)
                 }
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                pageReady = trusted() && url == START_URL && webView.url == START_URL
-                deliverPendingSharedText()
             }
         }
 
@@ -268,28 +243,6 @@ class MainActivity : Activity() {
                 fullscreenCallback?.onCustomViewHidden()
                 fullscreenCallback = null
             }
-
-            override fun onShowFileChooser(
-                webView: WebView?,
-                filePathCallback: ValueCallback<Array<Uri>>?,
-                fileChooserParams: FileChooserParams?
-            ): Boolean {
-                this@MainActivity.filePathCallback?.onReceiveValue(null)
-                this@MainActivity.filePathCallback = filePathCallback
-                // Use */* so Android DocumentsUI never greys out .csv or .json files with varying MIME types
-                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                }
-                return try {
-                    startActivityForResult(Intent.createChooser(intent, "Select CSV or JSON file"), FILE_CHOOSER_REQUEST)
-                    true
-                } catch (_: Exception) {
-                    this@MainActivity.filePathCallback?.onReceiveValue(null)
-                    this@MainActivity.filePathCallback = null
-                    false
-                }
-            }
         }
 
         if (Build.VERSION.SDK_INT >= 33) {
@@ -300,7 +253,6 @@ class MainActivity : Activity() {
             )
         }
 
-        handleShareIntent(intent)
         webView.loadUrl(START_URL)
     }
 
@@ -322,141 +274,16 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33 && backCallback != null) {
             onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback!!)
         }
-        shareReader.shutdownNow()
         webView.destroy()
         super.onDestroy()
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleShareIntent(intent)
-    }
-
-    private fun handleShareIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND) return
-        if (pendingShares.size >= 5) {
-            Toast.makeText(this, "Too many pending shares", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val streamUri: Uri? = if (Build.VERSION.SDK_INT >= 33) {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        }
-        if (streamUri != null) {
-            val authority = streamUri.authority ?: return
-            @Suppress("DEPRECATION")
-            if (streamUri.scheme != "content" || '@' in authority ||
-                authority == "$packageName.fileprovider" ||
-                packageManager.resolveContentProvider(authority, 0)?.packageName == packageName) {
-                Toast.makeText(this, "Unsupported shared file", Toast.LENGTH_SHORT).show()
-                return
-            }
-            val entry = PendingShare()
-            pendingShares.addLast(entry)
-            shareReader.execute {
-                try {
-                    val bytes = contentResolver.openInputStream(streamUri)?.use { input ->
-                        val out = ByteArrayOutputStream()
-                        val buf = ByteArray(16384)
-                        var total = 0
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n <= 0) break
-                            total += n
-                            if (total > MAX_SHARED_BYTES) throw IllegalStateException("Shared file exceeds 10 MB limit")
-                            out.write(buf, 0, n)
-                        }
-                        out.toByteArray()
-                    }
-                    val text = bytes?.toString(Charsets.UTF_8) ?: ""
-                    runOnUiThread {
-                        if (text.isNotBlank()) {
-                            entry.text = text
-                            entry.ready = true
-                        } else {
-                            pendingShares.remove(entry)
-                        }
-                        deliverPendingSharedText()
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        pendingShares.remove(entry)
-                        Toast.makeText(this, "Could not read shared file", Toast.LENGTH_LONG).show()
-                        deliverPendingSharedText()
-                    }
-                }
-            }
-        } else {
-            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-            if (!sharedText.isNullOrBlank()) {
-                pendingShares.addLast(PendingShare(sharedText, true))
-                deliverPendingSharedText()
-            }
-        }
-    }
-
-    private fun deliverPendingSharedText() {
-        if (deliveringSharedText) return
-        val head = pendingShares.firstOrNull() ?: return
-        if (!head.ready) return
-        val text = head.text ?: run {
-            pendingShares.removeFirst()
-            deliverPendingSharedText()
-            return
-        }
-        // Keep shares queued in arrival order while a local document (e.g. licenses) is open.
-        if (!pageReady || !trusted() || webView.url != START_URL) return
-        deliveringSharedText = true
-        val gen = pageGeneration
-        val encoded = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
-        webView.evaluateJavascript(
-            "typeof window.__goodstretchReceiveSharedText === 'function' && " +
-                "(window.__goodstretchReceiveSharedText(decodeURIComponent('$encoded')), true)"
-        ) { delivered ->
-            if (gen != pageGeneration) return@evaluateJavascript
-            deliveringSharedText = false
-            if (delivered == "true" && pendingShares.firstOrNull() === head) {
-                pendingShares.removeFirst()
-                deliverPendingSharedText()
-            }
-        }
-    }
-
-    @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == AppUpdater.INSTALL_PERMISSION_REQUEST) {
             updater.onInstallPermissionResult(this) { event -> emitUpdateEvent(event) }
             return
         }
-        if (requestCode == FITNOTES_REQUEST) {
-            val uri = data?.data
-            if (resultCode != RESULT_OK || uri?.scheme != "content") {
-                deliverBackup(FitNotesImporter.failure("Import cancelled"))
-                return
-            }
-            thread(name = "goodstretch-fitnotes") {
-                val result = FitNotesImporter.read(applicationContext, uri)
-                runOnUiThread { deliverBackup(result) }
-            }
-            return
-        }
-        if (requestCode == FILE_CHOOSER_REQUEST) {
-            val result = WebChromeClient.FileChooserParams.parseResult(resultCode, data)
-            filePathCallback?.onReceiveValue(result)
-            filePathCallback = null
-        }
-    }
-
-    private fun deliverBackup(payload: String) {
-        importPending = false
-        if (!trusted()) return
-        val encoded = JSONObject.quote(payload).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-        webView.evaluateJavascript(
-            "window.__goodstretchReceiveFitNotesBackup && window.__goodstretchReceiveFitNotesBackup(JSON.parse($encoded));", null)
     }
 
     private fun emitUpdateEvent(payload: JSONObject) {
@@ -523,19 +350,6 @@ class MainActivity : Activity() {
 
         fun cancelTimer(kind: String, generation: Long) = timers.cancel(kind, generation)
 
-        fun pickFitNotesBackup() {
-            if (importPending) return
-            importPending = true
-            try {
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                }, FITNOTES_REQUEST)
-            } catch (_: Exception) {
-                deliverBackup(FitNotesImporter.failure("No document picker available"))
-            }
-        }
-
         @Suppress("DEPRECATION")
         fun haptic(type: String) {
             val vibrator = getSystemService(Vibrator::class.java)
@@ -550,7 +364,7 @@ class MainActivity : Activity() {
             }
         }
 
-        fun shareFile(filename: String, mime: String, content: String) {
+        private fun shareFile(filename: String, mime: String, content: String) {
             val safeName = filename.take(180).replace(Regex("[^a-zA-Z0-9._-]"), "_").trim('.').ifBlank { "export.txt" }
             val safeMime = mime.substringBefore(";").trim().ifBlank { "application/octet-stream" }
             thread(name = "goodstretch-file-export") {
@@ -604,7 +418,8 @@ class MainActivity : Activity() {
         fun setTheme(mode: String) {
             runOnUiThread {
                 val isLight = mode == "light"
-                val bg = if (isLight) Color.parseColor("#FFFFFF") else Color.parseColor("#09090B")
+                val bg = if (isLight) Color.parseColor("#F4F6F9") else Color.parseColor("#0E1116")
+                webView.setBackgroundColor(bg)
                 rootLayout.setBackgroundColor(bg)
                 window.decorView.setBackgroundColor(bg)
                 @Suppress("DEPRECATION")

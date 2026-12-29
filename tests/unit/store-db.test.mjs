@@ -107,7 +107,7 @@ test("V4A2 degraded storage seeds the prior restore generation and recovers fres
     const db=await client({storage,indexedDB}).openDatabase();
     const primary=client({initial:await db.read()});
     primary.useDb(db);
-    await primary.restore({...primary.state,safetyReport:{date,redFlags:[]}});
+    await primary.replaceSnapshot({...primary.state,safetyReport:{date,redFlags:[]}});
     const fallback=await client({storage}).openDatabase();
     const seed=store.migrateV2();
     await fallback.commit(seed);
@@ -131,17 +131,17 @@ test("V4A2 degraded storage seeds the prior restore generation and recovers fres
 
 test("V4A2 stale preferences and edits cannot cross a restore",async()=>{
   const {a,b,db}=await tabs();
-  const backup=structuredClone(a.state);
-  backup.restoreGen=900;
-  backup.sets=[lift("Restored")];
-  await a.restore(backup);
+  const snapshot=structuredClone(a.state);
+  snapshot.restoreGen=900;
+  snapshot.sets=[lift("Restored")];
+  await a.replaceSnapshot(snapshot);
   const after=await db.read();
   assert.equal(after.restoreGen,1);
   await assert.rejects(b.logSets([lift("Stale")]),{name:"AbortError"});
   assert.deepEqual(await db.read(),after);
   assert.deepEqual(b.live.sets,after.sets);
   assert.equal(b.state.restoreGen,1);
-  await b.restore(backup);
+  await b.replaceSnapshot(snapshot);
   assert.equal((await db.read()).restoreGen,2);
   await assert.rejects(a.savePrefs("theme"),{name:"AbortError"});
   assert.equal(a.state.restoreGen,2);

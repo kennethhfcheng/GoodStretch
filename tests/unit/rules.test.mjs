@@ -68,7 +68,7 @@ test("Brzycki bounds and live weight, estimate and rep records", () => {
   assert.deepEqual(updateBest(bests,{...s,reps:7}),["7RM"]);
 });
 
-test("O9/A9 axial recovery is specific and excludes pre-app FitNotes history", () => {
+test("O9/A9 axial recovery is specific and excludes pre-app history", () => {
   const squat = lift("Back Squat");
   assert.equal(planToday({date,sets:[squat,lift("Tennis")],events:[session("tennis")]})[0].id,"squat");
   assert.equal(aggregateDays([session("tennis")],[squat])[date].recoveryDebt,true);

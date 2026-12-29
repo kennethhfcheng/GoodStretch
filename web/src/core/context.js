@@ -11,7 +11,7 @@ export function replaceState(snapshot, records) {
 export function setLive(records) { live = records; }
 
 export const navigation = { page: "Today", selectedDate: localDay() };
-export const practice = { selection: null, matMode: false, activeSide: "L" };
+export const practice = { selection: null, auto: null, activeSide: "L" };
 
 // The shell supplies these callbacks before boot so lower layers never import it.
 export const effects = {};

@@ -4,7 +4,7 @@ import {
   latestCheckIn, localState, migrateV2, safetyAcknowledgment, storedAssessment, uid,
   validSafetyAck
 } from "./model.js";
-import { pauseGuidance, shorterRoutine } from "./rules.js";
+import { activeRecords, checkInLimit } from "./rules.js";
 
 export async function openDatabase() {
   const fallbackKey = "goodstretch_v4_fallback";
@@ -12,7 +12,7 @@ export async function openDatabase() {
   const safetyKey = "goodstretch_safety_v1";
   const legacySafetyKey = "goodstretch.safety.v1";
   const flagged = a => a?.redFlags === true || a?.redFlags?.length;
-  const safety = a => a ? {id:a.id,date:a.date,ts:a.ts,redFlags:a.redFlags || [],backPain:a.backPain ?? a.pain,morningStiffness:a.morningStiffness ?? a.stiffness} : null;
+  const safety = a => a ? {id:a.id,date:a.date,ts:a.ts,scale:a.scale,redFlags:a.redFlags || [],backPain:a.backPain ?? a.pain,priorBackPain:a.priorBackPain,morningStiffness:a.morningStiffness ?? a.stiffness} : null;
   // Retain the original compact marker shape. The ID is needed to distinguish
   // reports with identical timestamps and symptoms, even without IndexedDB.
   function marker() {
@@ -65,7 +65,7 @@ export async function openDatabase() {
         try { localStorage.setItem(safetyKey,JSON.stringify({initialized:true,latestSafety})); } catch {}
       }
       if (db)
-        effects.showStorageWarning(t("Backup safety metadata unavailable · Free browser storage"));
+        effects.showStorageWarning(t("Safety metadata unavailable · Free browser storage"));
     }
   }
   function fallbackState(fallback) {
@@ -90,7 +90,7 @@ export async function openDatabase() {
   let db;
   function degraded() {
     db = null;
-    effects.showStorageWarning(t("Degraded storage · Using limited local storage until IndexedDB recovers. Export a backup."));
+    effects.showStorageWarning(t("Degraded storage · Using limited local storage until IndexedDB recovers."));
   }
   try {
     const request = indexedDB.open("goodstretch_v4",3);
@@ -131,7 +131,7 @@ export async function openDatabase() {
     }
     catch (error) {
       if (!db) throw error;
-      effects.showStorageWarning(t("Could not read fallback history · Export a backup"));
+      effects.showStorageWarning(t("Could not read fallback history"));
     }
     if (!db) return fallbackState(fallback);
     let requests;
@@ -173,12 +173,16 @@ export async function openDatabase() {
       if (!safetyOnly && validSafetyAck(fallback.safetyAck) &&
           (!merged.safetyAck || fallback.safetyAck.ts > merged.safetyAck.ts))
         changes.prefs.safetyAck = merged.safetyAck = fallback.safetyAck;
+      if (!safetyOnly && fallback.lastWelcomeDate > (merged.lastWelcomeDate || ""))
+        changes.prefs.lastWelcomeDate = merged.lastWelcomeDate = fallback.lastWelcomeDate;
+      if (!safetyOnly && fallback.limitDecision?.decidedAt > (merged.limitDecision?.decidedAt || 0))
+        changes.prefs.limitDecision = merged.limitDecision = fallback.limitDecision;
       if (!safetyOnly) for (const key of ["events","sets"]) {
         const have = new Set(merged[key].map(r => r.id));
         changes[key] = fallback[key].filter(r => !have.has(r.id));
         merged[key] = merged[key].concat(changes[key]);
       }
-      await commitLocked(merged,changes,false,gen);
+      await commitLocked(merged,changes,false,gen,{mergingHistory:true});
     }
     for (let attempt = 0; attempt < 4; attempt++) {
       // A replacement is a complete history. Only deltas belonging to the
@@ -192,7 +196,7 @@ export async function openDatabase() {
       if (fallback.replacedGen > gen || newer) {
         const priorId = merged.restoreId;
         merged = fallback;
-        await commitLocked(merged,merged,true,gen,priorId);
+        await commitLocked(merged,merged,true,gen,{priorId});
         delete merged.replacedGen;
         delete merged.fallbackDirty;
       } else await mergeHistory(conflict);
@@ -213,9 +217,12 @@ export async function openDatabase() {
   function commit(state, changes = state, replace = false, expectedRestoreGen = state.restoreGen ?? 0) {
     return locked(() => commitLocked(state,changes,replace,expectedRestoreGen));
   }
-  async function commitLocked(state, changes, replace, expectedRestoreGen,priorId) {
+  async function commitLocked(state, changes, replace, expectedRestoreGen,{priorId,mergingHistory} = {}) {
     const full = replace || changes === state;
     const {sourceId,training,flagReview} = full ? {} : changes;
+    // Recovery copies already committed history. Today's limit applies to new activity.
+    const guided = !full && !mergingHistory && (changes.guided || changes.events?.some(e=>["move","session"].includes(e.k)));
+    const guarded = training || guided || replace || flagReview !== undefined;
     const conflict = () => Object.assign(Error("Set has changed. Reopen the day."),{name:"SetConflict"});
     state.figure = state.figure === "female" ? "female" : "male";
     const {events,sets,fallbackDirty,replacedGen,...prefs} = state;
@@ -230,7 +237,6 @@ export async function openDatabase() {
       if ((!replace || replacedGen) && (gen !== expectedRestoreGen ||
           saved?.restoreId && saved.restoreId !== (replacedGen && replace ? priorId : state.restoreId)))
         throw Object.assign(Error("History restored"),{name:"AbortError"});
-      const guarded = training || replace || flagReview !== undefined;
       const m = guarded && marker();
       const fallback = db && guarded ? JSON.parse(localStorage.getItem(fallbackKey)) : null;
       const a = guarded && latestCheckIn(storedAssessment(saved,history),latestCheckIn(storedAssessment(fallback),m?.latestSafety));
@@ -249,15 +255,34 @@ export async function openDatabase() {
           throw Object.assign(Error("Review updated red flags"),{name:"SafetyChanged"});
       }
       const hold = m?.corrupt || saved?.storageSafetyHold || !saved && m?.initialized;
+      if (changes.welcomeFrom !== undefined) {
+        // A partial report must never overwrite a newer check-in from another tab.
+        if (saved?.lastWelcomeDate === changes.prefs.lastWelcomeDate)
+          throw Object.assign(Error("Already welcomed"),{name:"AbortError"});
+        if (hold || a?.id !== changes.welcomeFrom?.id || a?.ts !== changes.welcomeFrom?.ts)
+          throw Object.assign(Error("Check-in changed"),{name:"SafetyChanged"});
+      }
       const checkingIn = changes.prefs?.storageSafetyHold === false && !changes.sets?.length &&
         changes.events?.length === 1 && changes.events[0].k === "assess" && changes.events[0].meta?.date;
-      const guided = !full && (changes.guided || changes.events?.some(e=>["move","session"].includes(e.k)));
+      // Resolve against durable data inside the transaction. An old tab cannot
+      // apply a choice to a newer report or supply its own clearance with a move.
+      if (training && changes.prefs?.limitDecision && !checkInLimit(a,changes.prefs.limitDecision)?.choice)
+        throw Object.assign(Error("Check-in changed"),{name:"SafetyChanged"});
+      const decision = fallback?.limitDecision?.decidedAt > (saved?.limitDecision?.decidedAt || 0)
+        ? fallback.limitDecision : saved?.limitDecision;
+      const limit = guided && checkInLimit(a,decision);
       const shorter = changes.guided ? changes.guided === "shorter" :
         changes.events?.every(e=>e.src === "lb" && e.meta?.key?.startsWith("g-"));
-      if (guided && (saved?.safetyAck?.mode === "tracking_only" || pauseGuidance(a) || shorterRoutine(a) && !shorter))
+      if (guided && (saved?.safetyAck?.mode === "tracking_only" ||
+          limit && limit.choice !== "ignore" && (limit.kind === "pause" || !shorter)))
         throw Object.assign(Error("Guided exercise paused"),{name:"SafetyAlert"});
-      if (training && (hold && !checkingIn || flagged(a)))
+      if ((training || guided) && (hold && !checkingIn || flagged(a)))
         throw Object.assign(Error("Safety alert active"),{name:"SafetyAlert"});
+      // A second tab may finish the same move while this tab is counting down.
+      const move = guided && changes.events?.find(e=>e.k==="move" && e.meta?.key);
+      if (move && activeRecords(history || [],[]).events.some(e=>e.k==="move" && e.date===move.date &&
+          e.src===move.src && e.meta?.key===move.meta.key && e.meta.index===move.meta.index && e.ref===move.ref))
+        throw Object.assign(Error("Move already recorded"),{name:"AbortError"});
       if (sourceId != null && (!original || history.some(e => e.k==="delete" && e.ref===sourceId))) throw conflict();
     }
     if (!db) {
@@ -287,7 +312,7 @@ export async function openDatabase() {
     }
     const tx = db.transaction(stores,"readwrite");
     // IDB executes these reads in order, under the same lock as the writes below.
-    const history = (training || replace || flagReview !== undefined || sourceId != null) && tx.objectStore("events").getAll();
+    const history = (guarded || sourceId != null) && tx.objectStore("events").getAll();
     const original = sourceId != null && tx.objectStore("sets").get(sourceId);
     const kv = tx.objectStore("kv"), prior = kv.get("state");
     let failure;

@@ -136,9 +136,8 @@ test("Android hybrid updater enforces GitHub HTTPS host allowlist, SHA-256 verif
   assert.match(updaterSrc, /ACTION_MANAGE_UNKNOWN_APP_SOURCES/);
   assert.match(mainSrc, /updater\.onAppStart\(\)/);
   assert.match(mainSrc, /updater\.isOtaActive\(\)[\s\S]*updater\.openAsset\(assetPath\) \?: return notFoundResponse\(\)/);
-  assert.match(mainSrc, /pendingShares\.size >= 5[\s\S]*streamUri\.scheme != "content"[\s\S]*resolveContentProvider[\s\S]*shareReader\.execute/);
-  assert.match(mainSrc, /newSingleThreadExecutor\(\)/);
-  assert.match(mainSrc, /JSONObject\.quote\(payload\).*2028.*2029/);
+  assert.doesNotMatch(mainSrc,/pendingShares|shareReader|onShowFileChooser/);
+  assert.match(mainSrc,/JSONObject\.quote\(payload\.toString\(\)\)/);
   assert.match(mainSrc, /"X-Content-Type-Options" to "nosniff"/);
   assert.doesNotMatch(mainSrc, /Access-Control-Allow-Origin/);
   assert.match(mainSrc, /AppUpdater\.INSTALL_PERMISSION_REQUEST/);
@@ -173,7 +172,7 @@ test("External video is opt-in and Android and CSP prohibit cleartext requests",
   const html=read("dist/index.html");
   assert.ok(html.includes("https://www.youtube-nocookie.com/embed/"));
   assert.ok(html.includes("frame-src https://www.youtube-nocookie.com; connect-src 'self' https://api.github.com;"));
-  assert.ok(html.includes("Video loads an external YouTube player."));
+  assert.ok(!html.includes("Video loads an external YouTube player."));
   assert.ok(!html.includes("https://www.youtube.com/embed/"));
 });
 

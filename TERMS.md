@@ -8,8 +8,8 @@ Exercise can cause injury. You decide whether, when and how to exercise and acce
 
 ## Availability and warranty
 
-GoodStretch is provided **as is**, without warranties, including warranties of accuracy, availability, merchantability, fitness for a particular purpose or noninfringement. Keep independent backups. To the extent permitted by applicable law, contributors disclaim liability for injury, data loss and other damages arising from use of the app. Nothing here excludes rights or liabilities that cannot lawfully be excluded.
+GoodStretch is provided **as is**, without warranties, including warranties of accuracy, availability, merchantability, fitness for a particular purpose or noninfringement. To the extent permitted by applicable law, contributors disclaim liability for injury, data loss and other damages arising from use of the app. Nothing here excludes rights or liabilities that cannot lawfully be excluded.
 
 ## External services and names
 
-You choose whether to use external updates, videos and links. Their providers set their own terms and privacy practices. See [Privacy](PRIVACY.md). FitNotes, Android, YouTube, GitHub and other marks belong to their owners. Compatibility references, credits and video links imply no affiliation, sponsorship or endorsement.
+You choose whether to use external updates, videos and links. Their providers set their own terms and privacy practices. See [Privacy](PRIVACY.md). Android, YouTube, GitHub and other marks belong to their owners. Compatibility references, credits and video links imply no affiliation, sponsorship or endorsement.

@@ -4,7 +4,7 @@ import { countLabel, liftExLabel, metricName, t, unitLabel } from "../../core/i1
 import { buildRepMaxTable, buildWarmupRamp, solvePlates } from "../../core/lift-tools.js";
 import { isWarmup, localDay } from "../../core/rules.js";
 import { savePrefs } from "../../core/store.js";
-import { elapsedSeconds } from "../../io/csv.js";
+import { elapsedSeconds } from "../../core/time.js";
 import { closeSheet } from "../../ui/sheets.js";
 import { formatTime, startTimer, tickTimers } from "../../ui/timers.js";
 import { exerciseGraph, metricLabel, metricValue } from "./charts.js";

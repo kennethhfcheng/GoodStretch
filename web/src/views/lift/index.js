@@ -18,7 +18,7 @@ import { pauseCard, safetyCard } from "../today.js";
 
 export function liftView() {
   const cards = planToday(context());
-  if (cards[0].id === "safety") return safetyCard(cards[0].storageHold)+(cards[0].storageHold ? "" : btn(esc(t("Data & Backups")),"files"));
+  if (cards[0].id === "safety") return safetyCard(cards[0].storageHold);
   const notice = cards[0].id === "pause" ? pauseCard() : "";
   if (lift.exercise && currentExercise()) return notice+exerciseScreen(currentExercise());
   const library = liftLibrary(), rows = daySets(), names = dayNames();

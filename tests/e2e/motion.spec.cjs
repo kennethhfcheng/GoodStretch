@@ -16,7 +16,7 @@ const side = {
   "E11-full-reach":"right", "E11-heel-tap":"right", E12:"right",
   S01:"right", S02:"left", S03:"left", S06:"right", U03:"left"
 };
-const clip = (key, figure) => figure === "female" ? manifest[key].figures.female : manifest[key];
+const clip = (key, figure) => manifest[key].figures[figure];
 
 function inventory() {
   assert.equal(keys.length, 23);
@@ -30,10 +30,13 @@ function inventory() {
       assert.equal(item.src, base + ".mp4");
       assert.equal(item.poster, base + "-poster.webp");
       assert.equal(item.workingSide, side[key]);
-      if (figure === "female" || registry[key].formStill) {
-        assert.equal(item.formStill, base + "-form.webp");
-        assert.equal(item.formStillWorkingSide, side[key]);
-      }
+      assert.ok(!("formStill" in item));
+      const bright = "motion/" + (figure === "female" ? "female/" : "") + "bright/" + key;
+      assert.equal(item.bright.mp4, bright + ".mp4");
+      assert.equal(item.bright.src, item.bright.mp4);
+      assert.equal(item.bright.poster, bright + "-poster.webp");
+      assert.equal(item.bright.sha256, registry[key].bright.src);
+      assert.equal(item.bright.posterSha256, registry[key].bright.poster);
       assert.deepEqual(item.phases, manifest[key].phases);
       let end = 0;
       for (const [start, next, action] of item.phases) {
@@ -70,7 +73,7 @@ const button = (page, action, value) =>
 const click = (page, action, value) => button(page, action, value).click();
 
 async function open(browser, url, options = {}) {
-  const page = await browser.newPage({ viewport:{width:390,height:844}, ...options });
+  const page = await browser.newPage({ viewport:{width:390,height:844}, colorScheme:"dark", ...options });
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -86,16 +89,17 @@ async function open(browser, url, options = {}) {
   });
   await page.goto(url);
   await page.check("#understandSafety");
-  await page.getByRole("button", {name:"Continue",exact:true}).click();
+  await page.getByRole("button", {name:"Start stretching",exact:true}).click();
   await page.locator(".holdRing").waitFor();
   return {page, errors, requests};
 }
 
 async function setFigure(page, figure) {
-  await click(page, "settings");
+  const previous = await page.locator("#tabs [aria-current]").getAttribute("data-value");
+  await click(page, "nav", "Settings");
   await click(page, "figure", figure);
   assert.equal(await button(page, "figure", figure).getAttribute("aria-pressed"), "true");
-  await click(page, "close");
+  await click(page, "nav", previous);
   assert.equal(await page.locator("html").getAttribute("data-figure"), figure);
 }
 
@@ -120,22 +124,14 @@ async function playing(page, item) {
   return data.src;
 }
 
-async function form(page, key, figure) {
-  const item = clip(key, figure);
-  const src = item.formStill || "art/" + key + "-hold.webp";
-  const image = page.locator(".stage img.formStill");
+async function poster(page, key, figure) {
+  const image = page.locator(".motionPoster");
   await image.waitFor();
   await image.evaluate(img => img.decode());
-  assert.equal(await image.getAttribute("src"), src);
-  assert.equal(await image.getAttribute("data-form-src"), src);
-  assert.equal(await image.getAttribute("data-renderer"), "illustrated");
+  assert.equal(await image.getAttribute("src"), clip(key, figure).poster);
   assert.ok(await image.getAttribute("alt"));
-  assert.equal(await page.locator(".stage video,canvas[data-ex]").count(), 0);
-  const glow = page.locator(".formGlow");
-  if (key === "E06" && figure === "male") {
-    const background = await glow.evaluate(el => getComputedStyle(el).backgroundImage);
-    assert.equal(background.match(/radial-gradient/g)?.length, 2);
-  } else assert.equal(await glow.count(), 0);
+  assert.equal(await page.locator(".stage video").count(), 0);
+  assert.equal(await button(page,"playMotion").count(), 1);
 }
 
 async function details(page, key) {
@@ -144,19 +140,21 @@ async function details(page, key) {
   assert.equal(await page.locator("dialog .stageWrap").getAttribute("data-mode"), manifest[key].variant);
 }
 
-async function localLibrary(browser) {
-  const {page, errors, requests} = await open(browser, file);
+async function localLibrary(browser, colorScheme) {
+  const {page, errors, requests} = await open(browser, file, {colorScheme});
   await click(page, "nav", "Moves");
   for (const figure of figures) {
     await setFigure(page, figure);
     for (const key of keys) {
       await details(page, key);
-      await playing(page, clip(key, figure));
-      await click(page, "stageView", "form");
-      await form(page, key, figure);
+      const item = clip(key, figure);
+      await playing(page, colorScheme === "light" ? {...item, ...item.bright} : item);
+      assert.equal(await page.locator("dialog [data-action=stageView]").count(), 2);
+      assert.equal(await page.locator("dialog [data-action=startAuto]").count(), 0);
+      assert.equal(await page.locator("dialog details").count(), 3);
       await click(page, "close");
     }
-    console.log("PASS file playback, HUD, duration and Form for all 23", figure, "clips");
+    console.log("PASS file playback, HUD, duration and controls for all 23", figure, colorScheme, "clips");
   }
   assert.ok(!requests.some(url => url.endsWith("/motion/manifest.json") || /^https?:/.test(url)));
   assert.deepEqual(errors, []);
@@ -176,13 +174,12 @@ async function reducedAndMirrored(browser) {
   };
   for (const figure of figures) {
     await setFigure(page, figure);
-    await form(page, "E06", figure);
-    await mirrored(".formStill", true);
-    if (figure === "male") await mirrored(".formGlow", true);
+    await poster(page, "E06", figure);
+    await mirrored(".motionPoster", true);
     await click(page, "side", "R");
-    await mirrored(".formStill", false);
+    await mirrored(".motionPoster", false);
     await click(page, "side", "L");
-    await click(page, "stageView", "motion");
+    await click(page, "playMotion");
     await playing(page, clip("E06", figure));
     await mirrored("video", true);
     await click(page, "pause");
@@ -192,14 +189,18 @@ async function reducedAndMirrored(browser) {
     await click(page, "speed");
     assert.equal(await page.locator("video").evaluate(v => v.playbackRate), 1);
     await click(page, "pause");
-    await click(page, "stageView", "form");
   }
   await click(page, "stageView", "video");
   assert.equal(await page.locator("iframe").count(), 0);
   await page.getByText("Inline video requires HTTPS").waitFor();
+  assert.ok(await page.evaluate(()=>window.__goodstretchHandleBack()));
+  await poster(page,"E06","female");
+  await click(page,"stageView","video");
+  await page.locator(".stageBar [data-action=startAuto]").click();
+  await page.locator(".autoView").waitFor();
   assert.deepEqual(errors, []);
   await page.close();
-  console.log("PASS reduced motion, E06 glow, mirroring, controls and offline Video fallback");
+  console.log("PASS reduced motion, poster, mirroring, controls and offline Video fallback");
 }
 
 async function hosted(browser, url) {
@@ -224,9 +225,7 @@ async function hosted(browser, url) {
   await setFigure(page, "female");
   await details(page, "E06");
   await playing(page, clip("E06", "female"));
-  await click(page, "stageView", "form");
-  await form(page, "E06", "female");
-  await page.waitForFunction(async () => !!await caches.match("motion/female/E06-form.webp"));
+  await page.waitForFunction(async () => !!await caches.match("motion/female/E06-poster.webp"));
   await page.context().setOffline(true);
   await page.reload();
   await page.locator(".holdRing").waitFor();
@@ -235,11 +234,9 @@ async function hosted(browser, url) {
   await click(page, "nav", "Moves");
   await details(page, "E06");
   await playing(page, clip("E06", "female"));
-  await click(page, "stageView", "form");
-  await form(page, "E06", "female");
   assert.deepEqual(errors, []);
   await page.close();
-  console.log("PASS hosted blob LRU, eviction, offline reload, locale, Female motion and Form");
+  console.log("PASS hosted blob LRU, eviction, offline reload, locale, Female motion and posters");
 }
 
 async function unavailable(browser, url) {
@@ -248,20 +245,85 @@ async function unavailable(browser, url) {
   await setFigure(page, "female");
   await page.route("**/motion/female/E06.mp4", route => route.abort());
   await details(page, "E06");
-  await form(page, "E06", "female");
-  await click(page, "close");
-  // Use a different move so the first decoded image cannot satisfy this request.
-  await page.route("**/motion/female/E07.mp4", route => route.abort());
-  await page.route("**/motion/female/E07-form.webp", route => route.abort());
-  await details(page, "E07");
-  const missing = page.locator('dialog [data-renderer="unavailable"]');
-  await missing.waitFor();
-  assert.equal(await missing.innerText(), "Form image unavailable");
-  assert.ok(!requests.some(path => /\/art\/E0[67]-hold\.webp$/.test(path)));
-  assert.equal(await page.locator("dialog video,dialog .formGlow,dialog .formStill").count(), 0);
+  await poster(page, "E06", "female");
+  await page.unroute("**/motion/female/E06.mp4");
+  await click(page,"playMotion");
+  await playing(page,clip("E06","female"));
   assert.deepEqual(errors, []);
   await page.close();
-  console.log("PASS failed Female playback falls back to the correct still or unavailable message");
+  console.log("PASS failed Female playback falls back to the correct poster and retries");
+}
+
+// Compare the actual playing blob and decoded poster against the published inventory.
+async function plateChanges(browser,url) {
+  const ctx = await browser.newContext({viewport:{width:390,height:844},colorScheme:"light",serviceWorkers:"block"});
+  ctx.setDefaultTimeout(10000);
+  await ctx.addInitScript(()=>{
+    const create=URL.createObjectURL.bind(URL);
+    const revoke=URL.revokeObjectURL.bind(URL);
+    window.blobs=new Map();
+    window.revoked=[];
+    URL.createObjectURL=blob=>{
+      const url=create(blob);
+      window.blobs.set(url,blob);
+      return url;
+    };
+    URL.revokeObjectURL=url=>{window.revoked.push(url);window.blobs.delete(url);revoke(url);};
+  });
+  try {
+    const page=await ctx.newPage();
+    const settings=await ctx.newPage();
+    await page.goto(url);
+    await page.check("#understandSafety");
+    await click(page,"setMode","full");
+    const current=async(figure,light,prior)=>{
+      const item=clip("E02",figure);
+      const media=light ? item.bright : item;
+      const registry=require("../../data/motion/registry"+(figure==="female" ? "_female" : "")+".json").E02;
+      const expected=light ? registry.bright : registry;
+      await page.waitForFunction(p=>{
+        const video=document.querySelector("video");
+        return video?.getAttribute("poster")===p && video.readyState>=2 && video.currentTime>0 && !video.paused;
+      },media.poster);
+      if (prior) assert.ok(await page.evaluate(src=>window.revoked.includes(src),prior));
+      const actual=await page.locator("video").evaluate(async video=>{
+        const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
+          n=>n.toString(16).padStart(2,"0")).join("");
+        const poster=new Image();
+        poster.src=video.poster;
+        await poster.decode();
+        const response=await fetch(video.poster);
+        return {url:video.src,src:await hash(await window.blobs.get(video.src).arrayBuffer()),
+          poster:await hash(await response.arrayBuffer())};
+      });
+      assert.equal(actual.src,expected.src,media.src);
+      assert.equal(actual.poster,expected.poster,media.poster);
+      return actual.url;
+    };
+    let src=await current("male",true);
+    await settings.goto(url);
+    await click(settings,"nav","Settings");
+    await click(settings,"figure","female");
+    src=await current("female",true,src);
+    await page.locator(".stageBar [data-action=startAuto]").click();
+    await page.waitForSelector(".autoView video");
+    src=await current("female",true);
+    await page.emulateMedia({colorScheme:"dark"});
+    src=await current("female",false,src);
+    await click(settings,"figure","male");
+    src=await current("male",false,src);
+    await click(settings,"theme","light");
+    await current("male",true,src);
+    await click(page,"exitAuto");
+    await click(page,"nav","Moves");
+    await details(page,"E02");
+    src=await current("male",true);
+    await click(settings,"figure","female");
+    src=await current("female",true,src);
+    await click(settings,"theme","dark");
+    await current("female",false,src);
+    console.log("PASS real Bright/Dim Male/Female MP4 and poster SHA-256 swaps on Today, Auto and Moves with stale URL revocation");
+  } finally { await ctx.close(); }
 }
 
 (async () => {
@@ -269,10 +331,12 @@ async function unavailable(browser, url) {
   const channel = process.env.CHROME_CHANNEL || (existsSync(chromium.executablePath()) ? undefined : "chrome");
   const browser = await chromium.launch({headless:true, channel});
   try {
-    await localLibrary(browser);
+    await require("./v5.cjs")(browser);
+    for (const theme of ["dark", "light"]) await localLibrary(browser, theme);
     await reducedAndMirrored(browser);
     const {server, url} = await serve();
     try {
+      await plateChanges(browser, url);
       await hosted(browser, url);
       await unavailable(browser, url);
     }

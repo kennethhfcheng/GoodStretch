@@ -19,9 +19,7 @@ SRC = WEB / "src"
 DIST = ROOT / "dist"
 ICONS = ("icons/logo.svg", "icons/icon-192.png", "icons/icon-512.png")
 
-ART_NAME = r"(E11-(?:heel-tap|full-reach)|E(?:0[1-9]|1[0-2])|S0[1-6]|U0[1-4])-(start|hold)\.(webp)"
 LOCALE_NAME = r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*\.json"
-GLOW = {"E06": [[209, 166, 14, 32, "accent"], [194, 144, 10, 15, "teal"]]}
 
 
 def locale_paths(root):
@@ -52,28 +50,32 @@ def compile_locales(target):
     return paths
 
 
-def art_inventory(root):
-    art = {}
-    folder = root.resolve() / "art"
-    if folder.resolve() != folder:
-        return art
-    for path in sorted(folder.glob("*")):
-        match = re.fullmatch(ART_NAME, path.name)
-        if match and path.is_file() and not path.is_symlink():
-            key, pose, _ = match.groups()
-            spec = art.setdefault(key, {})
-            if pose in spec:
-                raise ValueError(f"Duplicate artwork for {key}-{pose}")
-            spec[pose] = f"art/{path.name}"
-            if key in motion_assets.FIGURE_SIDES["male"][2]:
-                spec["workingSide"] = motion_assets.FIGURE_SIDES["male"][2][key]
-            if key in GLOW:
-                spec["glow"] = GLOW[key]
-    return art
-
-
-def art_paths(art):
-    return sorted(path for spec in art.values() for pose, path in spec.items() if pose in ("hold", "start"))
+def compile_notices(target):
+    # Ship executable data beside the locale scripts so file: never needs fetch.
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text("utf8").strip()
+    license_text = (ROOT / "LICENSE").read_text("utf8").strip()
+    bundled = (target / "motion/LICENSES.txt").read_text("utf8")
+    if not bundled.startswith(notices + "\n\n" + license_text):
+        raise ValueError("Refresh the bundled notices and license")
+    sources = []
+    for block in notices.split("\n## ")[1:]:
+        heading, body = block.strip().split("\n", 1)
+        paragraphs = []
+        for paragraph in body.strip().split("\n\n"):
+            label, *links = paragraph.splitlines()
+            if any(not link.startswith("https://") for link in links):
+                raise ValueError(f"Invalid source URL in {heading}")
+            paragraphs.append([label, links])
+        sources.append([heading, paragraphs])
+    remainder = bundled.split(license_text, 1)[1].lstrip("\n")
+    apache, *cc = re.split(r"^--- (CC[^\n]+) ---\n", remainder, flags=re.M)
+    licenses = {"MIT": license_text.split("Creative Commons Attribution-ShareAlike")[0].split("MIT License\n-----------\n")[1].strip(),
+                "Apache 2.0": apache.rstrip(), **dict(zip(cc[::2], cc[1::2], strict=True))}
+    if len(licenses) != 5 or "END OF TERMS AND CONDITIONS" not in apache:
+        raise ValueError("Incomplete legal texts")
+    script = "window.GOODSTRETCH_NOTICES=" + inline_json(dict(sources=sources, licenses=licenses)) + ";"
+    check_bundle(script)
+    (target / "notices.js").write_bytes(script.encode("utf8"))
 
 
 def esbuild(entry, *, source=None):
@@ -119,7 +121,7 @@ def check_bundle(*parts):
 
 def web_bundle_files(root=ROOT):
     """Files shared by the APK and OTA. Only the browser distribution includes sw.js."""
-    return sorted(["index.html", "manifest.json", *ICONS, *art_paths(art_inventory(root / "assets")),
+    return sorted(["index.html", "manifest.json", *ICONS, "notices.js",
                    *locale_paths(root), *motion_assets.paths(root)])
 
 
@@ -127,11 +129,8 @@ def render(target):
     media, version = motion_assets.generate(ROOT, target)
     data = json.loads((WEB / "data/exercises.json").read_text("utf8"))
     motion_assets.assign_variants(ROOT, data)
-    data["art"] = art_inventory(ROOT / "assets")
-    if data["art"].keys() != motion_assets.SCHEDULE.keys():
-        raise ValueError("Incomplete illustration inventory")
-    assets = art_paths(data["art"])
-    for path in [*ICONS, *assets, "manifest.json"]:
+    compile_notices(target)
+    for path in [*ICONS, "manifest.json"]:
         source = (WEB if path == "manifest.json" else ROOT / "assets") / path
         if source.resolve() != source or source.is_symlink():
             raise ValueError(f"Unsafe asset {path}")
@@ -155,10 +154,10 @@ def render(target):
 
     template = (WEB / "sw.template.js").read_text("utf8")
     digest = hashlib.sha256(template.encode() + version.encode())
-    for path in ["index.html", "manifest.json", "motion/player.js", "motion/LICENSES.txt", *ICONS, *assets, *locales]:
+    for path in ["index.html", "manifest.json", "motion/player.js", "motion/LICENSES.txt", *ICONS, "notices.js", *locales]:
         digest.update((target / path).read_bytes())
     values = dict(CACHE_NAME="goodstretch-v" + data["appVersion"], SHELL_HASH=digest.hexdigest()[:12],
-                  ART_ASSETS=assets, LOCALE_ASSETS=locales, MOTION_ASSETS=media,
+                  LOCALE_ASSETS=locales, MOTION_ASSETS=media,
                   MOTION_CACHE="goodstretch-motion-v" + version)
     worker = re.sub(r"{{(\w+)}}", lambda m: json.dumps(values[m[1]]), template)
     (target / "sw.js").write_bytes(worker.encode("utf8"))

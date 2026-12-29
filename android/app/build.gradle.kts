@@ -50,8 +50,8 @@ android {
         applicationId = "app.goodstretch"
         minSdk = 26
         targetSdk = 35
-        versionCode = 410
-        versionName = "4.1.0"
+        versionCode = 500
+        versionName = "5.0.0"
         buildConfigField("String", "UPDATE_PUBLIC_KEY", quoteConfig(updatePublicKey))
         buildConfigField("String", "GITHUB_REPO", quoteConfig(githubRepo))
         buildConfigField("String", "BUNDLED_WEB_HASH", quoteConfig(bundledWebHash))
@@ -75,7 +75,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // Use external release keystore when configured (local keystore.properties or CI env);
             // fall back to debug keystore for unconfigured local personal builds.
             signingConfig = if (hasReleaseSigning) {

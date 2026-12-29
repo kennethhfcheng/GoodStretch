@@ -88,7 +88,7 @@ test("4.1 calendar plots keep dates 1, 2 and 28 proportional, fixed bounds and l
     assert.equal(c,310);
   }
   app.state.assessments=dates.map((date,i)=>({date,backPain:i}));
-  const trend=app.trend("Pain",a=>a.backPain,10);
+  const trend=app.trend("Pain",a=>a.backPain,5);
   const [x,y,z]=xs(trend);
   assert.ok(Math.abs((z-y)/(y-x)-26)<1e-6);
   assert.match(trend,/<path d="M[\d. ]+L[\d. ]+M[\d. ]+"/);
@@ -105,12 +105,15 @@ test("4.1 back ledger aligns loads, pain and qualifying recovery with aggregateD
   assert.equal(days[dayAgo(4)].tennis,45);
   assert.equal(days[dayAgo(4)].axialKg,undefined);
   assert.match(html,/1 of 3 eligible days/);
-  assert.match(html,/0 · none/);
-  assert.match(html,/5 · rotation/);
+  assert.match(html,/0\/5 · none/);
+  assert.match(html,/3\/5 · rotation/);
   assert.match(html,/Tennis min · 45/);
   assert.doesNotMatch(html,/null|NaN/);
   assert.match(html,/<path d="M[\d. ]+M[\d. ]+"/);
-  assert.match(app.backLedger({}),/No eligible days/);
+  const sparse = app.backLedger({});
+  assert.match(sparse,/No eligible days/);
+  assert.match(sparse,/viewBox="0 0 310 89"/);
+  assert.doesNotMatch(sparse,/ledgerLegend.*<\/b> none|ledgerLegend.*Recovery<\/span>/);
 });
 test("4.1 symmetry requires three complete assessments, preserves zero and never borrows a missing side",()=>{
   const app=dashboardWeek();

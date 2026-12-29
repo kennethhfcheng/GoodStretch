@@ -45,7 +45,7 @@ export function createNativeBridge(host) {
       timerStatus:() => { send("timerStatus"); return {...status}; },
       updateInfo:() => { send("updateInfo"); return updateInfo ? {...updateInfo} : null; }
     };
-    for (const key of ["scheduleTimer","cancelTimer","haptic","pickFitNotesBackup","shareFile","shareText","setTheme","setKeepScreenOn","confirmAppReady","checkForUpdates","installUpdate","resetOta"])
+    for (const key of ["scheduleTimer","cancelTimer","haptic","shareText","setTheme","setKeepScreenOn","confirmAppReady","checkForUpdates","installUpdate","resetOta"])
       api[key] = (...args) => send(key,...args);
     host.GoodStretchAndroid = api;
     host.addEventListener?.("focus",() => send("timerStatus"));
@@ -89,8 +89,6 @@ export function createNativeBridge(host) {
       } catch {}
       return {...unavailable};
     },
-    pickFitNotesBackup:() => invoke("pickFitNotesBackup"),
-    shareFile:(name,mime,content) => invoke("shareFile",name,mime,content),
     shareText:(title,text) => invoke("shareText",title,text),
     setTheme:mode => invoke("setTheme",mode),
     setKeepScreenOn(on) {

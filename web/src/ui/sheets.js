@@ -19,25 +19,32 @@ export function closeSheet(gen) {
   document.body.append($("#toast"));
   dialog.close();
   dialog.innerHTML = "";
-  effects.openNextShare();
   if (!dialog.open) {
     const prior = $("main .stageWrap");
     if (prior) mountMotion(prior);
   }
 }
 
-export function sheet(title,html,firstUse = false) {
+export function dismissSheet() {
+  const skip = $("#dailyWelcome [data-action=skipWelcome]",dialog);
+  if (skip) skip.click();
+  else closeSheet();
+}
+
+export function sheet(title,html,kind = "") {
   const required = !validSafetyAck(state?.safetyAck);
-  if (required && !firstUse) return;
+  if (required && kind!=="onboarding") return;
   sheetGen++;
   clearTimeout(sheetDismissTimer);
   clearVideo();
   dialog.classList.remove("dragging");
   dialog.style.transform = "";
   document.body.append($("#toast"));
-  const grab = required ? "" : '<div class="sheetGrab" aria-hidden="true"><span></span></div>';
+  dialog.classList.toggle("welcome",!!kind);
+  const grab = kind ? "" : '<div class="sheetGrab" aria-hidden="true"><span></span></div>';
   dialog.innerHTML = `${grab}<div class="row spread sheetHead"><h2 id="sheetTitle">${copy(title)}</h2>
-    ${required ? "" : btn(icon("Close"),"close","","dismiss",`aria-label="${esc(t("Close"))}"`)}</div>${html}`;
+    ${required || kind==="daily" ? "" : btn(icon("Close"),"close","","dismiss",`aria-label="${esc(t("Close"))}"`)}</div>${html}`;
+  if (kind==="onboarding") $(".sheetHead",dialog).append($(".welcomeLang",dialog));
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
   mountStages(dialog);
@@ -45,10 +52,10 @@ export function sheet(title,html,firstUse = false) {
 (() => {
   const dlg = document.querySelector("dialog");
   if (!dlg) return;
-  dlg.addEventListener("cancel",e => { e.preventDefault(); closeSheet(); });
+  dlg.addEventListener("cancel",e => { e.preventDefault(); dismissSheet(); });
   let drag = null;
   dlg.addEventListener("touchstart",e => {
-    if (!dlg.open || !validSafetyAck(state?.safetyAck) || e.touches.length !== 1) return;
+    if (!dlg.open || dlg.classList.contains("welcome") || !validSafetyAck(state?.safetyAck) || e.touches.length !== 1) return;
     if (!e.target.closest(".sheetGrab,.sheetHead") || e.target.closest("button,a,input,select,textarea")) return;
     const t = e.touches[0], now = performance.now();
     drag = {x0:t.clientX,y0:t.clientY,t0:now,lastY:t.clientY,prevY:t.clientY,lastT:now,prevT:now,active:false,dy:0};
@@ -92,16 +99,17 @@ export function sheet(title,html,firstUse = false) {
   dlg.addEventListener("touchend",() => finishDrag(false),{passive:true});
   dlg.addEventListener("touchcancel",() => finishDrag(true),{passive:true});
 })();
-export function instructions(ex,active = "How-to",variant) {
+export function instructions(ex,active = "How to",variant) {
   const v = videoSpec(ex.id,variant);
   const swap = exSwap(ex,state.sensitivity);
+  const cues = [exField(ex,"target"),...exField(ex,"cues"),exField(ex,"breathing"),exField(ex,"primer")];
   const topics = {
-    "How-to":`<p>${copy(exField(ex,"target"))}</p><p>${copy(exField(ex,"breathing"))}</p>`,
-    Form:exField(ex,"cues").map(c => `<p>${copy(c)}</p>`).join("") + (swap ? `<p>${copy(swap)}</p>` : ""),
-    Avoid:copy(exField(ex,"mistake")),Easier:copy(exField(ex,"regression")),Primer:copy(exField(ex,"primer") || exField(ex,"breathing")),
-    "Video source":`${esc(v.title)} · ${esc(v.channel)} · ${esc(v.clipLabel)}<p>${externalVideo(v)}</p>`
-      + (ex.deepDive?.id ? `${esc(ex.deepDive.title)} · ${externalVideo(ex.deepDive)}` : "")
+    "How to":[...new Set(cues.filter(Boolean))].map(c=>`<p>${copy(c)}</p>`).join("") +
+      `<p><b>${esc(t("Avoid"))}</b> · ${copy(exField(ex,"mistake"))}</p>`,
+    "Make it easier":copy(exField(ex,"regression"))+(swap ? `<p>${copy(swap)}</p>` : "")
   };
+  if (v) topics["Video source"] = `${esc(v.title)} · ${esc(v.channel)} · ${esc(v.clipLabel)}<p>${externalVideo(v)}</p>`
+    + (ex.deepDive?.id ? `${esc(ex.deepDive.title)} · ${externalVideo(ex.deepDive)}` : "");
   return Object.entries(topics).map(([key,body]) => `<details ${key === active ? "open" : ""}>
     <summary>${esc(t(key))}</summary><div class="prose">${body}</div></details>`).join("");
 }

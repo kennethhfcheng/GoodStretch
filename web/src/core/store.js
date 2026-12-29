@@ -2,7 +2,7 @@ import { db, effects, live, replaceState, setLive, state, useDatabase } from "./
 import { openDatabase } from "./db.js";
 import { t } from "./i18n.js";
 import { latestCheckIn, migrateV2, uid } from "./model.js";
-import { activeRecords, localDay, setOrder, updateBest } from "./rules.js";
+import { activeRecords, normalizeAssessment, localDay, setOrder, updateBest } from "./rules.js";
 
 let writeQueue;
 export function refreshRecords() { setLive(buildLive(state)); }
@@ -49,8 +49,9 @@ export function buildLive(state) {
     if (e.k === "assess" && e.meta?.date) history.set(e.meta.id || e.ref,latestCheckIn(history.get(e.meta.id || e.ref),e.meta));
     if (e.k === "session" && e.src === "lb" && e.meta?.day) state.completedDays[e.meta.day] = e.meta.gentle ? "gentle" : "standard";
   }
-  live.checkIn = [...history.values()].reduce(latestCheckIn,null);
-  state.assessments = [...history.values()].sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.ts).localeCompare(String(b.ts)));
+  if (state.safetyReport) state.safetyReport = normalizeAssessment(state.safetyReport);
+  state.assessments = [...history.values()].map(normalizeAssessment).sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.ts).localeCompare(String(b.ts)));
+  live.checkIn = state.assessments.reduce(latestCheckIn,null);
   return live;
 }
 
@@ -81,7 +82,7 @@ export function enqueueWrite(operation) {
   // A rejected edit is visible to its caller, but must not stop later writes.
   const tail = writeQueue = write.catch(error => {
     if (["SetConflict","SafetyAlert","SafetyChanged","AbortError"].includes(error?.name)) return;
-    effects.showStorageWarning(t("Save failed · Export a backup before leaving"));
+    effects.showStorageWarning(t("Save failed · Check device storage"));
     if (error && Object.isExtensible(error)) error.storageFailure = true;
     console.error(error);
   }).finally(() => { if (writeQueue === tail) writeQueue = null; });
@@ -95,7 +96,7 @@ async function commitState(next,changes,replace,expectedRestoreGen) {
     if (["SafetyAlert","SafetyChanged","AbortError"].includes(error.name)) await effects.refreshDurable();
     throw error;
   }
-  if (replace || changes.events?.length || changes.sets?.length || changes.prefs?.safetyAck || changes.prefs?.safetyReport || changes.prefs?.sportPacks || changes.prefs?.lang || changes.prefs?.figure)
+  if (replace || changes.events?.length || changes.sets?.length || changes.prefs?.limitDecision || changes.prefs?.lastWelcomeDate || changes.prefs?.safetyAck || changes.prefs?.safetyReport || changes.prefs?.sportPacks || changes.prefs?.lang || changes.prefs?.figure || changes.prefs?.theme)
     effects.notifyTabs();
 }
 
@@ -110,17 +111,45 @@ export function newEvent(k,src,ref,meta = {},date = localDay()) {
 
 export function record(events,sets = [],prefs,sourceId,training = !!sets.length || events.some(e => ["move","session","set"].includes(e.k)),flagReview) {
   const gen = state.restoreGen;
+  const welcomeFrom = prefs?.lastWelcomeDate && events.length ? context().latestAssessment ?? null : undefined;
   return enqueueWrite(async () => {
-    if (state.storageSafetyHold && events.some(e=>e.k==="assess" && e.meta?.date))
-      prefs = {...prefs,storageSafetyHold:false};
+    if (events.some(e=>e.k==="assess" && e.meta?.date)) {
+      prefs = {...prefs,limitDecision:null};
+      if (state.storageSafetyHold) prefs.storageSafetyHold = false;
+    }
     // Recheck after every earlier write has committed and refreshed the live set list.
     if (sourceId != null && !live.sets.some(s => s.id === sourceId))
       throw Object.assign(Error(t("Set has changed. Reopen the day.")),{name:"SetConflict"});
     const next = {...state,...prefs,events:state.events.concat(events),sets:state.sets.concat(sets)};
-    await commitState(next,{events,sets,prefs,sourceId,training,flagReview},false,gen);
+    await commitState(next,{events,sets,prefs,sourceId,training,flagReview,welcomeFrom},false,gen);
     Object.assign(state,prefs,{events:next.events,sets:next.sets});
     refreshRecords();
   });
+}
+
+export function withStiffness(latest,date,score) {
+  // Preserve earlier soreness for routing without plotting it as a new measurement.
+  const prior = latest?.date===date ? latest : {
+    priorBackPain:latest?.backPain ?? latest?.priorBackPain,trigger:latest?.trigger,redFlags:latest?.redFlags
+  };
+  return {...prior,date,scale:5,morningStiffness:score,redFlags:prior.redFlags || []};
+}
+
+export async function saveWelcome(score) {
+  const date = localDay(), prefs = {lastWelcomeDate:date};
+  if (score == null) {
+    await save({prefs});
+    Object.assign(state,prefs);
+    return;
+  }
+  if (!Number.isInteger(score) || score<0 || score>5) throw RangeError("Invalid stiffness");
+  const a = withStiffness(context().latestAssessment,date,score);
+  const existing = live.today.events.findLast(e=>e.k==="assess" && (e.meta?.id || e.ref)===a.id);
+  a.id ??= uid();
+  a.ts = new Date().toISOString();
+  const rows = existing ? [newEvent("delete",existing.src,existing.id)] : [];
+  rows.push(newEvent("assess","lb",a.id,a,date));
+  await record(rows,[],prefs,null,true);
 }
 
 export function logSets(sets,prefs,removed = []) {

@@ -4,12 +4,14 @@ import { copy } from "../../web/src/core/dom.js";
 import { migrateV2 } from "../../web/src/core/model.js";
 import { activeSession, canChooseSessions } from "../../web/src/core/session.js";
 import {
-  context, loadStore, logSets, record, refreshRecords, replaceSet, save, savePrefs,
+  context, loadStore, logSets, record, refreshRecords, replaceSet, save, savePrefs, saveWelcome,
   undoRecords
 } from "../../web/src/core/store.js";
-import { validateBackup } from "../../web/src/io/backup.js";
+import { buildLive, persist } from "../../web/src/core/store.js";
 import { refreshDurable } from "../../web/src/shell.js";
+import { autoActions, nextPhase } from "../../web/src/ui/auto-session.js";
 import { closeSheet, sheetActions } from "../../web/src/ui/sheets.js";
+import { showWelcome } from "../../web/src/ui/welcome.js";
 import { cancelTimers, startTimer, tickTimers } from "../../web/src/ui/timers.js";
 import { metricEvents } from "../../web/src/views/lift/body.js";
 import { liftChart, metricValue } from "../../web/src/views/lift/charts.js";
@@ -20,8 +22,7 @@ import { cardioFields, liftDraft, readLiftField, strengthFields } from "../../we
 import { moveRows, movesView } from "../../web/src/views/moves.js";
 import { backLedger, benchmark, checkIn, phaseRail, pillars, progressView, trend } from "../../web/src/views/progress.js";
 import {
-  backupJSON, changeSetting, compareSemver, download, openNextShare, previewBackup,
-  previewCSV, safetySheet, setPendingImport, settingsActions, settingsSheet
+  changeSetting, compareSemver, safetySheet, settingsActions, settingsView
 } from "../../web/src/views/settings.js";
 import { compactRx, todayActions, todayView } from "../../web/src/views/today.js";
 
@@ -37,8 +38,8 @@ export function initializeClient({commit,initial,realSheets,deferLive}) {
   replaceState({...migrateV2(),safetyAck:{version:1,mode:"full",ts:1},...initial});
   if (!deferLive) refreshRecords();
   return {
-    compactRx, copy, get state(){return state;}, ui, save, savePrefs, record, logSets,
-    openDatabase, validateBackup, checkIn, progressView, movesView, moveRows,
+    autoActions, get auto(){return practice.auto;}, nextPhase, compactRx, copy, get state(){return state;}, ui, save, savePrefs, record, logSets,
+    openDatabase, checkIn, progressView, movesView, moveRows, showWelcome, saveWelcome,
     useDb:useDatabase, loadStore, refreshDurable, canChooseSessions, todayActions, context,
     document, readLiftField, benchmark, backLedger, pillars, phaseRail, trend,
     graph(points,range){lift.chartRange=range;return liftChart(points,"Max Weight","range");},
@@ -46,14 +47,20 @@ export function initializeClient({commit,initial,realSheets,deferLive}) {
     sessionFor(id,today){practice.selection=id;live.today=today;return activeSession();},
     get live(){return live;}, draft:()=>liftDraft(currentExercise()), get day(){return lift.date;},
     metricEvents, undoRecords, cardioFields, cardioPace, metricValue, strengthFields, replaceSet,
-    liftPicker, liftView, liftActions, todayView, refreshRecords, previewCSV, download, settingsSheet,
-    changeSetting, sheetActions, settingsActions, backupJSON, previewBackup,
-    receive:window.__goodstretchReceiveFitNotesBackup, safetySheet, startTimer, cancelTimers,
-    tickTimers, groupFor, dayNames, workoutStats,
-    restore(s){setPendingImport(s);return settingsActions.restore();},
-    initLive(){refreshRecords();openNextShare();},
-    receiveShare:text=>window.__goodstretchReceiveSharedText(text),
-    commitImport:()=>settingsActions.commitImport(), closeSheet, compareSemver,
+    liftPicker, liftView, liftActions, todayView, refreshRecords, settingsView,
+    changeSetting, sheetActions, settingsActions, safetySheet, startTimer, cancelTimers,
+    tickTimers, groupFor, dayNames, workoutStats, closeSheet, compareSemver,
+    // Exercise conflict recovery against historical snapshots entirely below the UI.
+    async replaceSnapshot(snapshot) {
+      const next=structuredClone(snapshot);
+      delete next.replacedGen;
+      delete next.restoreId;
+      delete next.replacedAt;
+      delete next.fallbackDirty;
+      const derived=buildLive(next);
+      await persist(next,next,true);
+      replaceState(next,derived);
+    },
     emit:msg=>window.__goodstretchUpdateEvent(msg)
   };
 }

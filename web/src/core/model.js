@@ -3,13 +3,14 @@ import { activeRecords, pauseGuidance, shorterRoutine } from "./rules.js";
 export function uid() {
   return globalThis.crypto?.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 }
-// Strip obsolete preferences from earlier local databases and imported backups.
+// Strip obsolete preferences from earlier local databases.
 export function localState(value) {
   if (!value) return value;
   const {agentConfig,adviceList,digest,outbox,cursor,bridgeId,deviceId,...local} = value;
   // A saved trip predates the pack switch. An explicit opt-out always wins.
   if (local.sportPacks === undefined) local.sportPacks = {ski:!!local.skiDate,racket:false};
   local.figure = local.figure === "female" ? "female" : "male";
+  if (!["auto","light","dark"].includes(local.theme)) local.theme = "auto";
   return local;
 }
 

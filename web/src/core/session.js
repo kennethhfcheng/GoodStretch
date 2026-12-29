@@ -1,8 +1,9 @@
 import { practice, state } from "./context.js";
 import { DATA } from "./data.js";
 import { validSafetyAck } from "./model.js";
-import { dailyCard, planToday, quickCard, quickRoutines, racketCard, skiCard } from "./rules.js";
-import { context } from "./store.js";
+import { checkInLimit, dailyCard, localDay, planToday, quickCard, quickRoutines, racketCard, skiCard } from "./rules.js";
+import { prescribedSeconds } from "./prescription.js";
+import { context, newEvent, record } from "./store.js";
 
 export const motion = window.StretchMotion;
 export const replayRound = {}, moveVariants = {};
@@ -10,6 +11,18 @@ export const replayRound = {}, moveVariants = {};
 export function canChooseSessions() {
   const first = planToday(context())[0];
   return validSafetyAck(state.safetyAck) && !!first.src && !first.caution;
+}
+
+export async function chooseCheckInLimit(choice) {
+  const ctx = context();
+  const limit = checkInLimit(ctx.latestAssessment,ctx.limitDecision,ctx.date);
+  if (!limit || ctx.storageSafetyHold || !["accept","ignore"].includes(choice) || limit.date !== localDay()) return;
+  const limitDecision = {date:limit.date,reportKey:limit.reportKey,choice,decidedAt:Date.now()};
+  await record([],[],{limitDecision},null,true);
+  if (choice === "ignore" || limit.choice === "ignore") {
+    practice.selection = practice.completed = null;
+    practice.activeSide = "L";
+  }
 }
 
 export function activeSession() {
@@ -55,10 +68,39 @@ export function activeSession() {
     || !round && src === "posture" && state.postureChecked?.[ctx.date]?.includes(m.id)
     || !round && src === "lb" && state.checkedMoves?.[key]?.includes(m.id));
   let index = state.positions[key] ?? Math.max(0,checked.findIndex(v => !v));
+  if (practice.auto?.key===key) index = practice.auto.index;
   if (index >= moves.length) index = 0;
   const move = moves[index];
   const defaultVariant = move.variant ?? motion?.defaultVariant(move.id) ?? "unscheduled";
   const variant = move.id === "E11" ? (moveVariants[key] || defaultVariant) : defaultVariant;
   return {cards,card,id:card.id || id,key,baseKey,src,moves,move,index,checked,variant,gentle,dayNum,
     complete:records.some(e => e.k === "session")};
+}
+
+// Manual and hands-free completion share one transaction and one in-flight guard.
+let logging = false;
+export async function finishMove(s) {
+  if (logging || s.safety || s.completedDay || s.complete || s.checked[s.index]) return;
+  const {move,src,index,key,gentle} = s;
+  const rows = [newEvent("move",src,move.id,{key,index,hold:move.hold,seconds:prescribedSeconds(move)})];
+  const left = s.checked.filter(done=>!done).length-1;
+  const day = state.currentDay, prefs = {};
+  if (!left) {
+    const seconds = s.moves.reduce((sum,m) => sum + prescribedSeconds(m),15*(s.moves.length-1));
+    rows.push(newEvent("session",src,s.id,{key,title:s.card.title,gentle,seconds,day:src==="lb" ? s.dayNum : undefined}));
+    if (src==="lb" && !s.card.replayDay) prefs.currentDay = Math.min(30,day+1);
+  } else {
+    let next = (index+1)%s.moves.length;
+    while (s.checked[next]) next = (next+1)%s.moves.length;
+    prefs.positions = {...state.positions,[key]:next};
+  }
+  logging = true;
+  try { await record(rows,[],prefs); }
+  finally { logging = false; }
+  return {rows,left,day};
+}
+
+export function celebrate(s) {
+  practice.selection = null;
+  practice.completed = {date:localDay(),key:s.key,baseKey:s.baseKey,id:s.id,day:s.src==="lb" ? s.dayNum : null};
 }

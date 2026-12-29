@@ -89,12 +89,29 @@ export function skiCard(ctx) {
     moves:DATA.skiProgram.phases.find(p=>p.id===phase).moves};
 }
 
-export function pauseGuidance(a) {
-  return (a?.backPain ?? a?.pain) >= 7 || (a?.morningStiffness ?? a?.stiffness) >= 8;
+// Persisted check-ins before v5 used ten points. Normalize once, including aliases.
+export function normalizeAssessment(a) {
+  if (!a || [a.backPain,a.pain,a.stiffness,a.morningStiffness].every(n=>n==null)) return a;
+  const score = n => Number.isFinite(n) ? Math.max(0,Math.min(5,Math.round(n / (a.scale===5 ? 1 : 2)))) : n;
+  return {...a,scale:5,backPain:score(a.backPain ?? a.pain),morningStiffness:score(a.morningStiffness ?? a.stiffness)};
 }
 
-export function shorterRoutine(a) {
-  return (a?.backPain ?? a?.pain) >= 5 || (a?.morningStiffness ?? a?.stiffness) >= 5;
+function severity(a) {
+  const row = normalizeAssessment(a);
+  return Math.max(row?.backPain ?? row?.priorBackPain ?? 0,row?.morningStiffness || 0);
+}
+export const pauseGuidance = a => severity(a) >= 4;
+export const shorterRoutine = a => severity(a) >= 3;
+
+// The score stays in history. A choice applies to this report on one local day,
+// even when an earlier check-in is still the latest or Welcome reuses its ID.
+export function checkInLimit(a,decision,date = localDay()) {
+  if (a?.redFlags === true || a?.redFlags?.length || !shorterRoutine(a)) return null;
+  const row = normalizeAssessment(a);
+  const reportKey = JSON.stringify([row.id,row.ts,row.date,row.backPain ?? row.priorBackPain,row.morningStiffness]);
+  const choice = decision?.date === date && decision.reportKey === reportKey &&
+    ["accept","ignore"].includes(decision.choice) ? decision.choice : null;
+  return {reportKey,date,choice,kind:pauseGuidance(row) ? "pause" : "shorter"};
 }
 
 export function planToday(ctx) {
@@ -102,9 +119,10 @@ export function planToday(ctx) {
   const a = ctx.latestAssessment || ctx.assessment || {};
   if (a.redFlags?.length || a.redFlags === true) return [{id:"safety", title:"Safety alert"}];
   if (ctx.storageSafetyHold) return [{id:"safety",title:"Storage safety hold",storageHold:true}];
-  if (pauseGuidance(a)) return [{id:"pause",title:"Guided exercise paused"}];
+  const limit = checkInLimit(a,ctx.limitDecision,date);
+  if (limit?.kind === "pause" && limit.choice !== "ignore") return [{id:"pause",title:"Guided exercise paused"}];
   if (ctx.safetyAck?.mode === "tracking_only") return [{id:"tracking",title:"Tracking only"}];
-  if (shorterRoutine(a))
+  if (limit && limit.choice !== "ignore")
     return [{id:"lb",src:"lb",gentle:true,caution:true,title:"Optional Shorter Routine"}];
   const sets = (ctx.sets || []).filter(s => !s.date || s.date === date);
   const sessions = (ctx.events || []).filter(e => e.date === date && e.k === "session");
@@ -240,6 +258,35 @@ export function computeRunStats(dayMap, through, since) {
   const end = activityDate(through,ceiling) ? through : dates.at(-1);
   if (end && last) gapBefore(offsetDay(end,1));
   return {run,misses,activeDays};
+}
+
+export function progressWindow(days,today) {
+  const monday = offsetDay(today,-((new Date(today).getUTCDay()+6)%7));
+  const start = offsetDay(monday,-52*7);
+  return {monday,start,...computeRunStats(days,today,start)};
+}
+
+export function welcomeStats(events,sets,today = localDay()) {
+  const days = aggregateDays(events,sets);
+  const {monday,run:calendarRun} = progressWindow(days,today);
+  // The calendar run includes a single missed day. Today is still in progress.
+  const run = days[today]?.level ? calendarRun : Math.max(0,calendarRun-1);
+  const strip = Array.from({length:7},(_,i)=>{
+    const date = offsetDay(today,i-6);
+    return {date,active:!!days[date]?.level};
+  });
+  const monthStart = today.slice(0,8)+"01";
+  let month = 0;
+  const weeks = new Set();
+  for (const [date,day] of Object.entries(days)) {
+    if (!day.level || date>today) continue;
+    if (date>=monthStart) month++;
+    weeks.add(Math.floor((Date.parse(date)-Date.parse(monday))/604800000));
+  }
+  // An unfinished week can still extend a run of active Monday–Sunday weeks.
+  let weekly = Number(weeks.has(0));
+  for (let i=-1; weeks.has(i); i--) weekly++;
+  return {strip,active:strip.filter(d=>d.active).length,run,weekly,month};
 }
 
 export function brzycki1RM(weightKg, reps, warmup = false) {

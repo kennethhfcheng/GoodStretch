@@ -4,7 +4,7 @@ import { t, tKey } from "../core/i18n.js";
 import { localDay, offsetDay, planToday } from "../core/rules.js";
 import { activeSession } from "../core/session.js";
 import { context, save, savePrefs } from "../core/store.js";
-import { fitTime } from "../io/csv.js";
+import { fitTime } from "../core/time.js";
 import { nativeBridge } from "../io/native.js";
 
 let audioContext;
@@ -15,7 +15,7 @@ export function enableSound() {
   } catch {}
 }
 
-function tone(hz,delay=0) {
+export function tone(hz,delay=0) {
   if (!audioContext) return;
   const osc = audioContext.createOscillator(), gain = audioContext.createGain(), at = audioContext.currentTime+delay;
   osc.frequency.value = hz;
@@ -139,16 +139,18 @@ export function tickTimers() {
       nativeBridge.haptic("tick");
     }
   }
-  const timerEntry = state.timer, rest = state.rest, awake = !!(timerEntry || rest);
+  const timerEntry = state.timer, rest = state.rest, awake = !!(timerEntry || rest || practice.auto && !practice.auto.paused);
   if (awake !== keepAwake) {
     nativeBridge.setKeepScreenOn(awake);
     keepAwake = awake;
   }
+  const extend = $('[data-action="extend"]');
+  if (extend) extend.hidden = !(timerEntry?.meta?.purpose==="hold" && timerEntry.endsAt>now);
   const ring = $("#timer");
   if (ring) {
     ring.classList.toggle("timing",timerEntry?.meta?.purpose==="hold" && timerEntry.endsAt>now);
     const sec = timerEntry ? remain(timerEntry) : +ring.dataset.value;
-    const hTxt = practice.matMode ? formatTime(sec) : sec+tKey("s_unit","s");
+    const hTxt = sec+tKey("s_unit","s");
     const valEl = $(".holdVal",ring);
     if (valEl && valEl.textContent !== hTxt) {
       valEl.textContent = hTxt;

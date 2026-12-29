@@ -66,7 +66,7 @@ test("Cardio time, distance, calories, pace and missing data remain distinct", (
   for (const d of [{time:"1:60"},{distance:-1},{time:"10",calories:"-1"},{calories:10},{}])
     assert.throws(()=>app.cardioFields(d));
 });
-test("Body metrics, paired timestamp, deltas, backup, append-only undo and graph history",async () => {
+test("Body metrics, paired timestamp, deltas, append-only undo and graph history",async () => {
   const app=client();
   const first=app.metricEvents(74,15.6), second=app.metricEvents(72.6,15.2);
   for(const e of first) e.ts="2026-01-01T00:00:00Z";
@@ -74,7 +74,6 @@ test("Body metrics, paired timestamp, deltas, backup, append-only undo and graph
   assert.equal(second[0].ts,second[1].ts);
   assert.equal(rules.bodyHistory(app.state.events)[0].delta,-1.4);
   assert.equal(rules.bodyHistory(app.state.events,"bodyfat")[0].delta,-.4);
-  assert.deepEqual(app.validateBackup({schema:"goodstretch.backup.v3",state:app.state}),app.state);
   await app.undoRecords(second);
   assert.equal(rules.bodyHistory(app.state.events)[0].delta,null);
   for (const pair of [[0,null],[-1,40],[80,101],[80,-1]]) assert.throws(()=>app.metricEvents(...pair));
@@ -179,12 +178,10 @@ test("same-name routine updates preserve identity, position and JSON restore com
   app.state.routines.push({name:" LOWER ",names:["Plank"]});
   await app.liftActions.addLift("Deadlift");
   await app.saveRoutine("lower");
-  const backup=app.validateBackup(JSON.parse(app.backupJSON()));
-  assert.equal(backup.routines.length,2);
-  assert.deepEqual(backup.routines[0],{id,name:"lower",names:["Back Squat","Deadlift"]});
-  assert.equal(backup.routines[1].name,"Other");
-  await app.restore(backup);
-  assert.deepEqual(app.state.routines,backup.routines);
+  const saved=app.state;
+  assert.equal(saved.routines.length,2);
+  assert.deepEqual(saved.routines[0],{id,name:"lower",names:["Back Squat","Deadlift"]});
+  assert.equal(saved.routines[1].name,"Other");
 });
 
 test("V4A7 warmup updates and deletion preserve the saved working weight, reps and notes",async()=>{

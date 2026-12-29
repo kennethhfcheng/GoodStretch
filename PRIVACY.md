@@ -1,10 +1,10 @@
 # Privacy
 
-GoodStretch keeps your activity records on your device. There is no account, analytics, advertising SDK, telemetry, cloud backup or automatic upload of your records by GoodStretch.
+GoodStretch keeps your activity records on your device. There is no account, analytics, advertising SDK, telemetry, cloud sync or automatic upload of your records by GoodStretch.
 
 ## What stays on your device
 
-The app stores workouts, measurements, notes, check-ins, program progress and preferences in IndexedDB. Local storage holds a compact safety record and supports recovery when IndexedDB is unavailable. Android also stores timer and update state locally. The web app caches assets for offline use. These records are accessible to people who can use your unlocked device or browser profile. GoodStretch adds no separate encryption to records or exports.
+The app stores workouts, measurements, notes, check-ins, program progress and preferences in IndexedDB. Local storage holds a compact safety record and supports recovery when IndexedDB is unavailable. Android also stores timer and update state locally. The web app caches assets for offline use. These records are accessible to people who can use your unlocked device or browser profile. GoodStretch adds no separate encryption to records.
 
 ## Optional online features
 
@@ -17,6 +17,6 @@ Online providers receive ordinary connection information such as your IP address
 
 ## Your controls
 
-Use **Settings → Data & Backups** to preview imports and export records. JSON and CSV are readable files. Sharing or saving a file sends it to the app or location you choose, which may use cloud storage. Android may keep a temporary share copy in the app cache. Keep backups private.
+You can share a workout summary from Lift. The app sends the text to the destination you choose. Android may keep a temporary copy of a long summary in the app cache.
 
-Clear site data in your browser or clear Android app storage to erase local history and preferences. Remove exported files separately. Changing browser profile, clearing storage or uninstalling may permanently lose records without a backup.
+Clear browser site data or Android app storage to erase local history and preferences. Clearing storage or uninstalling can permanently erase records. Copies you shared with other apps remain under their control.

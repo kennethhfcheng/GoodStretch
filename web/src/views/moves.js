@@ -13,8 +13,8 @@ export function moveRows(term = "") {
   const q = term.toLowerCase();
   return Object.values(DATA.exercises).filter(ex =>
     (moveFilter === "All" || moveFilter === ex.id[0]) &&
-    [ex.name,ex.category,ex.target,exField(ex,"name"),exField(ex,"category"),exField(ex,"target")].join(" ").toLowerCase().includes(q)
-  ).map(ex => btn(`<span style="min-width:0">${categoryPill(ex)}<b>${copy(exField(ex,"name"))}</b>
+    [ex.name,ex.shortName,exName(ex.id),ex.category,ex.target,exField(ex,"name"),exField(ex,"category"),exField(ex,"target")].join(" ").toLowerCase().includes(q)
+  ).map(ex => btn(`<span style="min-width:0">${categoryPill(ex)}<b>${copy(exName(ex.id))}</b>
     <small>${copy(exField(ex,"cueShort"))}</small></span>
     <span class="mono">${ex.defaultHold}${tKey("s_unit","s")}</span>`,"detail",ex.id,"listRow moveCard")).join("")
     || `<p>${esc(t("No matches"))}</p>`;
@@ -23,7 +23,7 @@ export function moveRows(term = "") {
 export function movesView() {
   const card = planToday(context())[0];
   if (card.id === "safety") return safetyCard(card.storageHold);
-  if (card.id === "pause") return pauseCard();
+  if (card.id === "pause") return pauseCard(true);
   if (card.id === "tracking") return trackingCard();
   if (card.caution) return `<section class="alert">${esc(t("Your check-in limits suggestions to a shorter routine. Stop if you feel pain."))} ${btn(esc(t("View Today")),"nav","Today")}</section>`;
   return `<section><input id="search" type="search" placeholder="${esc(t("Find a move"))}" aria-label="${esc(t("Find a move"))}">

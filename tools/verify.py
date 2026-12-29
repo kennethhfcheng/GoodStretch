@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end verification for GoodStretch v4 assets, PWA build, JS syntax and release packaging."""
+"""End-to-end verification for GoodStretch v5 assets, PWA build, JS syntax and release packaging."""
 
 import argparse
 import base64
@@ -53,30 +53,24 @@ def verify_pwa_and_js():
     for closing in ("</script>", "</StYlE >"):
         with unittest.TestCase().assertRaises(ValueError):
             build_web.check_bundle(closing)
-    image = root / "art/E06-hold.webp"
-    assert image.stat().st_size <= 100_000
-    with Image.open(image) as im:
-        im.load()
-        assert im.format == "WEBP" and im.size == (1260, 720)
-    assert sum(f.stat().st_size for f in (root / "art").rglob("*") if f.is_file()) <= 4_600_000
-    art = json.JSONDecoder().raw_decode(html.split("window.APP_DATA = ", 1)[1])[0]["art"]
-    assert art == build_web.art_inventory(root)
-    assert art["E06"]["hold"] == "art/E06-hold.webp"
-    assert art["E06"]["glow"] == [[209, 166, 14, 32, "accent"], [194, 144, 10, 15, "teal"]]
     worker = (root / "sw.js").read_text("utf-8")
-    assert json.loads(re.search(r"const ART_ASSETS = (.*?);", worker)[1]) == build_web.art_paths(art)
-    assert "await installShell(cache, requests)" in worker and "Promise.allSettled(ART_ASSETS.map(" in worker
-    print("[PASS] Studio WebP, art budgets, inventory and optional offline assets verified.")
+    assert not (root / "art").exists() and not list(root.rglob("*-form.webp"))
+    assets = json.loads(re.search(r"const MOTION_ASSETS = (.*?);", worker)[1])
+    clips = json.loads((root / "motion/manifest.json").read_text("utf8"))
+    assert assets == build_web.motion_assets.media_paths(clips)
+    assert "notices.js" in html and "notices.js" in worker
+    assert "await installShell(cache, requests)" in worker
+    assert manifest["theme_color"] == manifest["background_color"] == "#F4F6F9"
+    print("[PASS] Motion inventory, offline notices and launch colors verified.")
     bundled, inputs = build_web.bundle_scripts()
     assert bundled in html, "Stale index.html. Run python tools/build_web.py"
     sample, _ = build_web.esbuild("", source="function x(){return /*a\nb*/ 3}\nif (x() !== undefined || !/a  b/.test('a  b')) throw Error()")
     subprocess.run(["node", "-e", sample], check=True)
-    assert "default 8-column CSV omits warmup labels and notes" in html and "Include warmups &amp; notes" in html
-    assert "manifest.json" in html and "StretchAnimator" not in html and "motion/player.js" in html and "goodstretch.backup.v3" in html
+    assert "manifest.json" in html and "StretchAnimator" not in html and "motion/player.js" in html and 'type="file"' not in html
     assert "skiProgram" in html and "postureProgram" in html and "youtube-nocookie.com/embed/" in html and "strict-origin-when-cross-origin" in html
 
     data = json.loads(open(os.path.join(ROOT_DIR, "web/data/exercises.json"), encoding="utf-8").read())
-    assert data["appVersion"] == "4.1.0"
+    assert data["appVersion"] == "5.0.0"
     assert data["updateRepo"] == "kennethhfcheng/GoodStretch"
     assert 'MOTION_CACHE = "goodstretch-motion-v' in worker
     # The entry graph replaces the former script-order contract. Exclude the classic player.
@@ -90,14 +84,13 @@ def verify_pwa_and_js():
     graph.prepare()  # A cycle would make initialization depend on module evaluation order.
     assert html.count("window.APP_DATA = ") == 1
     source = "\n".join(sources.values())
-    for hook in ("HandleBack", "PauseMedia", "ReceiveFitNotesBackup", "ReceiveSharedText",
-                 "UpdateEvent", "T", "Hud"):
+    for hook in ("HandleBack", "PauseMedia", "UpdateEvent", "T", "Hud"):
         assert "window.__goodstretch" + hook in bundled
     assert "window.nativeBridge" in bundled
     assert "__goodstretchResumeMedia" in (root / "motion/player.js").read_text("utf-8")
     for feature in ("solvePlates(", "buildWarmupRamp(", "buildRepMaxTable(", "downsampleSeries(",
                     "smoothSvgPath(", "nativeBridge.scheduleTimer(", "nativeBridge.cancelTimer(",
-                    "__goodstretchReceiveFitNotesBackup", "safetyAck", "tracking_only"):
+                    "safetyAck", "tracking_only"):
         assert feature in source, feature
     assert f'CACHE_NAME = "goodstretch-v{data["appVersion"]}"' in (root / "sw.js").read_text("utf-8")
     assert "ctx.fillText(code," not in html
@@ -108,7 +101,7 @@ def verify_pwa_and_js():
     for code, ex in data["exercises"].items():
         assert 0 < len(ex.get("cueShort", "").strip()) <= 60, code
         assert not re.search(r"\b[ESU]\d{2}\b", ex["cueShort"] + " " + ex["name"])
-        assert ex.get("video", {}).get("id"), f"Missing YouTube video snippet for {code}"
+        assert not ex.get("video") or ex["video"].get("id"), f"Invalid video for {code}"
     assert len(data.get("skiProgram", {}).get("phases", [])) == 3, "Expected 3 ski prep phases"
     assert len(data.get("postureProgram", {}).get("moves", [])) == 4, "Expected 4 desk posture moves"
 
@@ -122,12 +115,38 @@ def verify_pwa_and_js():
     print(f"[PASS] index.html ({html_sz / 1024:.1f} KB), manifest.json, sw.js, and JS syntax verified.")
 
 
+def verify_bright_media():
+    motion = build_web.motion_assets
+    clips = motion.manifest(build_web.ROOT, build_web.DIST)
+    assert clips == motion.manifest(build_web.ROOT)
+    paths = motion.media_paths(clips)
+    for prefix in ("", "female/", "bright/", "female/bright/"):
+        for suffix in motion.MEDIA.values():
+            expected = {f"motion/{prefix}{key}{suffix}" for key in motion.SCHEDULE}
+            assert len(expected) == 23 and expected.issubset(paths)
+    assert len(paths) == 184
+    with tempfile.TemporaryDirectory() as directory:
+        base = Path(directory)
+        shutil.copytree(build_web.DIST / "motion", base / "motion")
+        for name in ("bright/E02.mp4", "female/bright/E02-poster.webp"):
+            path = base / "motion" / name
+            path.write_bytes(b"corrupt")
+            with unittest.TestCase().assertRaisesRegex(ValueError, re.escape(name)):
+                motion.manifest(build_web.ROOT, base)
+            path.unlink()
+            with unittest.TestCase().assertRaises(FileNotFoundError):
+                motion.manifest(build_web.ROOT, base)
+            shutil.copyfile(build_web.DIST / "motion" / name, path)
+    print("[PASS] All 92 clips and 92 posters match registry hashes. Missing or corrupt Bright media rejected.")
+
+
 def verify_distribution():
     dist = build_web.DIST
     files = set(build_apk.web_bundle_files())
     assert {"locales/zh-Hant.js", "motion/player.js", "motion/manifest.json"} <= files
     assert "sw.js" not in files and not any("prescriptions" in path for path in files)
-    assert len([path for path in files if path.endswith(".mp4")]) == 46
+    assert sum(path.endswith(".mp4") for path in files) == 92
+    assert sum(path.endswith("-poster.webp") for path in files) == 92
     assert {p.relative_to(dist).as_posix() for p in dist.rglob("*") if p.is_file()} == files | {"sw.js"}
     with tempfile.TemporaryDirectory() as directory:
         temp = Path(directory)
@@ -158,7 +177,6 @@ def verify_security():
     for doc in (notices, (root / "LICENSE").read_text("utf-8")):
         assert not re.search(r"ACTION\s+REQUIRED", doc, re.I), "Unresolved license review"
         assert "Google Gemini image generation on 2026-12-27" in doc and "CC0 1.0 Universal" in doc
-    assert len(build_web.art_paths(build_web.art_inventory(root / "assets"))) == 23
     for phrase in ("Gauthier Kervyn", "Kousaku Okubo / DBCLS", "CC0 1.0", "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International", "Apache-2.0"):
         assert phrase in notices
     for job in ("ci", "pages", "release"):
@@ -180,7 +198,7 @@ def verify_security():
         with case.assertRaises(ValueError):
             build_apk.validate_repo(repo)
     with case.assertRaises(ValueError):
-        build_release.build_release(tag="v4.1.0/other")
+        build_release.build_release(tag="v5.0.0/other")
     with patch.dict(os.environ, {"GOODSTRETCH_UPDATE_PUBLIC_KEY":"","GOODSTRETCH_UPDATE_PRIVATE_KEY":""}):
         with case.assertRaises(ValueError):
             build_apk.update_keys()
@@ -199,21 +217,21 @@ def verify_release_packager():
     tmp_dir = Path(tempfile.mkdtemp(prefix="goodstretch_release_test_"))
     try:
         manifest = build_release.build_release(
-            tag="v4.1.0",
+            tag="v5.0.0",
             notes="Verification dry run",
             out_dir=tmp_dir,
             apk_path=tmp_dir / "absent.apk",
             require_apk=False,
         )
         assert manifest["schema"] == "goodstretch.update.v1"
-        base = "https://github.com/kennethhfcheng/GoodStretch/releases/download/v4.1.0/"
+        base = "https://github.com/kennethhfcheng/GoodStretch/releases/download/v5.0.0/"
         assert manifest["ota"]["url"] == base + "goodstretch-ota.zip"
         if "apk" in manifest:
             assert manifest["apk"]["url"] == base + "GoodStretch.apk"
             assert build_release.sha256_file(tmp_dir / "GoodStretch.apk") == manifest["apk"]["sha256"]
-        assert manifest["version"] == "4.1.0"
-        assert manifest["versionCode"] == 410
-        assert manifest["minNativeVersionCode"] == 410
+        assert manifest["version"] == "5.0.0"
+        assert manifest["versionCode"] == 500
+        assert manifest["minNativeVersionCode"] == 500
         assert len(manifest["bundleHash"]) == 32
         ota_zip = tmp_dir / "goodstretch-ota.zip"
         assert ota_zip.is_file()
@@ -256,6 +274,7 @@ def verify_release_packager():
 
 class Verification(unittest.TestCase):
     test_security = staticmethod(verify_security)
+    test_bright_media = staticmethod(verify_bright_media)
     test_assets = staticmethod(verify_icons)
     test_distribution = staticmethod(verify_distribution)
     test_pwa = staticmethod(verify_pwa_and_js)

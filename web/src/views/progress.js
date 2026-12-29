@@ -1,15 +1,15 @@
 import { effects, live, navigation, practice, state } from "../core/context.js";
 import { DATA } from "../core/data.js";
-import { $, btn, copy, esc, icon } from "../core/dom.js";
+import { $, btn, copy, esc, icon, ratingScale } from "../core/dom.js";
 import { countLabel, dateLocale, habitField, shortDateLabel, t, tKey } from "../core/i18n.js";
 import { calendarX, recoveryPath } from "../core/lift-tools.js";
 import { safetyAcknowledgment, uid } from "../core/model.js";
-import { aggregateDays, computeRunStats, localDay, offsetDay, planToday } from "../core/rules.js";
+import { aggregateDays, checkInLimit, localDay, offsetDay, planToday, progressWindow } from "../core/rules.js";
 import { canChooseSessions } from "../core/session.js";
 import { context, newEvent, record, savePrefs, undoRecords } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
 import { deltaPill } from "./lift/charts.js";
-import { pauseCard, todayActions, urgentGuidance } from "./today.js";
+import { limitStatus, pauseCard, todayActions, urgentGuidance } from "./today.js";
 
 let progressFilter = "All";
 function dayBreakdown(days,date) {
@@ -43,9 +43,8 @@ export function pillars(days,monday,today) {
 
 function heatmap(days = aggregateDays(state.events,state.sets,progressFilter)) {
   const today = localDay();
-  const monday = offsetDay(today,-((new Date(today).getUTCDay()+6)%7));
-  const start = offsetDay(monday,-52*7);
-  const stats = computeRunStats(days,today,start);
+  const stats = progressWindow(days,today);
+  const {monday,start} = stats;
   const cells = [];
   let month = "";
   for (let w = 0; w < 53; w++) {
@@ -135,17 +134,16 @@ function activeFlags() {
 }
 
 export function checkIn(flags=activeFlags()) {
-  const score = (name,label) => `<fieldset><legend>${esc(label)}</legend><div class="scale">${Array.from({length:11},(_,i) =>
-    `<label><input type="radio" name="${name}" value="${i}" required><span>${i}</span></label>`).join("")}</div></fieldset>`;
+  const score = (name,label) => ratingScale(name,label,t("None"),t("Severe"),true);
   const pair = (name,label) => ["Left","Right"].map(side => `<label>${esc(t(side))} · ${esc(label)}<input type="number" min="0" step="any" name="${name+side}"></label>`).join("");
   const chips = (name,label,list,prefix="") => `<fieldset><legend>${esc(label)}</legend><div class="triggerChips">
     <input type="hidden" name="${name}" value="${list[0]}">${list.map((v,i)=>btn(esc(v ? (prefix ? tKey(prefix+v,v.replace("_"," ")) : v) : "—"),"trigger",v,"chip",'aria-pressed="'+(!i)+'"')).join("")}</div></fieldset>`;
   const a = context().latestAssessment;
   const logged = a?.date===localDay(), review = flags.length>0;
   const header = review ? `<details open><summary hidden>${esc(t("Check-in"))}</summary><h2>${esc(t("Check-in"))}</h2>` :
-    logged ? `<details><summary>${esc(t("Check-in summary · Soreness {pain} · Stiffness {stiffness}",{pain:a.backPain ?? "—",stiffness:a.morningStiffness ?? "—"}))}</summary>` : `<section><h2>${esc(t("Check-in"))}</h2>`;
+    logged ? `<details><summary>${esc(t("Soreness {pain}/5 · Stiffness {stiffness}/5",{pain:a.backPain ?? "—",stiffness:a.morningStiffness ?? "—"}))}</summary>` : `<section><h2>${esc(t("Check-in"))}</h2>`;
   return `${header}<small>${esc(t("Self-reported ratings, no medical clearance."))}</small><form id="checkIn">
-    ${score("backPain",t("Soreness / Discomfort (0–10)"))+score("morningStiffness",t("Stiffness (0–10)"))}
+    ${score("backPain",t("Soreness (0–5)"))+score("morningStiffness",t("Stiffness (0–5)"))}
     <label>${esc(t("Notes"))}<textarea name="notes" rows="2" maxlength="4000"></textarea></label>
     <fieldset><legend>${esc(t("Safety · Red flags"))}</legend><div class="row wrap">${[...new Set([...flagLabels.keys(),...flags])].map(k =>
       `<label><input type="checkbox" name="flag" value="${esc(k)}"${flags.includes(k) ? " checked" : ""}> ${esc(flagText(k))}</label>`).join("")}</div>
@@ -172,32 +170,35 @@ export function backLedger(days) {
   const eligible = dates.filter(d=>days[d]?.eligible);
   const count = eligible.length ? t("{done} of {total} eligible days",{done:eligible.filter(d=>days[d].recovery).length,total:eligible.length}) : t("No eligible days");
   const points = state.assessments.filter(a=>a.date>=start && a.date<=today && Number.isFinite(a.backPain))
-    .map(a=>[x(a.date),80-6*a.backPain,a.date,a]);
+    .map(a=>[x(a.date),80-12*a.backPain,a.date,a]);
   const marks = new Map([["extension","▲ amber"],["flexion","▼ blue"],["rotation","◆ danger"],["axial_load","■ gold"],["none","● muted"]]);
   const keys = new Set();
   const dots = points.map(([cx,cy,date,a])=>{
     const [shape,color] = (marks.get(a.trigger) || "○ muted").split(" ");
     const label = marks.has(a.trigger) ? tKey("trigger."+a.trigger,a.trigger.replace("_"," ")) : tKey("trigger.unknown","unknown");
-    keys.add(`<span><b style="color:var(--${color})">${shape}</b> ${esc(label)}</span>`);
-    return `<text x="${cx}" y="${cy+3}" text-anchor="middle" style="fill:var(--${color})"><title>${esc(date)} · ${a.backPain} · ${esc(label)}</title>${shape}</text>`;
+    if (a.trigger!=="none" && marks.has(a.trigger)) keys.add(`<span><b style="color:var(--${color})">${shape}</b> ${esc(label)}</span>`);
+    return `<text x="${cx}" y="${cy+3}" text-anchor="middle" style="fill:var(--${color})"><title>${esc(date)} · ${a.backPain}/5 · ${esc(label)}</title>${shape}</text>`;
   }).join("");
-  const lane = (k,y,label,color)=>{
+  let baseline = 80;
+  const lane = (k,label,color)=>{
     const max = Math.max(0,...dates.map(d=>days[d]?.[k] || 0));
     if (!max) return "";
+    const y = baseline += 42;
     return `<text x="24" y="${y-26}">${esc(label)} · 0–${+max.toFixed(2)}</text><path d="M25 ${y}H305" stroke="var(--line)"/>`+
       dates.map(d=>{
         const n=days[d]?.[k], h=22*n/max;
         return n ? `<rect x="${x(d)-3}" y="${y-h}" height="${h}" width="6" fill="var(--${color})"><title>${d} · ${esc(label)} · ${+n.toFixed(2)}</title></rect>` : "";
       }).join("");
   };
-  const recovery = dates.filter(d=>days[d]?.recovery).map(d=>`<circle cx="${x(d)}" cy="176" r="3" fill="var(--teal)"><title>${d} · ${esc(t("Recovery"))}</title></circle>`).join("");
-  const bars = lane("axialKg",122,t("Axial kg"),"blue")+lane("tennis",164,t("Tennis min"),"amber");
+  const bars = lane("axialKg",t("Axial kg"),"blue")+lane("tennis",t("Tennis min"),"amber");
+  const recovery = dates.filter(d=>days[d]?.recovery).map(d=>`<circle cx="${x(d)}" cy="${baseline+12}" r="3" fill="var(--teal)"><title>${d} · ${esc(t("Recovery"))}</title></circle>`).join("");
+  if (recovery) keys.add(`<span style="color:var(--teal)">● ${esc(t("Recovery"))}</span>`);
   return `<div class="backLedger"><div class="ledgerHead"><b>${esc(t("Back load · 28d"))}</b><span class="riskPill" title="${esc(t("Recovery"))}">${esc(count)}</span></div>
-    ${dots || bars || recovery ? `<svg class="ledgerSvg" viewBox="0 0 310 185" role="img" aria-label="${esc(t("Pain, load and recovery"))}" font-size="11" fill="var(--muted)">
-      <text y="11">${esc(t("Pain / 10"))}</text><text y="24">10</text><text y="83">0</text>
+    ${dots || bars || recovery ? `<svg class="ledgerSvg" viewBox="0 0 310 ${baseline+(recovery ? 21 : 9)}" role="img" aria-label="${esc(t("Pain, load and recovery"))}" font-size="11" fill="var(--muted)">
+      <text y="11">${esc(t("Soreness / 5"))}</text>${[0,1,2,3,4,5].map(n=>`<text x="8" y="${83-12*n}">${n}</text>`).join("")}
       <path d="M25 20H305M25 50H305M25 80H305" stroke="var(--line)"/>
       <path d="${recoveryPath(points)}" fill="none" stroke="var(--teal)" stroke-width="1.5"/>${dots+bars+recovery}</svg>
-      <small class="ledgerLegend">${[...keys].join("")} <span style="color:var(--teal)">● ${esc(t("Recovery"))}</span></small>
+      ${keys.size ? `<small class="ledgerLegend">${[...keys].join("")}</small>` : ""}
       <small>${esc(t("Eligible days include axial lifts since tracking began or in the last 14 days."))}</small>
       <div class="row spread"><small>${esc(shortDateLabel(start))}</small><small>${esc(shortDateLabel(today))}</small></div>` : ""}</div>`;
 }
@@ -206,11 +207,13 @@ export function progressView() {
   const habits = live.events.filter(e => e.k === "habit" && e.date === localDay());
   const days = aggregateDays(state.events,state.sets);
   const charts = backLedger(days)+benchmark();
-  const flags=activeFlags(), card=planToday(context())[0], locked=card.id==="safety";
+  const ctx = context(), flags=activeFlags(), card=planToday(ctx)[0], locked=card.id==="safety";
+  const limit = checkInLimit(ctx.latestAssessment,ctx.limitDecision,ctx.date);
+  const limitNotice = limit?.choice ? limitStatus(limit) : (card.id==="pause" ? pauseCard() : "");
   const warning = flags.length ? `<h2>${esc(t("Stop training"))}</h2>${esc(t("Active red flags · {flags}. ",{flags:flags.map(flagText).join(", ")}))}${esc(urgentGuidance())}` :
-    `<h2>${esc(t("Storage safety hold"))}</h2>${esc(t("History unavailable. Check in or restore a backup before training."))}`;
+    `<h2>${esc(t("Storage safety hold"))}</h2>${esc(t("History unavailable. Check in before training."))}`;
   const activity = `<section id="activity" class="bentoSpan">${heatmap(progressFilter==="All" ? days : undefined)}</section>`;
-  return `<div class="bentoGrid">${locked ? `<section class="alert bentoSpan" role="alert">${warning}</section>` : (card.id==="pause" ? pauseCard() : "")+activity}
+  return `<div class="bentoGrid">${locked ? `<section class="alert bentoSpan" role="alert">${warning}</section>` : limitNotice+activity}
     ${checkIn(flags)}${canChooseSessions() ? `<section><h2>${esc(t("Habits"))}</h2>${DATA.habits.map(h =>
       `<div class="row">${btn(`<span>${copy(habitField(h,"shortTitle") || habitField(h,"title"))}</span><b class="habitCheck">${icon("Check")}</b>`,"habit",h.id,"listRow",'aria-pressed="'+habits.some(e=>e.ref===h.id)+'"')}
         ${btn(icon("Info"),"habitInfo",h.id,"link",`aria-label="${esc(t("About {title}",{title:habitField(h,"title")}))}"`)}</div>`).join("")}</section>` : ""}
@@ -227,7 +230,7 @@ document.addEventListener("submit",async e => {
     return effects.toast(t("Confirm red flags have cleared"));
   }
   const num = k => f.get(k) ? +f.get(k) : null;
-  const a = {id:uid(),ts:new Date().toISOString(),date:localDay(),backPain:num("backPain"),morningStiffness:num("morningStiffness"),
+  const a = {scale:5,id:uid(),ts:new Date().toISOString(),date:localDay(),backPain:num("backPain"),morningStiffness:num("morningStiffness"),
     trigger:f.get("trigger"),redFlags,notes:f.get("notes").slice(0,4000).replace(/[\uD800-\uDBFF]$/,""),
     hipFlexor:{level:f.get("level"),leftCm:num("liftLeft"),rightCm:num("liftRight"),leftHoldSec:num("holdLeft"),rightHoldSec:num("holdRight"),crampScore:num("cramp")},
     thomasTest:{left:f.get("thomasLeft"),right:f.get("thomasRight")},hamstringDeg:{left:num("hamLeft"),right:num("hamRight")},
@@ -239,11 +242,21 @@ document.addEventListener("submit",async e => {
   } catch (err) {
     return effects.toast(["SafetyAlert","SafetyChanged"].includes(err.name) ? t("Review updated red flags") : t("Check-in could not be saved"));
   }
-  practice.selection = null;
+  practice.selection = practice.completed = null;
   effects.navigate("Today");
-  effects.toast(t("Check-in saved"));
+  // Keep the top of Today clear when a warning or choice needs attention.
+  const first = planToday(context())[0];
+  if (!first.caution && first.id!=="pause" && first.id!=="safety") effects.toast(t("Check-in saved"));
 });
 export const progressActions = {
+  checkIn() {
+    effects.navigate("Progress");
+    const card = $("#checkIn").parentElement;
+    if (card.matches("details")) card.open = true;
+    card.tabIndex = -1;
+    card.focus({preventScroll:true});
+    card.scrollIntoView({block:"start"});
+  },
   trigger(value,b) {
     $("input",b.parentElement).value=value;
     for (const el of b.parentElement.querySelectorAll("button")) el.setAttribute("aria-pressed",el===b);

@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const {pathToFileURL} = require("node:url");
 const {resolve} = require("node:path");
 async function acknowledge(page) {
-  const button=page.getByRole("button",{name:"Continue",exact:true});
+  const button=page.getByRole("button",{name:"Start stretching",exact:true});
   await button.waitFor();
   assert.ok(await button.isDisabled());
   await page.keyboard.press("Escape");
@@ -23,13 +23,14 @@ async function walk(browser,width,height,colorScheme) {
   page.on("pageerror",err => errors.push(err.message));
   const el = (action,value) => page.locator(`[data-action="${action}"]`+(value==null?"":`[data-value="${value}"]`)+":visible").first();
   const click = (a,v) => el(a,v).click();
-  const exported = async () => {
-    const [file]=await Promise.all([page.waitForEvent("download"),click("backup")]);
-    assert.match(file.suggestedFilename(),/^goodstretch-\d{4}-\d{2}-\d{2}\.json$/);
-    const backup=JSON.parse(require("node:fs").readFileSync(await file.path(),"utf8"));
-    assert.equal(backup.schema,"goodstretch.backup.v3");
-    return backup.state;
-  };
+  const historyRows = () => page.evaluate(async()=>{
+    const result=req=>new Promise(resolve=>{req.onsuccess=()=>resolve(req.result);});
+    const db=await result(indexedDB.open("goodstretch_v4"));
+    const tx=db.transaction(["sets","events"]);
+    const [sets,events]=await Promise.all(["sets","events"].map(k=>result(tx.objectStore(k).getAll())));
+    db.close();
+    return {sets,events};
+  });
   const field = key => page.locator(`[data-lift="${key}"]`);
   const back = () => page.evaluate(()=>window.__goodstretchHandleBack());
   const check = async name => {
@@ -52,7 +53,7 @@ async function walk(browser,width,height,colorScheme) {
       assert.equal(await tab.evaluate(el=>getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
     }
     await check("today");
-    await click("settings");
+    await click("nav","Settings");
     assert.equal(await page.locator("#skiDate,#skiPhase").count(),0);
     assert.equal(await page.isChecked("#racketPack"),false);
     await page.focus("#skiPack");
@@ -60,15 +61,15 @@ async function walk(browser,width,height,colorScheme) {
     await page.fill("#skiDate","2027-02-15");
     await page.check("#racketPack");
     await check("sport-packs");
-    await click("close");
+    await click("nav","Today");
     await click("sessions");
     assert.equal(await page.locator('dialog [data-value="ski"],dialog [data-value="tennis"]').count(),2);
     await click("close");
-    await click("settings");
+    await click("nav","Settings");
     await page.uncheck("#skiPack");
     await page.uncheck("#racketPack");
     assert.equal(await page.locator("#skiDate,#skiPhase").count(),0);
-    await click("close");
+    await click("nav","Today");
     await page.reload();
     await page.waitForSelector(".holdRing");
     for (const [id,first] of Object.entries({morning:"E04",posture:"U04",unwind:"E02",squat:"S06",bench:"U01",lb:"E02"})) {
@@ -209,12 +210,9 @@ async function walk(browser,width,height,colorScheme) {
     await page.mouse.up();
     await check("bodyGraph");
     await back();
-    await click("liftMenu");
-    await click("files");
-    const history = await exported();
+    const history = await historyRows();
     assert.equal(history.events.filter(e=>e.k==="metric").length,4);
     assert.ok(history.sets.some(s=>s.calories===88));
-    await back();
     assert.equal(await back(),true);
     assert.equal(await back(),false);
     await page.reload();
@@ -231,13 +229,13 @@ async function walk(browser,width,height,colorScheme) {
     await click("template","2");
     await page.waitForSelector(".liftCard");
     assert.equal(await page.locator(".liftCard").count(),2);
-    await click("settings");
+    await click("nav","Settings");
     await check("settings");
-    assert.ok(!await page.isChecked("#includeMeta"));
+    assert.equal(await page.locator('input[type="file"]').count(),0);
     await page.selectOption("#weightUnit",{label:"lbs"});
     await page.fill("#weightStep","5");
     await page.locator("#weightStep").blur();
-    await back();
+    await click("nav","Lift");
     await click("picker");
     await click("custom");
     await page.fill("#customName","Cable curl");
@@ -265,10 +263,7 @@ async function walk(browser,width,height,colorScheme) {
     await click("commitSet");
     await page.waitForSelector(".editable:nth-of-type(4)");
     await back();
-    await click("liftMenu");
-    await click("files");
-    assert.ok((await exported()).sets.some(s=>s.weightKg===52.5));
-    await back();
+    assert.ok((await historyRows()).sets.some(s=>s.weightKg===52.5));
     await click("liftDay","-1");
     await click("openExercise","Flat Barbell Bench Press");
     await field("weight").fill("77.5");
@@ -303,7 +298,7 @@ async function walk(browser,width,height,colorScheme) {
     await click("nav","Moves");
     assert.match(await page.locator("main").innerText(),/emergency medical care/);
     assert.deepEqual(errors,[]);
-    console.log(`PASS ${width}x${height} ${colorScheme} Lift, calendar, edit, copy, rest, history, graphs, cardio, analysis, body, export, Back, reload, midnight, custom routines, lbs, swipe and safety`);
+    console.log(`PASS ${width}x${height} ${colorScheme} Lift, calendar, edit, copy, rest, history, graphs, cardio, analysis, body, persistence, Back, reload, midnight, custom routines, lbs, swipe and safety`);
   } catch (error) {
     console.error(errors,await page.locator("body").innerText().then(s=>s.slice(0,900)));
     throw error;
@@ -324,13 +319,6 @@ async function nativeRoundTrip(browser) {
       const {method,args}=JSON.parse(text);
       window.calls.push([method,...args]);
       if (method==="timerStatus") this.onmessage({data:JSON.stringify({available:true,notifications:true})});
-      if (method==="pickFitNotesBackup") {
-        const now=new Date(), date=new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
-        const ex={exercise:"Test Squat",category:"Legs"};
-        window.__goodstretchReceiveFitNotesBackup({ok:true,warnings:[],exercises:[ex],
-          sets:[{...ex,date,id:"fit:db:1",weightKg:100,reps:5,seconds:0,warmup:false,notes:"private"}],
-          metrics:[{date,ref:"bodyweight",unit:"kg",value:71}]});
-      }
     }};
   });
   const url=pathToFileURL(resolve(__dirname,"../../dist/index.html")).href;
@@ -342,10 +330,15 @@ async function nativeRoundTrip(browser) {
     await action(a,"timer"); await action(a,"jump");
     const methods=await a.evaluate(()=>window.calls.map(c=>c[0]));
     for (const method of ["setTheme","scheduleTimer","cancelTimer","setKeepScreenOn","haptic"]) assert.ok(methods.includes(method));
-    await action(a,"settings"); await action(a,"pickBackup");
-    assert.match(await a.locator("dialog").innerText(),/1 set/);
-    await action(a,"commitImport");
-    await a.waitForSelector("dialog[open]",{state:"hidden"});
+    await a.locator('#tabs [data-value="Lift"]').click();
+    await action(a,"picker");
+    await a.locator('[data-action="category"][data-value="Chest"]').click();
+    await a.locator('[data-action="addLift"][data-value="Flat Barbell Bench Press"]').click();
+    await a.fill('[data-lift="weight"]',"100");
+    await a.fill('[data-lift="reps"]',"5");
+    await action(a,"commitSet");
+    await a.waitForSelector(".editable");
+    await a.evaluate(()=>window.__goodstretchHandleBack());
     const b=await ctx.newPage();
     await b.goto(url);
     for (const p of [a,b]) {
@@ -361,10 +354,8 @@ async function nativeRoundTrip(browser) {
     await b.locator('#tabs [data-value="Lift"]').click();
     assert.equal(await b.locator(".setLine").count(),1);
     assert.match(await b.locator(".setLine").innerText(),/6 reps/);
-    await action(b,"body");
-    assert.match(await b.locator("dialog").innerText(),/71.0 kg/);
     assert.deepEqual(errors,[]);
-    console.log("PASS AndroidX port mock, FitNotes preview and reload, IndexedDB stale-tab conflict");
+    console.log("PASS AndroidX port mock, workout creation and reload, IndexedDB stale-tab conflict");
   } finally { await ctx.close(); }
 }
 async function safetyTabs(browser,mode) {
@@ -416,6 +407,7 @@ async function safetyTabs(browser,mode) {
   const channel = process.env.CHROME_CHANNEL || (require("node:fs").existsSync(chromium.executablePath()) ? undefined : "chrome");
   const browser = await chromium.launch({headless:true,channel});
   try {
+    await require("./welcome.cjs")(browser);
     for (const mode of ["broadcast","storage","foreground","stale"]) await safetyTabs(browser,mode);
     await nativeRoundTrip(browser);
     for (const [w,h,theme] of [[390,844,"dark"],[390,844,"light"],[1440,900,"dark"]]) await walk(browser,w,h,theme);

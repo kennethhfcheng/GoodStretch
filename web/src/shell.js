@@ -1,14 +1,15 @@
 import { db, effects, navigation, practice, replaceState, state } from "./core/context.js";
 import { $, btn, dialog, esc, icon } from "./core/dom.js";
-import { applyLang, dateLocale, t } from "./core/i18n.js";
+import { applyLang, t } from "./core/i18n.js";
 import { uid, validSafetyAck } from "./core/model.js";
 import { localDay, offsetDay, planToday } from "./core/rules.js";
-import { activeSession, canChooseSessions, motion } from "./core/session.js";
+import { canChooseSessions, motion } from "./core/session.js";
 import { context, enqueueWrite, loadStore, refreshRecords, savePrefs } from "./core/store.js";
 import { nativeBridge } from "./io/native.js";
-import { closeSheet, sheet, sheetActions } from "./ui/sheets.js";
+import { closeSheet, dismissSheet, sheet, sheetActions } from "./ui/sheets.js";
+import { showWelcome, welcomeActions } from "./ui/welcome.js";
 import {
-  clearVideo, hasArt, mountLocalMode, mountStages, pauseEmbeds, refreshFigure,
+  clearVideo, mountLocalMode, mountStages, pauseEmbeds, refreshFigure,
   selectFigure, stageActions
 } from "./ui/stage.js";
 import { cancelTimer, cancelTimers, reconcileTimerSession, slot, tickTimers } from "./ui/timers.js";
@@ -16,39 +17,45 @@ import { liftActions, liftView } from "./views/lift/index.js";
 import { lift, openLift } from "./views/lift/state.js";
 import { movesActions, movesView } from "./views/moves.js";
 import { progressActions, progressView, scrollGrid } from "./views/progress.js";
-import { openNextShare, safetySheet, setPendingImport, settingsActions, settingsSheet } from "./views/settings.js";
+import { autoActions, pauseAuto, reconcileAuto, stopAuto, syncAuto } from "./ui/auto-session.js";
+import { safetySheet, settingsActions, settingsView } from "./views/settings.js";
 import { jumpMove, todayActions, todayView } from "./views/today.js";
 
 let toastTimer, undo;
-const views = {Today:todayView,Lift:liftView,Progress:progressView,Moves:movesView};
+const views = {Today:todayView,Lift:liftView,Progress:progressView,Moves:movesView,Settings:settingsView};
 const actions = {
-  ...stageActions,...sheetActions,...todayActions,...liftActions,...progressActions,...movesActions,...settingsActions,
+  ...autoActions,...stageActions,...sheetActions,...welcomeActions,...todayActions,...liftActions,...progressActions,...movesActions,...settingsActions,
   close:closeSheet,
-  settings:settingsSheet,
+  settings() { actions.nav("Settings"); },
   nav(name) {
     hideToast();
     closeSheet();
-    if (name !== "Today") practice.matMode = false;
+    stopAuto();
+    navigation.about = null;
     lift.exercise = lift.editingSet = null;
     motion?.dispose();
     navigation.page = name;
     effects.render();
     window.scrollTo(0,0);
   },
-  theme() {
-    state.theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  theme(value) {
+    if (!["light","dark","auto"].includes(value)) return;
+    state.theme = value;
     savePrefs("theme");
     applyTheme();
-    if (dialog.open) settingsSheet();
+    for (const b of document.querySelectorAll('[data-action="theme"]')) b.setAttribute("aria-pressed",b.dataset.value===value);
   },
   undo() { const run = undo; hideToast(); return run?.(); }
 };
 function applyTheme() {
   const dark = state.theme === "dark" || (state.theme === "auto" && matchMedia("(prefers-color-scheme:dark)").matches);
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  $('meta[name="theme-color"]').content = dark ? "#13110e" : "#f3efe7";
+  const root = document.documentElement;
+  const changed = root.dataset.theme !== (dark ? "dark" : "light");
+  root.dataset.theme = dark ? "dark" : "light";
+  if (changed) refreshFigure();
+  $('meta[name="theme-color"]').content = dark ? "#0E1116" : "#F4F6F9";
   nativeBridge.setTheme(dark ? "dark" : "light");
-  $("#shortcuts").innerHTML = (canChooseSessions() ? btn(icon("Play")+esc(t("Quick Routines")),"sessions") : "") + btn(icon("Theme")+esc(dark ? t("Bright") : t("Dark")),"theme");
+  $("#shortcuts").innerHTML = canChooseSessions() && navigation.page!=="Today" ? btn(icon("Play")+esc(t("Quick Routines")),"sessions") : "";
 }
 
 function render() {
@@ -61,26 +68,23 @@ function render() {
     if (!dialog.open || !$("#understandSafety")) safetySheet();
     return;
   }
-  const tabs = mobile => Object.keys(views).map(key => btn((mobile ? `<span class="tabPill">${icon(key)}</span>` : icon(key))+esc(t(key)),"nav",key,"",key === navigation.page ? 'aria-current="page"' : "")).join("");
-  $("#rail").innerHTML = tabs(false) + btn(icon("Settings")+esc(t("Settings")),"settings");
+  const tabs = mobile => Object.keys(views).map(key => btn((mobile ? `<span class="tabPill">${icon(key)}</span><span class="tabLabel">${esc(t(key))}</span>` : icon(key)+esc(t(key))),"nav",key,"",key === navigation.page ? 'aria-current="page"' : "")).join("");
+  $("#rail").innerHTML = tabs(false);
   $("#tabs").innerHTML = tabs(true);
   if (planToday(context())[0]?.id==="safety") {
     cancelTimers();
-    practice.matMode = false;
+    stopAuto();
     lift.exercise = lift.editingSet = null;
   } else {
     reconcileTimerSession();
   }
-  const todaySess = navigation.page === "Today" ? activeSession() : null;
-  if (!todaySess || todaySess.safety || todaySess.completedDay) practice.matMode = false;
-  document.body.classList.toggle("matMode",navigation.page==="Today" && practice.matMode);
-  $("header").hidden = (navigation.page==="Lift" && !!lift.exercise) || (navigation.page==="Today" && practice.matMode);
-  $("header").innerHTML = `<h1>${esc(t(navigation.page))}</h1><span class="muted">${navigation.page==="Lift" ? "" : new Date().toLocaleDateString(dateLocale(),{weekday:"short",month:"short",day:"numeric"})}</span>`
-    + btn(icon("Settings"),"settings","","gear",`aria-label="${esc(t("Settings"))}"`);
+  reconcileAuto();
+  document.body.classList.toggle("autoMode",!!practice.auto);
   $("main").innerHTML = views[navigation.page]();
   mountStages($("main"));
   if (navigation.page === "Progress") scrollGrid();
   tickTimers();
+  syncAuto();
 }
 
 export function showStorageWarning(msg) {
@@ -113,6 +117,8 @@ function rollover() {
     w.end = new Date(offsetDay(w.date,1)+"T00:00:00").getTime();
     savePrefs("workoutClock");
   }
+  stopAuto();
+  practice.completed = null;
   state.lastDate = localDay();
   refreshRecords();
   cancelTimer("timer");
@@ -124,7 +130,7 @@ function rollover() {
 }
 document.addEventListener("click",async e => {
   const b = e.target.closest("[data-action]");
-  if (!validSafetyAck(state?.safetyAck) && b?.dataset.action !== "setMode") return;
+  if (!validSafetyAck(state?.safetyAck) && !["setMode","welcomeLang"].includes(b?.dataset.action)) return;
   if (!b || b.disabled || !Object.hasOwn(actions,b.dataset.action)) return;
   try { await actions[b.dataset.action](b.dataset.value,b); }
   catch (err) { if (err.name !== "AbortError") toast(err.message); }
@@ -162,14 +168,16 @@ export async function refreshDurable() {
   const previous = state;
   replaceState(saved);
   refreshRecords();
+  if (dialog.open && $("#dailyWelcome") && state.lastWelcomeDate===localDay()) closeSheet();
   if (previous.figure!==saved.figure) refreshFigure();
   const plan = planToday(context())[0], locked = plan.id === "safety";
   const resetGuidance = modeChanged || !!priorPlan.caution !== !!plan.caution ||
     (priorPlan.id !== plan.id && (!priorPlan.src || !plan.src));
   if (restored || locked || resetGuidance) {
+    stopAuto();
+    practice.completed = null;
     if (restored) {
       for (const name of ["timer","rest"]) if (previous[name]) nativeBridge.cancelTimer(slot(name),previous[name].gen);
-      setPendingImport(null);
       hideToast();
     }
     if (restored || locked) cancelTimers();
@@ -181,8 +189,10 @@ export async function refreshDurable() {
   }
   const changed = previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
     previous.sportPacks?.ski!==saved.sportPacks?.ski || previous.sportPacks?.racket!==saved.sportPacks?.racket ||
-    previous.theme!==saved.theme || previous.lang!==saved.lang || JSON.stringify(previous.safetyReport)!==JSON.stringify(saved.safetyReport);
+    previous.theme!==saved.theme || previous.lang!==saved.lang || previous.limitDecision?.choice!==saved.limitDecision?.choice ||
+    JSON.stringify(previous.safetyReport)!==JSON.stringify(saved.safetyReport);
   if (previous.lang!==saved.lang) applyLang();
+  if (previous.theme!==saved.theme) applyTheme();
   if (restored || resetGuidance || locked || changed && !lift.editingSet && !document.activeElement?.matches("input,textarea,select")) effects.render();
 }
 
@@ -194,10 +204,34 @@ function watchTabs() {
     if (document.hidden) { pauseEmbeds(); return; }
     await reload();
     rollover();
+    showWelcome();
     tickTimers();
   });
 }
 
+let tabRevealTimer;
+function setTabsActive(on,delay = 0) {
+  clearTimeout(tabRevealTimer);
+  const el = $("#tabs");
+  if (!el) return;
+  if (on) el.classList.add("tabsActive");
+  else if (delay) tabRevealTimer = setTimeout(() => el.classList.remove("tabsActive"),delay);
+  else el.classList.remove("tabsActive");
+}
+document.addEventListener("touchstart",e => {
+  if (e.target.closest("#tabs")) setTabsActive(true);
+  else setTabsActive(false);
+},{passive:true});
+document.addEventListener("touchend",e => {
+  if (e.target.closest("#tabs")) setTabsActive(false,450);
+},{passive:true});
+document.addEventListener("touchcancel",() => setTabsActive(false),{passive:true});
+document.addEventListener("pointerover",e => {
+  if (e.pointerType !== "touch" && e.target.closest("#tabs")) setTabsActive(true);
+});
+document.addEventListener("pointerout",e => {
+  if (e.pointerType !== "touch" && e.target.closest("#tabs") && !e.relatedTarget?.closest?.("#tabs")) setTabsActive(false);
+});
 function syncKbOpen() {
   const focused = !!document.activeElement?.matches("input:not([type=checkbox],[type=radio]),textarea,select");
   const vh = window.visualViewport?.height || window.innerHeight;
@@ -214,23 +248,24 @@ export async function boot() {
   watchTabs();
   rollover();
   effects.render();
+  showWelcome();
   nativeBridge.confirmAppReady();
   matchMedia("(prefers-color-scheme:dark)").addEventListener("change",applyTheme);
-  openNextShare();
   if (location.protocol !== "file:" && !nativeBridge.isAndroid() && "serviceWorker" in navigator)
     navigator.serviceWorker.register("./sw.js").catch(() => showStorageWarning(t("Offline install unavailable")));
 }
 window.__goodstretchHandleBack = () => {
-  if (dialog.open) { closeSheet(); return true; }
-  const activeVid = $(".stageWrap[data-view=video]");
-  if (activeVid) { mountLocalMode(activeVid,hasArt(activeVid.dataset.code,activeVid.dataset.mode) ? "form" : "motion"); return true; }
-  if (navigation.page === "Today" && practice.matMode) { practice.matMode = false; effects.render(); return true; }
+  const activeVid = $(".stageWrap[data-view=video]",dialog.open ? dialog : document);
+  if (activeVid) { mountLocalMode(activeVid); return true; }
+  if (dialog.open) { dismissSheet(); return true; }
+  if (navigation.about) { actions.nav("Settings"); return true; }
+  if (practice.auto) { actions.exitAuto(); return true; }
   if (navigation.page === "Lift" && lift.exercise) { openLift(); return true; }
   if (navigation.page !== "Today") { actions.nav("Today"); return true; }
   return false;
 };
 
 Object.assign(effects, {
-  render, toast, showStorageWarning, sheet, openNextShare, navigate: actions.nav,
+  render, toast, showStorageWarning, sheet, pauseAuto, navigate: actions.nav,
   refreshDurable, notifyTabs, rollover
 });

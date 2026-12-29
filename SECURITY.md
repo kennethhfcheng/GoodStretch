@@ -8,7 +8,7 @@ Security fixes target the latest stable release, starting with 4.1.0. Older buil
 
 Use **Security → Report a vulnerability** on the project’s GitHub repository when available. Follow [GitHub’s private reporting instructions](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability). If that option is unavailable, request a private contact channel from the maintainer without including vulnerability details in a public issue.
 
-Include the affected version, platform, impact and steps to reproduce using synthetic records. Omit personal health information, exported backups, signing keys and passwords. Please allow maintainers to investigate and prepare a fix before public disclosure.
+Include the affected version, platform, impact and steps to reproduce using synthetic records. Omit personal health information, signing keys and passwords. Please allow maintainers to investigate and prepare a fix before public disclosure.
 
 ## Update trust model
 
@@ -21,4 +21,4 @@ Browser update checks display GitHub release information. A hosted web build rel
 
 ## Release maintainers
 
-Keep the Android keystore and the separate update signing key outside the repository. Use the production signing checks in the [build instructions](README.md). Debug-signed APKs and unsigned manifests are for local testing only. Never include private keys, local settings, exports or personal logs in a release.
+Keep the Android keystore and the separate update signing key outside the repository. Use the production signing checks in the [build instructions](README.md). Debug-signed APKs and unsigned manifests are for local testing only. Never include private keys, local settings or personal logs in a release.

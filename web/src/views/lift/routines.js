@@ -49,7 +49,7 @@ export const routineActions = {
   },
   addLift(name) { guardLift(); return queueNames([name],name); },
   liftMenu() {
-    effects.sheet(t("Workout"),btn(esc(t("Copy Workout")),"copyWorkout","","listRow")+btn(esc(t("Data & Backups")),"files","","listRow"));
+    effects.sheet(t("Workout"),btn(esc(t("Copy Workout")),"copyWorkout","","listRow"));
   },
   routines() {
     effects.sheet(t("Routines"),[...defaultRoutines,...(state.routines || [])].map(({name,names},i) =>

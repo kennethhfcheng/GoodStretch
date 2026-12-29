@@ -49,7 +49,7 @@ export function exField(ex,field) {
 
 export function exName(id) {
   const ex = DATA.exercises[id];
-  return ex ? exField(ex,"name") : id;
+  return ex ? exField(ex,"shortName") || exField(ex,"name") : id;
 }
 
 export function exSwap(ex,sensitivity) {

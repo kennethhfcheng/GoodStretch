@@ -11,7 +11,9 @@ GoodStretch provides general fitness education and activity tracking. It is not 
 ## How check-ins affect the app
 
 - An explicit red flag pauses training and displays a warning. A fresh check-in and explicit confirmation are required to clear reported flags.
-- Pain of 7/10 or more, or stiffness of 8/10 or more, pauses guided exercise. You can still review and record activity.
-- Otherwise a rating of 5/10 or more for pain or stiffness limits suggestions to an optional shorter routine.
+- Soreness or stiffness of 4/5 or 5/5 pauses guided exercise. You can still review and record activity.
+- If the higher rating is 3/5, the app offers only an optional shorter, gentle routine.
+- On **Today**, **Accept** keeps the score-based limit and **Ignore** restores the usual routine. You can switch your choice. It expires at your next check-in or local midnight, whichever comes first. Neither choice clears a red flag or changes your exercise mode.
+- The daily welcome updates stiffness only. Your last soreness rating still applies until you update it in Check-in.
 
 These are app rules based on your last report, not clinical thresholds. A lower score or a dismissed warning does not establish safety. Use **Settings → Exercise mode → Change mode → Use tracking only** to keep logging without guidance.

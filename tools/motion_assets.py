@@ -7,9 +7,9 @@ import shutil
 
 MOVE = r"(?:E11-(?:heel-tap|full-reach)|E(?:0[1-9]|10|12)|S0[1-6]|U0[1-4])"
 MOTION_NAME = (
-    rf"(?:player\.js|manifest\.json|LICENSES\.txt|(?:female/)?{MOVE}(?:\.mp4|-(?:poster|form)\.webp))"
+    rf"(?:player\.js|manifest\.json|LICENSES\.txt|(?:female/)?(?:bright/)?{MOVE}(?:\.mp4|-poster\.webp))"
 )
-MEDIA = {"src": ".mp4", "poster": "-poster.webp", "formStill": "-form.webp"}
+MEDIA = {"src": ".mp4", "poster": "-poster.webp"}
 STATIC = ("player.js", "manifest.json", "LICENSES.txt")
 
 
@@ -31,25 +31,28 @@ WORKING_SIDE = {
     **dict.fromkeys(("E05","E06","E07","E08","E09","E11-full-reach","E11-heel-tap","E12","S01","S06"),"right"),
     **dict.fromkeys(("S02","S03","U03"),"left"),
 }
-FORM_SIDE = {"E09": "right", "S02": "left", "S03": "left", "S06": "right"}
-# Independently audited legacy illustrations. The freestanding S02 stance
-# differs from both the wall-supported clip and its extracted still.
-ART_SIDE = {
-    **dict.fromkeys(("E05", "E06", "E07", "E08", "E09", "E11-full-reach",
-                     "E11-heel-tap", "E12", "S01", "S02", "S06"), "right"),
-    "S03": "left", "U03": "left",
-}
-
-# Each figure may have different working sides for video, still and artwork.
-FIGURE_SIDES = {
-    "male": (WORKING_SIDE, FORM_SIDE, ART_SIDE),
-    "female": (dict(WORKING_SIDE), dict(WORKING_SIDE), {}),
-}
 
 
 def media_paths(clips):
-    return sorted(item[k] for clip in clips.values()
-                  for item in (clip, *clip.get("figures", {}).values()) for k in MEDIA if k in item)
+    return sorted({plate[k] for clip in clips.values() for figure in clip["figures"].values()
+                   for plate in (figure, figure.get("bright", {})) for k in MEDIA if k in plate})
+
+
+def verified_media(root, prefix, key, entry):
+    def pair(folder, hashes):
+        paths = {}
+        for field, suffix in MEDIA.items():
+            name = folder + key + suffix
+            if hashlib.sha256(public(root, name).read_bytes()).hexdigest() != hashes[field]:
+                raise ValueError(f"Unverified {name}")
+            paths[field] = "motion/" + name
+        return paths
+
+    dim = pair(prefix, entry)
+    hashes = entry["bright"]
+    bright = pair(prefix + "bright/", hashes)
+    bright.update(mp4=bright["src"], sha256=hashes["src"], posterSha256=hashes["poster"])
+    return {**dim, "bright": bright}
 
 
 HOLD_EXTENSIONS = {"E03": ["hug-30"], "E06": ["kneel-30"]}
@@ -89,7 +92,6 @@ def manifest(root, media_root=None):
         raise ValueError("Incomplete Male motion inventory")
     scenes = json.loads((root / "data/motion/scenes.json").read_text())["variants"]
     dwell = {s["variantId"]: s["dwellFrames"] / 30 for s in scenes}
-    required_stills = {"E01", "E09", "S02", "S03", "S06"}
     result = {}
     for key, entry in registry.items():
         if not re.fullmatch(MOVE, key):
@@ -125,15 +127,6 @@ def manifest(root, media_root=None):
                 if b != dict(a, start=start, end=a["end"] + shift):
                     raise ValueError(f"Only breathing duration may change for {key}")
             clip["extendHoldSeconds"] = extra
-        for field, suffix in MEDIA.items():
-            if field == "formStill" and field not in entry and key not in required_stills:
-                continue
-            path = public(media_root, key + suffix)
-            if hashlib.sha256(path.read_bytes()).hexdigest() != entry[field]:
-                raise ValueError(f"Unverified {path.name}")
-            clip[field] = "motion/" + path.name
-            if field == "formStill" and key in FORM_SIDE:
-                clip["formStillWorkingSide"] = FORM_SIDE[key]
         for phase in spec["phases"]:
             start, end, action = (phase[k] for k in ("start", "end", "action"))
             if key.startswith("E11-") and action == "return":
@@ -143,33 +136,22 @@ def manifest(root, media_root=None):
             clip["phases"].append([start, end, action])
         for _, _, action in clip["phases"]:
             clip["labels"][action] = label(key, action)
+        # Keep the top-level Male fields readable by older clients.
+        media = verified_media(media_root, "", key, entry)
+        clip.update({field: media[field] for field in MEDIA})
+        clip["figures"] = {"male": {**clip, **media}}
         result[key] = clip
-    # The top-level entry remains the legacy Male clip. The Female record
-    # shares only the timing, never paths, fallbacks or side metadata.
-    female = root / "data/motion/registry_female.json"
-    if female.is_file():
-        registry = json.loads(female.read_text("utf8"))
-        if registry.keys() != result.keys():
-            raise ValueError("Invalid female motion inventory")
-        working, still, _ = FIGURE_SIDES["female"]
-        for key, entry in registry.items():
-            clip = result[key]
-            if entry["variant"] != clip["variant"]:
-                raise ValueError(f"Female variant mismatch for {key}")
-            if "workingSide" in clip:
-                if working.get(key) not in ("left", "right") or still.get(key) not in ("left", "right"):
-                    raise ValueError(f"Missing Female workingSide metadata for {key}")
-            item = {k:v for k,v in clip.items() if k not in (*MEDIA, "workingSide","formStillWorkingSide")}
-            if key in working:
-                item["workingSide"] = working[key]
-            if key in still:
-                item["formStillWorkingSide"] = still[key]
-            for field, suffix in MEDIA.items():
-                name = "female/" + key + suffix
-                if hashlib.sha256(public(media_root, name).read_bytes()).hexdigest() != entry[field]:
-                    raise ValueError(f"Unverified {name}")
-                item[field] = "motion/" + name
-            clip["figures"] = {"female":item}
+
+    female = json.loads((root / "data/motion/registry_female.json").read_text("utf8"))
+    if female.keys() != result.keys():
+        raise ValueError("Invalid female motion inventory")
+    for key, entry in female.items():
+        clip = result[key]
+        if entry["variant"] != clip["variant"]:
+            raise ValueError(f"Female variant mismatch for {key}")
+        item = {k:v for k,v in clip.items() if k not in (*MEDIA, "figures")}
+        item.update(verified_media(media_root, "female/", key, entry))
+        clip["figures"]["female"] = item
     return result
 
 
@@ -200,6 +182,7 @@ def generate(root, target):
     for path in keys:
         name = path.removeprefix("motion/")
         source = public(root / "assets", name)
+        public(target, name).parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(source, public(target, name))
         digest.update(source.read_bytes())
     return keys, digest.hexdigest()[:12]

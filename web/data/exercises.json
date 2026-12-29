@@ -1,11 +1,12 @@
 {
-  "appVersion": "4.1.0",
+  "appVersion": "5.0.0",
   "updateRepo": "kennethhfcheng/GoodStretch",
-  "minNativeVersionCode": 410,
+  "minNativeVersionCode": 500,
   "exercises": {
     "E01": {
       "id": "E01",
       "name": "Legs-Up-the-Wall 360° Breathing",
+      "shortName": "Wall Breathing",
       "category": "Mobility",
       "target": "Supported breathing exercise",
       "defaultHold": 60,
@@ -40,6 +41,7 @@
     "E02": {
       "id": "E02",
       "name": "Supine Pelvic Tilts",
+      "shortName": "Pelvic Tilts",
       "category": "Mobility",
       "target": "Lower lumbar segments, lumbopelvic awareness, deep lower abs",
       "defaultHold": 2,
@@ -74,6 +76,7 @@
     "E03": {
       "id": "E03",
       "name": "Knees-to-Chest Stretch",
+      "shortName": "Knee Hug",
       "category": "Mobility",
       "target": "Optional knees-to-chest stretch",
       "defaultHold": 30,
@@ -108,6 +111,7 @@
     "E04": {
       "id": "E04",
       "name": "Cat-Cow Segmental Spine Flow",
+      "shortName": "Cat-Cow",
       "category": "Stretch",
       "target": "Upper and lower back mobility",
       "defaultHold": 5,
@@ -142,6 +146,7 @@
     "E05": {
       "id": "E05",
       "name": "Supine Active Hamstring Sweep",
+      "shortName": "Hamstring Sweep",
       "category": "Stretch",
       "target": "Supported hamstring movement",
       "defaultHold": 2,
@@ -176,6 +181,7 @@
     "E06": {
       "id": "E06",
       "name": "Half-Kneeling Glute-Tuck Stretch",
+      "shortName": "Kneeling Hip Stretch",
       "category": "Stretch",
       "target": "Iliopsoas, rectus femoris, anterior hip capsule",
       "defaultHold": 30,
@@ -210,6 +216,7 @@
     "E07": {
       "id": "E07",
       "name": "Wall Upright Bent-Knee Lift (L1)",
+      "shortName": "Bent-Knee Lift",
       "category": "Hip Flexor",
       "target": "Deep iliopsoas in shortened range (Level 1 — short lever)",
       "defaultHold": 2,
@@ -244,6 +251,7 @@
     "E08": {
       "id": "E08",
       "name": "Wall Single Straight-Leg Lift (L2)",
+      "shortName": "Wall Leg Lift",
       "category": "Hip Flexor",
       "target": "Shortened-range iliopsoas & rectus femoris (Level 2)",
       "defaultHold": 3,
@@ -278,6 +286,7 @@
     "E09": {
       "id": "E09",
       "name": "Freestanding Upright Leg Lift (L3)",
+      "shortName": "Standing Leg Lift",
       "category": "Hip Flexor",
       "target": "Shortened-range hip-flexor strength & upright compression (Level 3 — Reel Target)",
       "defaultHold": 3,
@@ -312,6 +321,7 @@
     "E10": {
       "id": "E10",
       "name": "Glute Bridge with Pelvic Tuck",
+      "shortName": "Glute Bridge",
       "category": "Core & Glutes",
       "target": "Glutes and hip extension",
       "defaultHold": 3,
@@ -346,6 +356,7 @@
     "E11": {
       "id": "E11",
       "name": "Dead Bug (Heel-Tap to Reach)",
+      "shortName": "Dead Bug",
       "category": "Core & Glutes",
       "target": "Deep anterior core (transverse abdominis), anti-extension lumbar control",
       "defaultHold": 3,
@@ -388,6 +399,7 @@
     "E12": {
       "id": "E12",
       "name": "Bird-Dog Anti-Rotation Reach",
+      "shortName": "Bird Dog",
       "category": "Core & Glutes",
       "target": "Back muscles, glutes and obliques",
       "defaultHold": 3,
@@ -422,6 +434,7 @@
     "S01": {
       "id": "S01",
       "name": "Eccentric Touchdown / Heel-Elevated Split Squat",
+      "shortName": "Slow Split Squat",
       "category": "Ski Prep",
       "target": "Slow lowering and knee tracking on one leg",
       "defaultHold": 4,
@@ -456,6 +469,7 @@
     "S02": {
       "id": "S02",
       "name": "Hip Airplane",
+      "shortName": "Hip Airplane",
       "category": "Hip Mobility",
       "target": "Hip internal/external rotation, glute medius, single-leg carving stability",
       "defaultHold": 3,
@@ -490,6 +504,7 @@
     "S03": {
       "id": "S03",
       "name": "Copenhagen Adductor Plank",
+      "shortName": "Copenhagen Plank",
       "category": "Ski Prep",
       "target": "Hip adductors (groin), lateral obliques, knee carving stability",
       "defaultHold": 20,
@@ -524,6 +539,7 @@
     "S04": {
       "id": "S04",
       "name": "Ski-Tuck Isometric Wall Sit",
+      "shortName": "Wall Sit",
       "category": "Ski Prep",
       "target": "Wall-supported bodyweight exercise",
       "defaultHold": 45,
@@ -558,6 +574,7 @@
     "S05": {
       "id": "S05",
       "name": "Lateral Skater Bounds (Stick & Hold)",
+      "shortName": "Skater Bounds",
       "category": "Ski Prep",
       "target": "Side-to-side movement, balance and landing control",
       "defaultHold": 2,
@@ -592,6 +609,7 @@
     "S06": {
       "id": "S06",
       "name": "Ankle Dorsiflexion (Knee-to-Wall)",
+      "shortName": "Ankle Glides",
       "category": "Ankle Mobility",
       "target": "Anterior ankle mobility, shin-forward ski-boot flex, squat depth",
       "defaultHold": 3,
@@ -626,6 +644,7 @@
     "U01": {
       "id": "U01",
       "name": "Wall Angels (Ribs-Down Scapular Slide)",
+      "shortName": "Wall Angels",
       "category": "Desk Posture",
       "target": "Lower traps, serratus anterior, pec/lat opening, thoracic extension",
       "defaultHold": 2,
@@ -660,6 +679,7 @@
     "U02": {
       "id": "U02",
       "name": "Prone Y-T-W & Swimmers Floor Flow",
+      "shortName": "Floor Swimmers",
       "category": "Desk Posture",
       "target": "Rotator cuff external rotators, mid/lower traps, rhomboids, posterior shoulders",
       "defaultHold": 3,
@@ -694,6 +714,7 @@
     "U03": {
       "id": "U03",
       "name": "Side-Lying Open-Book Thoracic Rotation",
+      "shortName": "Open Book",
       "category": "Desk Posture",
       "target": "Mid-back (thoracic) rotation, anterior chest/pec opening, ribcage mobility",
       "defaultHold": 3,
@@ -728,6 +749,7 @@
     "U04": {
       "id": "U04",
       "name": "Wall Chin Tucks (Deep Neck Flexor Reset)",
+      "shortName": "Chin Tucks",
       "category": "Desk Posture",
       "target": "Neck movement and head position",
       "defaultHold": 5,
@@ -1212,7 +1234,7 @@
   "gentleDay": {
     "title": "Optional Shorter Routine",
     "duration": "~8–10 min",
-    "summary": "Pain or stiffness at 5/10 or above limits suggestions to this shorter routine. Pain at 7/10, stiffness at 8/10 or any red flag pauses guided exercise until a new check-in. Stop if you feel pain.",
+    "summary": "Soreness or stiffness at 3/5 limits guidance to this shorter routine. A score of 4/5 or higher or any red flag pauses guided exercise until a new check-in. Stop if you feel pain.",
     "moves": [
       {
         "id": "E01",

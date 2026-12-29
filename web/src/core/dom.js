@@ -27,3 +27,9 @@ const paths = {
 };
 export const icon = key => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
 export const dialog = $("dialog");
+
+export function ratingScale(name,label,low,high,required = false) {
+  return `<fieldset><legend>${esc(label)}</legend><div class="scale">${Array.from({length:6},(_,i) =>
+    `<label><input type="radio" name="${name}" value="${i}"${required ? " required" : ""}><span>${i}</span></label>`).join("")}</div>
+    <div class="scaleEnds"><small>${esc(low)}</small><small>${esc(high)}</small></div></fieldset>`;
+}

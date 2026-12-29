@@ -32,8 +32,6 @@ test("V4A5 expiry always cancels the native slot and alerts once only for an unf
     app.state.rest={endsAt:0,gen:7,native:true};
     app.tickTimers(); app.tickTimers();
     assert.deepEqual(calls,pending?[["rest",7],"done"]:[["rest",7]]);
-    await app.restore(app.state);
-    assert.deepEqual(calls.slice(-2),[["rest",0],["hold",0]]);
   }
 });
 test("V4A5 AndroidX uses the atomic cancellation reply instead of its cached schedule",()=>{

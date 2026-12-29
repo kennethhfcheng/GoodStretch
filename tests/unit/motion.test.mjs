@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { data, read } from "./_fixtures.mjs";
 import { client, date, lift, plan } from "./_harness.mjs";
 
@@ -19,7 +21,7 @@ test("All five quick routines resolve to shipped motion variants with no pack re
   const ui=client();
   ui.sheetActions.sessions();
   for (const {id,title} of data.quickRoutines) {
-    for (const html of [ui.todayView(),ui.ui.sheet.html]) assert.ok(html.includes(title.replaceAll("&","&amp;")),title);
+    for (const html of [ui.ui.sheet.html]) assert.ok(html.includes(title.replaceAll("&","&amp;")),title);
     const s=app.sessionFor(id,{date,events:[],sets:[]});
     assert.notEqual(s.src,"lb");
     assert.deepEqual(s.moves.map(m=>m.id),expected[id]);
@@ -28,7 +30,7 @@ test("All five quick routines resolve to shipped motion variants with no pack re
       assert.equal(m.rx.includes("/side"),!!motion.workingSide(m.id),m.id);
     }
   }
-  assert.match(ui.movesView(),/Hip Airplane.*Ankle Dorsiflexion/s);
+  assert.match(ui.movesView(),/Hip Airplane.*Ankle Glides/s);
   for(const liftName of ["Bench Press","Push-Up","Barbell Row","Pull-Up"]) assert.equal(plan(liftName)[0].id,"bench");
   for(const name of ["Rowing / Erg","Leg Press","Leg Curl"]) assert.equal(plan(name)[0].id,"lb");
   for(const id of ["squat","unwind"]) {
@@ -38,11 +40,11 @@ test("All five quick routines resolve to shipped motion variants with no pack re
   }
 });
 
-test("motion shell loads the player before UI and renders Form without an animator", () => {
+test("motion shell loads the player before UI and excludes obsolete image assets", () => {
   const html=read("dist/index.html");
   const player=html.indexOf('<script src="motion/player.js"></script>');
   assert.ok(player>html.indexOf("window.APP_DATA = ") && player<html.indexOf("window.StretchMotion"));
-  assert.match(html,/class="formStill" data-renderer="illustrated" data-form-src=/);
+  assert.doesNotMatch(html,/data-value="form"|data-form-src|art\//);
   assert.doesNotMatch(html,/StretchAnimator|animator\.js|<canvas data-ex/);
   assert.ok(Buffer.byteLength(html)<300000);
   const sw=read("dist/sw.js");
@@ -74,7 +76,7 @@ test("52 editorial cards route only to matching or duration-compatible motion",(
   const context={window:{},location:{protocol:"file:"},document:{addEventListener(){}},addEventListener(){}};
   vm.runInNewContext(read("dist/motion/player.js"),context);
   const motion=context.window.StretchMotion;
-  const totals={exact:0,extended:0,form:0}, seen=new Set();
+  const totals={exact:0,extended:0,poster:0}, seen=new Set();
   const at=(root,path)=>path.slice(1).split("/").reduce((obj,k)=>obj[k],root);
   for(const [id,{sources}] of Object.entries(editorial)){
     for(const [path,variant] of Object.entries(sources)){
@@ -85,7 +87,7 @@ test("52 editorial cards route only to matching or duration-compatible motion",(
       const exact=manifest[key]?.variant===variant;
       const extended=({E03:"hug-30",E06:"kneel-30"})[id]===variant;
       assert.equal(motion.has(id,variant),exact||extended,path);
-      totals[exact?"exact":extended?"extended":"form"]++;
+      totals[exact?"exact":extended?"extended":"poster"]++;
     }
   }
   assert.equal(seen.size,52);
@@ -94,7 +96,7 @@ test("52 editorial cards route only to matching or duration-compatible motion",(
     const keys=Object.keys(JSON.parse(read("data/motion/"+registry+".json")));
     assert.deepEqual(keys.sort(),Object.keys(manifest).sort());
   }
-  assert.deepEqual(totals,{exact:37,extended:5,form:10});
+  assert.deepEqual(totals,{exact:37,extended:5,poster:10});
   assert.equal(motion.has("E10","progressed"),true);
   for(const [id,variant] of Object.entries({E04:"small-range",S02:"free",S03:"phase2-ankle-25",S04:"hover-60",E10:"standard",E02:"tiny",S06:"weighted",E08:"advanced"}))
     assert.equal(motion.has(id,variant),false);
@@ -112,7 +114,7 @@ for (const [id,variant,qualifier] of [
   ["S03","phase1-knee-20","knee lever"],["S02","fingertip-wall","fingertip wall"],
   ["E04","small-range","small-range"],["E10","half-height","half-height"],
   ["S04","hover-60","heel hovers"],["S04","hover-75","heel hovers"]
-]) test(id+" preserves "+variant+" in the shared Today and Mat prescription",()=>{
+]) test(id+" preserves "+variant+" in the Today prescription",()=>{
   const {compactRx}=client();
   const move=[...data.gentleDay.moves,...data.skiProgram.phases.flatMap(p=>p.moves)].find(m=>m.id===id);
   const label=compactRx({...move,variant});
@@ -127,4 +129,63 @@ for(const [card,sport,id,variant] of [
   const session=app.sessionFor(card,{date,events:[],sets:[lift(sport)]});
   const move=session.moves.find(m=>m.id===id);
   assert.deepEqual([move.variant,move.hold,app.compactRx(move)],[variant,30,id==="E06" ? "1×30s/side" : "1×30s"]);
+});
+
+test("Published player switches all 23 MP4s and posters between Bright/Dim and Male/Female",async()=>{
+  const dataset={};
+  const video={setAttribute(){},hasAttribute(){return false;},removeAttribute(){},pause(){},load(){}};
+  const layer={querySelector:s=>s==="video" ? video : {style:{}},dataset:{},remove(){}};
+  const wrap={dataset:{view:"motion"},isConnected:true,closest(){},querySelector:s=>s===".stage" ? {append(){}} : null};
+  const context={window:{},location:{protocol:"file:"},AbortController,addEventListener(){},
+    document:{documentElement:{dataset},addEventListener(){},createElement:()=>layer},
+    requestAnimationFrame(){},cancelAnimationFrame(){}};
+  vm.runInNewContext(read("dist/motion/player.js"),context);
+  const motion=context.window.StretchMotion;
+  const hash=path=>createHash("sha256").update(readFileSync(new URL("../../dist/"+path,import.meta.url))).digest("hex");
+  const manifest=JSON.parse(read("dist/motion/manifest.json"));
+  const registries={
+    male:JSON.parse(read("data/motion/registry.json")),
+    female:JSON.parse(read("data/motion/registry_female.json"))
+  };
+  assert.equal(Object.keys(manifest).length,23);
+  for (const [key,item] of Object.entries(manifest)) {
+    Object.assign(wrap.dataset,{code:key.slice(0,3),mode:item.variant});
+    for (const [figure,theme] of [["male","dark"],["male","light"],["female","light"],["female","dark"]]) {
+      Object.assign(dataset,{figure,theme});
+      const entry=registries[figure][key];
+      const expected=theme==="light" ? entry.bright : entry;
+      const base="motion/"+(figure==="female" ? "female/" : "")+(theme==="light" ? "bright/" : "")+key;
+      await motion.mount(wrap,()=>assert.fail("Unexpected fallback for "+base));
+      assert.equal(video.src,base+".mp4");
+      assert.equal(video.poster,base+"-poster.webp");
+      assert.equal(motion.poster(wrap.dataset.code,item.variant),video.poster);
+      assert.equal(hash(video.src),expected.src);
+      assert.equal(hash(video.poster),expected.poster);
+    }
+  }
+});
+
+test("Light plates fall back independently for each figure and only use matching posters",()=>{
+  const item=JSON.parse(read("dist/motion/manifest.json")).E02;
+  delete item.figures.female.bright;
+  const dataset={figure:"male",theme:"light"};
+  const context={window:{},location:{protocol:"file:"},document:{documentElement:{dataset},addEventListener(){}},addEventListener(){}};
+  vm.runInNewContext(read("web/src/ui/motion-player.js").replace("/*FILE_MANIFEST*/{}",JSON.stringify({E02:item})),context);
+  const motion=context.window.StretchMotion;
+  assert.equal(motion.poster("E02"),item.figures.male.bright.poster);
+  dataset.figure="female";
+  assert.equal(motion.poster("E02"),item.figures.female.poster);
+  dataset.theme="dark";
+  dataset.figure="male";
+  assert.equal(motion.poster("E02"),item.poster);
+});
+
+test("Moves retain technical search terms and omit the video toggle when unavailable",()=>{
+  const appData=structuredClone(data);
+  delete appData.exercises.E02.video;
+  const app=client({appData});
+  assert.match(app.moveRows("Supine Pelvic Tilts"),/Pelvic Tilts/);
+  const today=app.todayView();
+  assert.match(today,/class="stageBar".*data-action="stageView" data-value="motion".*data-action="startAuto"/);
+  assert.doesNotMatch(today,/data-action="stageView" data-value="video"/);
 });

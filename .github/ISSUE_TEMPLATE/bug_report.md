@@ -17,4 +17,4 @@ Describe the expected and actual behavior.
 
 Give the app version, OS, browser or Android version, language, and whether you used a local file, hosted PWA or APK. Note whether you were offline.
 
-Use sample data. Omit health details, backups, credentials and identifiable screenshots. Follow SECURITY.md for security reports.
+Use sample data. Omit health details, credentials and identifiable screenshots. Follow SECURITY.md for security reports.
