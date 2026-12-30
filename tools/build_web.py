@@ -2,6 +2,7 @@
 import hashlib
 import base64
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -18,6 +19,7 @@ WEB = ROOT / "web"
 SRC = WEB / "src"
 DIST = ROOT / "dist"
 ICONS = ("icons/logo.svg", "icons/icon-192.png", "icons/icon-512.png")
+WEB_ASSETS = ("icons/social-preview.png",)
 
 LOCALE_NAME = r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*\.json"
 
@@ -130,7 +132,7 @@ def render(target):
     data = json.loads((WEB / "data/exercises.json").read_text("utf8"))
     motion_assets.assign_variants(ROOT, data)
     compile_notices(target)
-    for path in [*ICONS, "manifest.json"]:
+    for path in [*ICONS, *WEB_ASSETS, "manifest.json"]:
         source = (WEB if path == "manifest.json" else ROOT / "assets") / path
         if source.resolve() != source or source.is_symlink():
             raise ValueError(f"Unsafe asset {path}")
@@ -141,10 +143,14 @@ def render(target):
     scripts, _ = bundle_scripts()
     styles, _ = esbuild("web/styles.css")
     check_bundle(scripts, styles, (target / "motion/player.js").read_text("utf8"))
+    site_url = os.environ.get("GOODSTRETCH_SITE_URL", "").strip().rstrip("/")
+    og_image = f"{site_url}/icons/social-preview.png" if site_url else "icons/social-preview.png"
+    og_url_tag = f'<meta property="og:url" content="{site_url}/">\n' if site_url else ""
     html = (WEB / "index.template.html").read_text("utf8").format(
         styles=styles, scripts=scripts, data_json=inline_json(data), policy="{policy}",
         locale_tags="\n".join(f'<script src="{path}"></script>' for path in locales),
-        logo=(target / "icons/logo.svg").read_text("utf8"))
+        logo=(target / "icons/logo.svg").read_text("utf8"),
+        og_image=og_image, og_url_tag=og_url_tag)
     html = html.replace("{policy}", content_policy(html), 1).encode("utf8")
     if len(html) >= 300_000:
         raise ValueError(f"HTML budget exceeded ({len(html):,} bytes)")

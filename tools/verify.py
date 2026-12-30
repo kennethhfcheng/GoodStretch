@@ -30,7 +30,10 @@ def verify_icons():
         assert os.path.exists(ip), f"Missing {ip}"
         im = Image.open(ip)
         assert im.size == (sz, sz), f"Icon {ip} size mismatch {im.size}"
-    print("[PASS] 192/512 PNG icons verified.")
+    og = os.path.join(ROOT_DIR, "dist", "icons", "social-preview.png")
+    assert os.path.exists(og), f"Missing {og}"
+    assert Image.open(og).size == (1200, 630), f"OG preview size mismatch {Image.open(og).size}"
+    print("[PASS] 192/512 PNG icons and 1200x630 social preview verified.")
 
 
 def verify_pwa_and_js():
@@ -44,6 +47,7 @@ def verify_pwa_and_js():
     assert html_sz < 300_000, f"index.html bloated: {html_sz} bytes"
     html = open(html_path, encoding="utf-8").read()
     assert "<title>GoodStretch \u00b7 Stretching &amp; Mobility</title>" in html
+    assert 'property="og:image"' in html and 'name="twitter:card" content="summary_large_image"' in html
     root = build_web.DIST
     policy = build_web.content_policy(html)
     assert f'http-equiv="Content-Security-Policy" content="{policy}"' in html
@@ -147,11 +151,12 @@ def verify_distribution():
     assert "sw.js" not in files and not any("prescriptions" in path for path in files)
     assert sum(path.endswith(".mp4") for path in files) == 92
     assert sum(path.endswith("-poster.webp") for path in files) == 92
-    assert {p.relative_to(dist).as_posix() for p in dist.rglob("*") if p.is_file()} == files | {"sw.js"}
+    web_only = {"sw.js", *build_web.WEB_ASSETS}
+    assert {p.relative_to(dist).as_posix() for p in dist.rglob("*") if p.is_file()} == files | web_only
     with tempfile.TemporaryDirectory() as directory:
         temp = Path(directory)
         build_web.render(temp)
-        for path in files | {"sw.js"}:
+        for path in files | web_only:
             assert (dist / path).read_bytes() == (temp / path).read_bytes(), f"Stale dist/{path}"
         dest = temp / "staged"
         res = temp / "res"

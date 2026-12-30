@@ -1,12 +1,40 @@
-# GoodStretch
+<p align="center">
+  <img src="assets/icons/icon-512.png" alt="GoodStretch icon" width="84" height="84">
+</p>
 
-**GoodStretch** — *A local-first, ad-free, open-source stretching, mobility, and lifting tracker for desk workers and lifters.*
+<h1 align="center">GoodStretch</h1>
 
-- **Five Quick Routines** draw from a library of 22 moves with 3D demonstrations and offline posters. Start with **Morning Full-Body**, take a desk break with **Desk & Shoulder Reset**, or finish the day with **Lower-Back & Hip Unwind**.
+<p align="center">
+  <strong>Local-first, ad-free, open-source stretching, mobility, and lifting tracker for desk workers and lifters.</strong><br>
+  Offline 3D demos · Hands-free Auto mode · EN / 繁體中文 · Zero accounts, zero ads, 100% on-device privacy.
+</p>
+
+<p align="center">
+  <img src="docs/images/github-social-preview.png" alt="GoodStretch preview" width="820">
+</p>
+
+## Try GoodStretch
+
+> **Live Web App (iPhone, Android & Desktop):** _GitHub Pages URL coming soon — update this link after enabling Pages._
+
+- **iPhone & iPad (iOS):** Open the link in **Safari** (if opening from Instagram or another app, tap **`⋯` → Open in Safari** first), then tap **Share → Add to Home Screen** for full-screen mode, offline 3D clips, and persistent local storage.
+- **Android:** Open in **Chrome** and tap **Install app / Add to Home Screen**, or sideload the signed `GoodStretch.apk` from GitHub Releases for bundled offline media and in-app OTA updates.
+
+## Screenshots
+
+| Today · 3D Guided (Bright) | Auto · Hands-Free (Dim) | Lift · Sets, Plates & PRs | Progress · Streaks & Check-In |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/images/today-bright.png" alt="Today screen with 3D exercise demo" width="210"> | <img src="docs/images/auto-dim.png" alt="Hands-free Auto mode with breathing timer" width="210"> | <img src="docs/images/lift-bright.png" alt="Lift log with plate solver and PR badges" width="210"> | <img src="docs/images/progress-dim.png" alt="Progress streaks and 0-5 stiffness check-in" width="210"> |
+
+## Highlights
+
+- **Five Quick Routines** draw from a library of 22 moves with Male & Female 3D demonstrations and offline posters. Start with **Morning Full-Body**, take a desk break with **Desk & Shoulder Reset**, or finish the day with **Lower-Back & Hip Unwind**.
 - **Daily Mobility** follows a 30-day progression with a gentle option. A quick routine or Desk Reset leaves your place in the program intact.
-- **Lifting Log** tracks sets, warmups, rest timers and personal records. After training, Today suggests **Post-Leg Day Unload** or **Post-Upper Body Open**.
+- **Hands-Free Auto Mode** guides you end-to-end with an expanding inhale/exhale circular timer, 15-second posture previews, audio cues, haptics, and screen wake lock.
+- **Lifting Log** tracks sets, warmups, barbell plate loading, rest timers, and personal records. After training, Today suggests **Post-Leg Day Unload** or **Post-Upper Body Open**.
 - **Optional Sport Packs** add Ski Prep or Racket Sports recovery. Both start off for new users. Turn them on in **Settings**.
-- **On-device privacy** keeps 100% of your training and check-in history on your device unless you share a workout summary. No account, ads or analytics. Android supports signed updates from GitHub Releases on request.
+- **Bilingual (EN / 繁體中文)** with an inline language toggle on first launch and in **Settings**.
+- **On-device privacy** keeps 100% of your training and check-in history on your device unless you share a workout summary. No account, ads, or analytics. Android supports signed updates from GitHub Releases on request.
 
 At first launch, acknowledge the safety notice to enable guidance or choose **Use tracking only** to log workouts, measurements and check-ins. Change modes in **Settings → Exercise mode**.
 

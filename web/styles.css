@@ -1075,6 +1075,29 @@ section > .row:last-child {
   background: var(--amber-soft);
   padding: 12px;
 }
+#browserHint {
+  width: min(94%, 1020px);
+  margin: 10px auto 0;
+  padding: 9px 12px;
+  border: 1px solid var(--teal);
+  border-radius: var(--r-inner);
+  background: var(--teal-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+#browserHint button {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+body.autoMode #browserHint {
+  display: none;
+}
 .limitPrompt p:first-child { margin-top: 0; }
 .limitPrompt small { color: var(--fg); }
 .limitPrompt .link,

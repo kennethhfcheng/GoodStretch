@@ -1,3 +1,4 @@
+import { shouldShowBrowserHint } from "./core/browser.js";
 import { db, effects, navigation, practice, replaceState, state } from "./core/context.js";
 import { $, btn, dialog, esc, icon } from "./core/dom.js";
 import { applyLang, t } from "./core/i18n.js";
@@ -21,11 +22,42 @@ import { autoActions, pauseAuto, reconcileAuto, stopAuto, syncAuto } from "./ui/
 import { safetySheet, settingsActions, settingsView } from "./views/settings.js";
 import { jumpMove, todayActions, todayView } from "./views/today.js";
 
-let toastTimer, undo;
+let toastTimer, undo, browserHintDismissed = false;
+const browserHintKey = "goodstretch_hide_browser_hint";
+function isBrowserHintDismissed() {
+  if (browserHintDismissed) return true;
+  try { return sessionStorage.getItem(browserHintKey) === "1"; }
+  catch { return false; }
+}
+function renderBrowserHint() {
+  const el = $("#browserHint");
+  if (!el) return;
+  const standalone = matchMedia("(display-mode:standalone)").matches || !!navigator.standalone;
+  const hint = shouldShowBrowserHint({
+    isAndroidApp: nativeBridge.isAndroid(),
+    standalone,
+    dismissed: isBrowserHintDismissed()
+  });
+  if (!hint) {
+    el.hidden = true;
+    el.innerHTML = "";
+    return;
+  }
+  const msg = hint.browser === "Safari"
+    ? t("In-app browser · Tap ⋯ → Open in Safari to install and keep your progress.")
+    : t("In-app browser · Tap ⋯ → Open in Chrome to install and keep your progress.");
+  el.innerHTML = `<span>${esc(msg)}</span>${btn(esc(t("Dismiss")),"dismissBrowserHint","","ghost")}`;
+  el.hidden = false;
+}
 const views = {Today:todayView,Lift:liftView,Progress:progressView,Moves:movesView,Settings:settingsView};
 const actions = {
   ...autoActions,...stageActions,...sheetActions,...welcomeActions,...todayActions,...liftActions,...progressActions,...movesActions,...settingsActions,
   close:closeSheet,
+  dismissBrowserHint() {
+    browserHintDismissed = true;
+    try { sessionStorage.setItem(browserHintKey,"1"); } catch {}
+    renderBrowserHint();
+  },
   settings() { actions.nav("Settings"); },
   nav(name) {
     hideToast();
@@ -63,6 +95,7 @@ function render() {
   clearVideo($("main"));
   applyLang();
   applyTheme();
+  renderBrowserHint();
   if (!validSafetyAck(state.safetyAck)) {
     $("main").innerHTML = "";
     if (!dialog.open || !$("#understandSafety")) safetySheet();
@@ -130,7 +163,7 @@ function rollover() {
 }
 document.addEventListener("click",async e => {
   const b = e.target.closest("[data-action]");
-  if (!validSafetyAck(state?.safetyAck) && !["setMode","welcomeLang"].includes(b?.dataset.action)) return;
+  if (!validSafetyAck(state?.safetyAck) && !["setMode","welcomeLang","dismissBrowserHint"].includes(b?.dataset.action)) return;
   if (!b || b.disabled || !Object.hasOwn(actions,b.dataset.action)) return;
   try { await actions[b.dataset.action](b.dataset.value,b); }
   catch (err) { if (err.name !== "AbortError") toast(err.message); }
