@@ -106,12 +106,14 @@ export async function openDatabase() {
       };
     };
     db = await new Promise((resolve,reject) => {
-      request.onsuccess = () => resolve(request.result);
+      const timer = setTimeout(() => reject(Error("Database open timed out")), 4000);
+      const settle = fn => value => { clearTimeout(timer); fn(value); };
+      request.onsuccess = () => settle(resolve)(request.result);
       request.onblocked = () => {
         request.onsuccess = () => request.result.close();
-        reject(Error("Database blocked"));
+        settle(reject)(Error("Database blocked"));
       };
-      request.onerror = () => reject(request.error);
+      request.onerror = () => settle(reject)(request.error);
     });
     db.onversionchange = () => db.close();
     navigator.storage?.persist?.().catch(() => {});

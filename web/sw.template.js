@@ -54,18 +54,23 @@ async function cacheAsset(cache, request) {
   if (!cacheable(response)) throw Error("Invalid asset response");
   await cache.put(request,response);
 }
-async function installShell(cache, requests) {
-  await Promise.all(requests.map(request => cacheAsset(cache, request)));
+async function installShell(cache, requests, missingOnly = false) {
+  const pending = missingOnly
+    ? (await Promise.all(requests.map(async r => (await cache.match(r.url)) ? null : r))).filter(Boolean)
+    : requests;
+  for (let i = 0; i < pending.length; i += 6) {
+    await Promise.all(pending.slice(i, i + 6).map(request => cacheAsset(cache, request)));
+  }
 }
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE).then(async (cache) => {
       const requests = [...ASSETS, ...LOCALE_ASSETS].map(url => new Request(url, {cache:"reload"}));
       await installShell(cache, requests);
-      // Cache all small posters. MP4s are cached on demand, keyed by figure and plate.
+      // Cache all small posters once; skip already cached posters on code-only updates.
       const motion = await caches.open(MOTION_CACHE);
       await installShell(motion, MOTION_ASSETS.filter(url => url.endsWith("-poster.webp"))
-        .map(url => new Request(url, {cache:"reload"})));
+        .map(url => new Request(url, {cache:"reload"})), true);
     }).then(() => self.skipWaiting())
   );
 });
@@ -103,15 +108,22 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(new Response(null, {status:404}));
     return;
   }
+  const isNav = event.request.mode === "navigate" || path === "" || path === "index.html";
   event.respondWith(
     caches.open(SHELL_CACHE).then(async cache => {
-      const hit = await cache.match(event.request);
-      if (hit) return hit;
-      const response = await fetch(event.request);
-      if (cacheable(response)) {
-        try { await cache.put(event.request, response.clone()); } catch { /* Storage full. */ }
+      const hit = await cache.match(event.request) || (path === "" ? await cache.match("./") : null);
+      if (hit && !isNav) return hit;
+      try {
+        const response = await fetch(event.request);
+        if (cacheable(response)) {
+          try { await cache.put(event.request, response.clone()); } catch { /* Storage full. */ }
+          return response;
+        }
+        return hit || response;
+      } catch {
+        if (hit) return hit;
+        return new Response("Offline", {status: 503});
       }
-      return response;
     })
   );
 });

@@ -60,6 +60,16 @@
   --danger: #e86b72;
   --shadow-card: inset 0 1px 0 rgba(255, 245, 230, 0.05);
 }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0E1116;
+    --surface: #161B22;
+    --inset: #2A333F;
+    --fg: #F0F5FB;
+    --line: rgba(243, 237, 228, 0.09);
+  }
+}
 
 /* Base elements, typography and controls */
 * {
