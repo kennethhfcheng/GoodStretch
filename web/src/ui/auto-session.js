@@ -8,7 +8,7 @@ import { localDay } from "../core/rules.js";
 import { activeSession, celebrate, finishMove, motion } from "../core/session.js";
 import { save, savePrefs } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
-import { autoCountdownCue, autoMoveCue, voice } from "../io/voice.js";
+import { autoCountdownCue, autoMoveCue, voice, voiceMoveCopy, voicePhrase } from "../io/voice.js";
 import { stage } from "./stage.js";
 import { cancelTimer, enableSound, tone } from "./timers.js";
 
@@ -62,15 +62,14 @@ function moveTo(a,cursor,preview=true) {
   const p = prescription(s.move);
   const phase = preview ? "ready" : "active";
   enter(a,{phase,set:1,side:"L",seconds:preview ? 15 : p.activeSec});
-  const ex = DATA.exercises[s.move.id];
+  const copyMove = voiceMoveCopy(s.move.id);
   voice.speak(autoMoveCue({
     phase,
-    moveName:exName(s.move.id),
-    cueShort:exField(ex,"cueShort"),
+    moveName:copyMove.name,
+    cueShort:copyMove.cueShort,
     cursor,
     total:a.order.length,
-    bilateral:p.bilateral,
-    t
+    bilateral:p.bilateral
   }),{priority:"high"});
 }
 
@@ -94,11 +93,11 @@ async function advance(a) {
   if (next.phase!=="log") {
     cue();
     enter(a,next);
-    if (next.phase==="switch") voice.speak(t("Switch sides."),{priority:"high"});
-    else if (next.phase==="rest") voice.speak(t("Rest {n} seconds.",{n:next.seconds}),{priority:"high"});
+    if (next.phase==="switch") voice.speak(voicePhrase("Switch sides."),{priority:"high"});
+    else if (next.phase==="rest") voice.speak(voicePhrase("Rest {n} seconds.",{n:next.seconds}),{priority:"high"});
     else if (next.phase==="active") {
-      if (prevPhase==="ready") voice.speak(p.bilateral ? t("Begin. Left side.") : t("Begin."),{priority:"high"});
-      else if (prevPhase==="rest") voice.speak(t("Set {n} of {total}.",{n:next.set,total:p.sets})+(p.bilateral ? " "+t("Left side.") : ""),{priority:"high"});
+      if (prevPhase==="ready") voice.speak(voicePhrase(p.bilateral ? "Begin. Left side." : "Begin."),{priority:"high"});
+      else if (prevPhase==="rest") voice.speak(voicePhrase("Set {n} of {total}.",{n:next.set,total:p.sets})+(p.bilateral ? " "+voicePhrase("Left side.") : ""),{priority:"high"});
     }
     return;
   }
@@ -110,7 +109,7 @@ async function advance(a) {
     cue(true);
     if (result?.left===0) {
       stopAuto();
-      voice.speak(t("Routine complete. Nice work!"),{priority:"high"});
+      voice.speak(voicePhrase("Routine complete. Nice work!"),{priority:"high"});
       celebrate(s);
       effects.render();
       return;
@@ -142,13 +141,14 @@ function tick() {
   const caption = $("#autoBreath");
   if (caption.textContent!==breath) caption.textContent=breath;
   if (!a.paused && a.phase==="active") {
-    const milestone = autoCountdownCue({phase:a.phase,seconds:a.seconds,remaining:n,spokenMarks:a.spokenMarks,t});
+    const milestone = autoCountdownCue({phase:a.phase,seconds:a.seconds,remaining:n,spokenMarks:a.spokenMarks});
+    const breathKey = elapsed%10<4 ? "Inhale" : "Exhale";
     if (milestone) {
       voice.speak(milestone,{priority:"high"});
-      a.lastBreath = breath;
-    } else if (n >= 5 && breath && breath !== a.lastBreath) {
-      a.lastBreath = breath;
-      voice.speak(breath,{priority:"breath"});
+      a.lastBreath = breathKey;
+    } else if (n >= 5 && breathKey !== a.lastBreath) {
+      a.lastBreath = breathKey;
+      voice.speak(voicePhrase(breathKey),{priority:"breath"});
     }
   }
   if (!a.paused) pulse=setTimeout(tick,Math.min(ms,100));

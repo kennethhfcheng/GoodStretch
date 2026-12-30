@@ -6,7 +6,7 @@ import { activeSession } from "../core/session.js";
 import { context, save, savePrefs } from "../core/store.js";
 import { fitTime } from "../core/time.js";
 import { nativeBridge } from "../io/native.js";
-import { autoCountdownCue, voice } from "../io/voice.js";
+import { autoCountdownCue, voice, voicePhrase } from "../io/voice.js";
 
 let audioContext;
 export function enableSound() {
@@ -136,7 +136,7 @@ export function tickTimers() {
         if (/\/side/i.test(s.move?.rx || "")) {
           practice.activeSide = "R";
           if (navigation.page === "Today") {
-            voice.speak(t("Switch to right side."),{priority:"high"});
+            voice.speak(voicePhrase("Switch to right side."),{priority:"high"});
             effects.toast(t("Left side done — switch to Right"));
             effects.render();
             return;
@@ -185,14 +185,14 @@ export function tickTimers() {
         holdLastBreath = null;
       }
       if (totalSec >= 10) {
-        const milestone = autoCountdownCue({phase:"active",seconds:totalSec,remaining:sec,spokenMarks:holdVoiceMarks,t});
-        const cueWord = phase < 4 ? t("Inhale") : t("Exhale");
+        const milestone = autoCountdownCue({phase:"active",seconds:totalSec,remaining:sec,spokenMarks:holdVoiceMarks});
+        const cueKey = phase < 4 ? "Inhale" : "Exhale";
         if (milestone) {
           voice.speak(milestone,{priority:"high"});
-          holdLastBreath = cueWord;
-        } else if (sec >= 5 && cueWord !== holdLastBreath) {
-          holdLastBreath = cueWord;
-          voice.speak(cueWord,{priority:"breath"});
+          holdLastBreath = cueKey;
+        } else if (sec >= 5 && cueKey !== holdLastBreath) {
+          holdLastBreath = cueKey;
+          voice.speak(voicePhrase(cueKey),{priority:"breath"});
         }
       }
     }

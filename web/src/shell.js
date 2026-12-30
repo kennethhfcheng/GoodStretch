@@ -267,7 +267,7 @@ export async function refreshDurable() {
   }
   const changed = previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
     previous.sportPacks?.ski!==saved.sportPacks?.ski || previous.sportPacks?.racket!==saved.sportPacks?.racket ||
-    previous.theme!==saved.theme || previous.lang!==saved.lang || previous.voiceGuidance!==saved.voiceGuidance || previous.limitDecision?.choice!==saved.limitDecision?.choice ||
+    previous.theme!==saved.theme || previous.lang!==saved.lang || previous.voiceGuidance!==saved.voiceGuidance || previous.voiceLang!==saved.voiceLang || previous.voiceGender!==saved.voiceGender || previous.limitDecision?.choice!==saved.limitDecision?.choice ||
     JSON.stringify(previous.safetyReport)!==JSON.stringify(saved.safetyReport);
   if (previous.lang!==saved.lang) applyLang();
   if (previous.theme!==saved.theme) applyTheme();
