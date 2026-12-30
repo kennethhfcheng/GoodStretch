@@ -6,6 +6,7 @@ import { activeSession } from "../core/session.js";
 import { context, save, savePrefs } from "../core/store.js";
 import { fitTime } from "../core/time.js";
 import { nativeBridge } from "../io/native.js";
+import { autoCountdownCue, voice } from "../io/voice.js";
 
 let audioContext;
 export function enableSound() {
@@ -37,7 +38,7 @@ export function formatTime(n) {
 }
 
 export const slot = name => name==="timer" ? "hold" : "rest";
-let keepAwake, lastTick, pulse, timerStartSeq = 0;
+let keepAwake, lastTick, pulse, timerStartSeq = 0, holdVoiceGen = null, holdVoiceMarks = new Set(), holdLastBreath = null;
 function matchesActiveMove(m) {
   if (!m || m.date !== localDay()) return false;
   const s = activeSession();
@@ -46,7 +47,13 @@ function matchesActiveMove(m) {
 }
 
 export function cancelTimer(name) {
-  if (name === "timer") timerStartSeq++;
+  if (name === "timer") {
+    timerStartSeq++;
+    holdVoiceGen = null;
+    holdLastBreath = null;
+    holdVoiceMarks.clear();
+    voice.stop();
+  }
   const old = state[name];
   if (!old) return;
   nativeBridge.cancelTimer(slot(name),old.gen);
@@ -63,6 +70,7 @@ export async function startTimer(name,seconds,started=Date.now(),meta=null) {
   if (!(seconds>0)) { cancelTimer(name); return tickTimers(); }
   const seq = name === "timer" ? ++timerStartSeq : 0;
   enableSound();
+  if (name === "timer" && meta?.purpose === "hold") voice.unlock();
   const guided = name === "timer" && (meta?.key?.startsWith("g-") ? "shorter" : "standard");
   await save({training:true,guided});
   if (name === "timer" && (seq !== timerStartSeq || !matchesActiveMove(meta) || (meta?.side && meta.side !== practice.activeSide))) return;
@@ -128,6 +136,7 @@ export function tickTimers() {
         if (/\/side/i.test(s.move?.rx || "")) {
           practice.activeSide = "R";
           if (navigation.page === "Today") {
+            voice.speak(t("Switch to right side."),{priority:"high"});
             effects.toast(t("Left side done — switch to Right"));
             effects.render();
             return;
@@ -168,6 +177,25 @@ export function tickTimers() {
     const bTxt = !timerEntry ? t("Hold") : phase<4 ? t("Inhale ")+(4-phase) : t("Exhale ")+(10-phase);
     const bEl = $(".breathPill b");
     if (bEl && bEl.textContent !== bTxt) bEl.textContent = bTxt;
+    if (timerEntry?.meta?.purpose==="hold" && timerEntry.endsAt>now && !practice.auto) {
+      const totalSec = Math.round((timerEntry.endsAt - (timerEntry.started || now)) / 1000);
+      if (holdVoiceGen !== timerEntry.gen) {
+        holdVoiceGen = timerEntry.gen;
+        holdVoiceMarks = new Set();
+        holdLastBreath = null;
+      }
+      if (totalSec >= 10) {
+        const milestone = autoCountdownCue({phase:"active",seconds:totalSec,remaining:sec,spokenMarks:holdVoiceMarks,t});
+        const cueWord = phase < 4 ? t("Inhale") : t("Exhale");
+        if (milestone) {
+          voice.speak(milestone,{priority:"high"});
+          holdLastBreath = cueWord;
+        } else if (sec >= 5 && cueWord !== holdLastBreath) {
+          holdLastBreath = cueWord;
+          voice.speak(cueWord,{priority:"breath"});
+        }
+      }
+    }
   }
   const box = $("#rest");
   const show = !!rest && navigation.page==="Lift";

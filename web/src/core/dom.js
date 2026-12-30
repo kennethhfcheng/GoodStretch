@@ -23,7 +23,9 @@ const paths = {
   Flame:"M12 2q7 6 7 12a7 7 0 1 1-14 0q0-4 3-7l1 4q4-4 3-9z",
   Close:"M6 6l12 12M6 18 18 6",Plates:"M2 12h3m0-5v10m4-14v18m6-18v18m4-14v10m0-5h3",
   Bolt:"M14 2 4 14h7l-1 8 10-13h-7z",Up:"M12 20V4m-7 7 7-7 7 7",Down:"M12 4v16m-7-7 7 7 7-7",
-  Play:"M7 4v16l13-8z"
+  Play:"M7 4v16l13-8z",
+  Volume:"M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14",
+  VolumeOff:"M11 5 6 9H2v6h4l5 4zM23 9l-6 6M17 9l6 6"
 };
 export const icon = key => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
 export const dialog = $("dialog");

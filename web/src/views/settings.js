@@ -10,6 +10,7 @@ import { validSafetyAck } from "../core/model.js";
 import { localDay } from "../core/rules.js";
 import { persist, refreshRecords, save, savePrefs } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
+import { voice } from "../io/voice.js";
 import { closeSheet } from "../ui/sheets.js";
 import { refreshFigure } from "../ui/stage.js";
 import { cancelTimer, cancelTimers, startTimer } from "../ui/timers.js";
@@ -128,6 +129,8 @@ export function settingsView() {
       standard:t("Standard"),flexion:t("Avoid deep rounding (flexion)"),extension:t("Avoid deep arching (extension)")
     }).map(([s,label]) => `<option value="${s}" ${s === state.sensitivity ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label>
     <label><input type="checkbox" id="gentle" ${state.gentleMode ? "checked" : ""}> ${esc(t("Gentle days"))}</label>
+    <label><input type="checkbox" id="voiceGuidance" ${state.voiceGuidance !== false ? "checked" : ""}> ${esc(t("Voice guidance"))}</label>
+    <small>${esc(t("Speaks breathing cues, countdowns, and next stretches during hands-free sessions."))}</small>
     </section><section><h3>${esc(t("Lift"))}</h3><div class="two"><label>${esc(t("Weight unit"))}<select id="weightUnit">${options(["kgs","lbs"],units(),unitLabel)}</select></label>
     <label>${esc(t("Increment"))}<input inputmode="decimal" id="weightStep" value="${esc(state.weightStep || 2.5)}"></label></div>
     <div class="two"><label>${esc(t("Barbell Weight (kg)"))}<input inputmode="decimal" id="barKg" value="${esc(state.barKg ?? 20)}"></label>
@@ -191,6 +194,13 @@ export function changeSetting(e) {
     if (!checked && practice.selection === (ski ? "ski" : "tennis")) practice.selection = practice.completed = null;
     savePrefs("sportPacks");
     effects.render();
+    return;
+  }
+  if (id==="voiceGuidance") {
+    state.voiceGuidance = checked;
+    if (!checked) voice.stop();
+    else voice.unlock();
+    savePrefs("voiceGuidance");
     return;
   }
   if (!["sensitivity","skiPhase","skiDate","gentle"].includes(id)) return;

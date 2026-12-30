@@ -10,6 +10,7 @@ export function localState(value) {
   // A saved trip predates the pack switch. An explicit opt-out always wins.
   if (local.sportPacks === undefined) local.sportPacks = {ski:!!local.skiDate,racket:false};
   local.figure = local.figure === "female" ? "female" : "male";
+  if (typeof local.voiceGuidance !== "boolean") local.voiceGuidance = true;
   if (!["auto","light","dark"].includes(local.theme)) local.theme = "auto";
   return local;
 }
@@ -22,7 +23,7 @@ export function validSafetyAck(ack) {
 export function migrateV2(old = {}, date = new Date().toLocaleDateString("sv-SE")) {
   // v2 program-day numbers have no calendar dates. Keep their path marks without inventing activity.
   const state = {
-    currentDay:1,figure:"male",theme:"auto",lang:"en",sensitivity:"standard",gentleMode:false,completedDays:{},checkedHabits:{},
+    currentDay:1,figure:"male",theme:"auto",lang:"en",sensitivity:"standard",gentleMode:false,voiceGuidance:true,completedDays:{},checkedHabits:{},
     postureChecked:{},assessments:[],skiPhase:"phase1",...localState(old),
     events:[],sets:[],safetyAck:null,restoreGen:0,custom:[],drafts:{},workout:[],positions:{}
   };
