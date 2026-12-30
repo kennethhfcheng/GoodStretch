@@ -58,14 +58,14 @@ function renderBrowserHint() {
       ? t("In-app browser · Tap ⋯ → Open in Safari to install and keep your progress.")
       : t("In-app browser · Tap ⋯ → Open in Chrome to install and keep your progress.");
   } else if (hint.kind === "prompt") {
-    msg = t("Install GoodStretch for offline use and faster launch.");
+    msg = t("Install GoodStretch for offline use.");
     cta = btn(esc(t("Install")),"installPwa","","primary");
   } else {
     msg = hint.safari
       ? t("Install on iPhone · Tap Share → Add to Home Screen for full-screen mode and lasting storage.")
       : t("Install on iPhone · Tap Share → Add to Home Screen (or open in Safari) to keep your progress.");
   }
-  el.innerHTML = `<span>${esc(msg)}</span><span class="hintActions">${cta}${btn(esc(t("Dismiss")),dismissAction,"","ghost")}</span>`;
+  el.innerHTML = `<span>${esc(msg)}</span><span class="hintActions">${cta}${btn("×",dismissAction,"","ghost hintClose",`aria-label="${esc(t("Dismiss"))}"`)}</span>`;
   el.hidden = false;
 }
 window.addEventListener("beforeinstallprompt",e => {

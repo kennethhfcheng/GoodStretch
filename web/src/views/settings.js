@@ -98,6 +98,7 @@ function aboutView(key) {
   const {sources,licenses} = window.GOODSTRETCH_NOTICES;
   const back = btn(icon("ChevronLeft")+esc(t("Settings")),"nav","Settings","link");
   const cards = credits ? `<section><p>${esc(t("GoodStretch animated models from Z-Anatomy by Gauthier Kervyn and contributors, BodyParts3D by Kousaku Okubo / DBCLS, and Blender Studio’s CC0 base meshes. We share our motion clips and posters under CC BY-SA 4.0."))}</p>
+    <p>${esc(t("Optional external YouTube exercise references belong to their creators (E3 Rehab, Squat University, [P]rehab, Man Flow Yoga, BSR Physical Therapy, Zack Henderson) — no affiliation or endorsement."))}</p>
     ${btn(esc(t("Sources & Licenses"))+icon("ChevronRight"),"about","sources","listRow")}</section>` :
     sources.map(([heading,paragraphs])=>`<section><h3>${esc(t(heading))}</h3>${paragraphs.map(([text,links])=>
       `<p>${esc(t(text))}</p>${links.map(link=>`<a href="${esc(link)}" rel="noopener" target="_blank">${esc(new URL(link).hostname)} ↗</a>`).join(" ")}`).join("")}</section>`).join("") +

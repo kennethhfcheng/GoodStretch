@@ -71,7 +71,7 @@ function stageBarHtml(id,variant,view,allowAuto) {
   const varBtn = id === "E11" ? btn("⇄ "+esc(variant === "heel-tap" ? t("W2 Heel-Tap") : t("W3 Full Reach")),"variant","","auxBtn",`aria-label="${esc(t("Switch exercise variation"))}"`) : "";
   const tools = view === "motion"
     ? `<div class="stageAux">${btn(stageIcons.pause,"pause","","auxBtn",`data-paused="false" aria-pressed="false" aria-label="${esc(t("Pause animation"))}"`)}${btn('<span class="speedVal">1×</span>',"speed","","auxBtn speedBtn",`data-speed="1" aria-pressed="false" aria-label="${esc(t("Toggle speed"))}"`)}</div>`
-    : `<div class="stageAux">${btn(stageIcons.replay,"replay","","auxBtn",`aria-label="${esc(t("Replay clip"))}"`)}<a class="auxLink" href="https://www.youtube.com/watch?v=${v.id}&amp;t=${v.start || 0}s" target="_blank" rel="noopener">YouTube ↗</a></div>`;
+    : `<div class="stageAux">${btn(stageIcons.replay,"replay","","auxBtn",`aria-label="${esc(t("Replay clip"))}"`)}<a class="auxLink" href="https://www.youtube.com/watch?v=${v.id}&amp;t=${v.start || 0}s" target="_blank" rel="noopener" title="${esc(v.title || "")}">${esc(v.channel || "YouTube")} ↗</a></div>`;
   const overlay = tabs || tools ? `<div class="stageOverlay">${tabs}${tools}</div>` : "";
   return `<div class="stageBar">${overlay}${auto}</div>` + varBtn;
 }
@@ -97,7 +97,8 @@ export function videoSpec(id,variant) {
 }
 
 export function externalVideo(v) {
-  return `<a href="https://www.youtube.com/watch?v=${v.id}&amp;t=${v.start || 0}s" target="_blank" rel="noopener">${esc(t("Open YouTube ›"))}</a>`;
+  const credit = v.channel ? `${esc(v.channel)} · ` : "";
+  return `<a href="https://www.youtube.com/watch?v=${v.id}&amp;t=${v.start || 0}s" target="_blank" rel="noopener">${credit}${esc(t("Open YouTube ›"))}</a>`;
 }
 
 function refreshControls(wrap) {

@@ -125,12 +125,15 @@ export function todayView() {
         <div class="row tools" style="margin:0">${["How to","Make it easier"].map(k => btn(esc(t(k)),"help",k,"link")).join("")}</div>
         ${sideBar}
       </div>
-      <div class="row timers wrap">
-        ${btn(`<svg viewBox="0 0 56 56" aria-hidden="true"><circle class="holdTrack" cx="28" cy="28" r="24"/>
-          <circle class="holdFill" cx="28" cy="28" r="24" stroke-dasharray="150.8"/></svg><span class="holdVal"></span>`,
-          "timer",move.hold,"holdRing link",'id="timer" data-purpose="hold" style="padding:0"')}
-        <span class="breathPill"><span class="breathDot"></span><b></b></span>
-        ${restBtn+btn(esc(t("+10s")),"extend",10,"chip","hidden")}</div>
+      <div class="row timers">
+        <div class="timerHold">
+          ${btn(`<svg viewBox="0 0 56 56" aria-hidden="true"><circle class="holdTrack" cx="28" cy="28" r="24"/>
+            <circle class="holdFill" cx="28" cy="28" r="24" stroke-dasharray="150.8"/></svg><span class="holdVal"></span>`,
+            "timer",move.hold,"holdRing link",'id="timer" data-purpose="hold" style="padding:0"')}
+          <span class="breathPill"><span class="breathDot"></span><b></b></span>
+        </div>
+        <div class="timerRest">${restBtn+btn(esc(t("+10s")),"extend",10,"chip","hidden")}</div>
+      </div>
       <div class="actions">${btn(icon("ChevronLeft"),"jump",-1,"arrow",`aria-label="${esc(t("Previous move"))}"`)}
       ${complete ? btn(esc(t("Repeat round ↻")),"repeat","","primary") : btn(esc(t("Done ✓")),"done","","primary")}
       ${btn(icon("ChevronRight"),"jump",1,"arrow",`aria-label="${esc(t("Next move"))}"`)}</div>
