@@ -37,15 +37,18 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # @v5
+
       - name: Build and verify web app
+        env:
+          GOODSTRETCH_SITE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
           npm ci
           npm run build
           npm test
           npm run verify
-
-      - name: Configure Pages
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # @v5
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # @v3

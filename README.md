@@ -15,7 +15,7 @@
 
 ## Try GoodStretch
 
-> **Live Web App (iPhone, Android & Desktop):** _GitHub Pages URL coming soon — update this link after enabling Pages._
+> **Live Web App (iPhone, Android & Desktop):** **[https://kennethhfcheng.github.io/GoodStretch/](https://kennethhfcheng.github.io/GoodStretch/)**
 
 - **iPhone & iPad (iOS):** Open the link in **Safari** (if opening from Instagram or another app, tap **`⋯` → Open in Safari** first), then tap **Share → Add to Home Screen** for full-screen mode, offline 3D clips, and persistent local storage.
 - **Android:** Open in **Chrome** and tap **Install app / Add to Home Screen**, or sideload the signed `GoodStretch.apk` from GitHub Releases for bundled offline media and in-app OTA updates.
