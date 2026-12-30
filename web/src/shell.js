@@ -319,14 +319,20 @@ document.addEventListener("focusin",syncKbOpen);
 document.addEventListener("focusout",() => setTimeout(syncKbOpen,40));
 window.addEventListener("resize",syncKbOpen);
 window.visualViewport?.addEventListener("resize",syncKbOpen);
+export let bootStage = "init";
 export async function boot() {
+  bootStage = "loadStore";
   await loadStore();
+  bootStage = "reconcile";
   if (!validSafetyAck(state.safetyAck)) cancelTimer("timer");
   else reconcileTimerSession();
   watchTabs();
   rollover();
+  bootStage = "render";
   effects.render();
+  bootStage = "welcome";
   showWelcome();
+  bootStage = "ready";
   nativeBridge.confirmAppReady();
   matchMedia("(prefers-color-scheme:dark)").addEventListener("change",applyTheme);
   if (location.protocol !== "file:" && !nativeBridge.isAndroid() && "serviceWorker" in navigator)

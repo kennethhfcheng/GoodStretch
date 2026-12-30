@@ -120,11 +120,28 @@ export async function openDatabase() {
   } catch { degraded(); }
   function finished(tx) {
     return new Promise((resolve,reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error || Error("Storage transaction aborted"));
+      const timer = setTimeout(() => reject(Error("Storage transaction timed out")), 4000);
+      const settle = fn => value => { clearTimeout(timer); fn(value); };
+      tx.oncomplete = () => settle(resolve)();
+      tx.onabort = () => settle(reject)(tx.error || Error("Storage transaction aborted"));
     });
   }
-  function read() { return locked(readLocked); }
+  function read() {
+    if (!navigator.locks?.request) return readLocked();
+    return new Promise((resolve,reject) => {
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        Promise.resolve().then(readLocked).then(resolve,reject);
+      }, 3500);
+      navigator.locks.request("goodstretch_db", () => {
+        if (timedOut) return;
+        clearTimeout(timer);
+        return readLocked();
+      }).then(value => { if (!timedOut) resolve(value); },
+        err => { if (!timedOut) { clearTimeout(timer); reject(err); } });
+    });
+  }
   async function readLocked() {
     let raw, fallback;
     try {
