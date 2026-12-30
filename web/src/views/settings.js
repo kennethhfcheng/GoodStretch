@@ -10,10 +10,10 @@ import { validSafetyAck } from "../core/model.js";
 import { localDay } from "../core/rules.js";
 import { persist, refreshRecords, save, savePrefs } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
-import { resolveVoiceGender, voice, voicePhrase } from "../io/voice.js";
+import { resolveVoiceGender, voice } from "../io/voice.js";
 import { closeSheet } from "../ui/sheets.js";
 import { refreshFigure } from "../ui/stage.js";
-import { cancelTimer, cancelTimers, startTimer } from "../ui/timers.js";
+import { cancelTimer, cancelTimers, slot, startTimer } from "../ui/timers.js";
 import { decimal, options, units } from "./lift/state.js";
 
 function skiOptions() {
@@ -131,16 +131,18 @@ export function settingsView() {
     <label><input type="checkbox" id="gentle" ${state.gentleMode ? "checked" : ""}> ${esc(t("Gentle days"))}</label>
     <label><input type="checkbox" id="voiceGuidance" ${state.voiceGuidance !== false ? "checked" : ""}> ${esc(t("Voice guidance"))}</label>
     <small>${esc(t("Calm spoken breathing cues, countdowns, and next stretches during hands-free sessions."))}</small>
-    ${state.voiceGuidance !== false ? `<div class="two">
-      <label>${esc(t("Voice language"))}<select id="voiceLang">${Object.entries({
+    ${state.voiceGuidance !== false ? `<label>${esc(t("Voice language"))}<select id="voiceLang">${Object.entries({
         auto:t("Match app language"),en:t("English"),yue:t("Cantonese (廣東話)")
       }).map(([v,label]) => `<option value="${v}" ${(state.voiceLang || "auto") === v ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label>
-      <label>${esc(t("Voice style"))}<div class="stageModes" role="group" aria-label="${esc(t("Voice style"))}">
+    <div class="row spread">${esc(t("Voice style"))}
+      <div class="stageModes" role="group" aria-label="${esc(t("Voice style"))}">
         ${[["female",t("Female")],["male",t("Male")]].map(([v,label]) =>
           btn(esc(label),"voiceGender",v,"segBtn",`aria-pressed="${resolveVoiceGender(state.voiceGender,state.figure)===v}"`)).join("")}
-      </div></label>
+      </div>
     </div>
     <div class="row">${btn(icon("Volume")+esc(t("Test voice")),"testVoice")}</div>` : ""}
+    <label><input type="checkbox" id="zenMusic" ${state.zenMusic !== false ? "checked" : ""}> ${esc(t("Calm background music"))}</label>
+    <small>${esc(t("Plays a soft ambient zen loop during hands-free sessions."))}</small>
     </section><section><h3>${esc(t("Lift"))}</h3><div class="two"><label>${esc(t("Weight unit"))}<select id="weightUnit">${options(["kgs","lbs"],units(),unitLabel)}</select></label>
     <label>${esc(t("Increment"))}<input inputmode="decimal" id="weightStep" value="${esc(state.weightStep || 2.5)}"></label></div>
     <div class="two"><label>${esc(t("Barbell Weight (kg)"))}<input inputmode="decimal" id="barKg" value="${esc(state.barKg ?? 20)}"></label>
@@ -166,6 +168,8 @@ export function changeSetting(e) {
   if (id==="lang") {
     if (!SUPPORTED_LANGS.includes(value)) return;
     state.lang = value;
+    voice.stop();
+    voice.unlock();
     savePrefs("lang");
     applyLang();
     effects.render();
@@ -206,6 +210,11 @@ export function changeSetting(e) {
     effects.render();
     return;
   }
+  if (id==="zenMusic") {
+    state.zenMusic = checked;
+    savePrefs(id);
+    return;
+  }
   if (id==="voiceGuidance") {
     state.voiceGuidance = checked;
     if (!checked) voice.stop();
@@ -217,6 +226,8 @@ export function changeSetting(e) {
   if (id==="voiceLang") {
     if (!["auto","en","yue"].includes(value)) return;
     state.voiceLang = value;
+    voice.stop();
+    voice.unlock();
     savePrefs("voiceLang");
     return;
   }
@@ -245,13 +256,15 @@ export const settingsActions = {
   voiceGender(value) {
     if (!["male","female"].includes(value) || state.voiceGender===value) return;
     state.voiceGender = value;
+    voice.stop();
+    voice.unlock();
     savePrefs("voiceGender");
     for (const b of document.querySelectorAll('[data-action="voiceGender"]')) b.setAttribute("aria-pressed",b.dataset.value===value);
   },
-  testVoice() {
+  async testVoice() {
     voice.unlock();
-    const ok = voice.speak(voicePhrase("Take a slow, calm breath in. GoodStretch voice guidance is ready."),{priority:"high",force:true});
-    if (!ok) effects.toast(t("Voice unavailable on this browser"));
+    const ok = await voice.play("preview",{force:true});
+    if (ok === false && state.voiceGuidance && !document.hidden) effects.toast(t("Voice unavailable on this browser"));
   },
   async checkUpdate() {
     if (nativeBridge.isAndroid()) {
@@ -367,9 +380,10 @@ export const settingsActions = {
     const { state: next, counts } = parseBackup(raw, localDay());
     if (!next.safetyAck && validSafetyAck(state.safetyAck)) next.safetyAck = state.safetyAck;
     await persist(next, next, true);
+    effects.pauseAuto?.();
+    for (const name of ["timer","rest"]) if (state[name]) nativeBridge.cancelTimer(slot(name),state[name].gen);
     replaceState(next);
     refreshRecords();
-    effects.pauseAuto?.();
     cancelTimers();
     practice.selection = practice.completed = null;
     closeSheet();

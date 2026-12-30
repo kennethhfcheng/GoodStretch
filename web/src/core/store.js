@@ -96,7 +96,7 @@ async function commitState(next,changes,replace,expectedRestoreGen) {
     if (["SafetyAlert","SafetyChanged","AbortError"].includes(error.name)) await effects.refreshDurable();
     throw error;
   }
-  if (replace || changes.events?.length || changes.sets?.length || changes.prefs?.limitDecision || changes.prefs?.lastWelcomeDate || changes.prefs?.safetyAck || changes.prefs?.safetyReport || changes.prefs?.sportPacks || changes.prefs?.lang || changes.prefs?.figure || changes.prefs?.theme || changes.prefs?.voiceGuidance !== undefined || changes.prefs?.voiceLang !== undefined || changes.prefs?.voiceGender !== undefined)
+  if (replace || changes.events?.length || changes.sets?.length || changes.prefs?.limitDecision || changes.prefs?.lastWelcomeDate || changes.prefs?.safetyAck || changes.prefs?.safetyReport || changes.prefs?.sportPacks || changes.prefs?.lang || changes.prefs?.figure || changes.prefs?.theme || changes.prefs?.voiceGuidance !== undefined || changes.prefs?.voiceLang !== undefined || changes.prefs?.voiceGender !== undefined || changes.prefs?.zenMusic !== undefined)
     effects.notifyTabs();
 }
 

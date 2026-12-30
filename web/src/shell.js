@@ -6,6 +6,7 @@ import { uid, validSafetyAck } from "./core/model.js";
 import { localDay, offsetDay, planToday } from "./core/rules.js";
 import { canChooseSessions, motion } from "./core/session.js";
 import { context, enqueueWrite, loadStore, refreshRecords, savePrefs } from "./core/store.js";
+import { voice } from "./io/voice.js";
 import { nativeBridge } from "./io/native.js";
 import { closeSheet, dismissSheet, sheet, sheetActions } from "./ui/sheets.js";
 import { showWelcome, welcomeActions } from "./ui/welcome.js";
@@ -18,7 +19,7 @@ import { liftActions, liftView } from "./views/lift/index.js";
 import { lift, openLift } from "./views/lift/state.js";
 import { movesActions, movesView } from "./views/moves.js";
 import { progressActions, progressView, scrollGrid } from "./views/progress.js";
-import { autoActions, pauseAuto, reconcileAuto, stopAuto, syncAuto } from "./ui/auto-session.js";
+import { autoActions, pauseAuto, reconcileAuto, stopAuto, syncAuto, syncMusic } from "./ui/auto-session.js";
 import { safetySheet, settingsActions, settingsView } from "./views/settings.js";
 import { jumpMove, todayActions, todayView } from "./views/today.js";
 
@@ -265,7 +266,11 @@ export async function refreshDurable() {
   } else {
     reconcileTimerSession();
   }
-  const changed = previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
+  const musicChanged = previous.zenMusic!==saved.zenMusic;
+  if (musicChanged) syncMusic();
+  if (previous.voiceGuidance!==saved.voiceGuidance || previous.voiceLang!==saved.voiceLang ||
+      previous.voiceGender!==saved.voiceGender || previous.lang!==saved.lang) voice.stop();
+  const changed = musicChanged || previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
     previous.sportPacks?.ski!==saved.sportPacks?.ski || previous.sportPacks?.racket!==saved.sportPacks?.racket ||
     previous.theme!==saved.theme || previous.lang!==saved.lang || previous.voiceGuidance!==saved.voiceGuidance || previous.voiceLang!==saved.voiceLang || previous.voiceGender!==saved.voiceGender || previous.limitDecision?.choice!==saved.limitDecision?.choice ||
     JSON.stringify(previous.safetyReport)!==JSON.stringify(saved.safetyReport);

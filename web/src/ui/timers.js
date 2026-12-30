@@ -6,27 +6,34 @@ import { activeSession } from "../core/session.js";
 import { context, save, savePrefs } from "../core/store.js";
 import { fitTime } from "../core/time.js";
 import { nativeBridge } from "../io/native.js";
-import { autoCountdownCue, voice, voicePhrase } from "../io/voice.js";
+import { audio } from "../io/audio.js";
+import { guideBreath, voice } from "../io/voice.js";
 
-let audioContext;
 export function enableSound() {
-  try {
-    audioContext ||= new AudioContext();
-    audioContext.resume().catch(() => {});
-  } catch {}
+  audio.unlock();
 }
 
-export function tone(hz,delay=0) {
-  if (!audioContext) return;
-  const osc = audioContext.createOscillator(), gain = audioContext.createGain(), at = audioContext.currentTime+delay;
-  osc.frequency.value = hz;
-  gain.gain.setValueAtTime(.13,at);
-  gain.gain.exponentialRampToValueAtTime(.001,at+.4);
-  osc.connect(gain).connect(audioContext.destination);
-  osc.start(at); osc.stop(at+.45);
+function tone(hz,delay=0) {
+  const audioContext = audio.context;
+  if (!audioContext || (audioContext.state !== "running" && !audio.resuming)) return;
+  const at = audioContext.currentTime+delay;
+  for (const [ratio,level,decay] of [[1,1,1.1],[2.003,.20,.72],[2.756,.045,.48]]) {
+    const osc = audioContext.createOscillator(), gain = audioContext.createGain();
+    osc.frequency.value = hz*ratio;
+    gain.gain.setValueAtTime(.0001,at);
+    gain.gain.linearRampToValueAtTime(.085*level,at+.020);
+    gain.gain.exponentialRampToValueAtTime(.00001,at+.020+decay);
+    osc.connect(gain).connect(audioContext.destination);
+    osc.start(at); osc.stop(at+.020+decay);
+  }
 }
 
-export function playPrChime() { [523,659,784].forEach((hz,i)=>tone(hz,i*.11)); }
+export function playChime(done=false) {
+  tone(587.33);
+  if (done) tone(880,.2);
+}
+
+export function playPrChime() { [587.33,739.99,880].forEach((hz,i)=>tone(hz,i*.11)); }
 
 export function workoutTime() {
   const w = state.workoutClock;
@@ -38,7 +45,7 @@ export function formatTime(n) {
 }
 
 export const slot = name => name==="timer" ? "hold" : "rest";
-let keepAwake, lastTick, pulse, timerStartSeq = 0, holdVoiceGen = null, holdVoiceMarks = new Set(), holdLastBreath = null;
+let keepAwake, lastTick, pulse, timerStartSeq = 0, holdClock;
 function matchesActiveMove(m) {
   if (!m || m.date !== localDay()) return false;
   const s = activeSession();
@@ -49,9 +56,7 @@ function matchesActiveMove(m) {
 export function cancelTimer(name) {
   if (name === "timer") {
     timerStartSeq++;
-    holdVoiceGen = null;
-    holdLastBreath = null;
-    holdVoiceMarks.clear();
+    holdClock = null;
     voice.stop();
   }
   const old = state[name];
@@ -69,6 +74,7 @@ export function cancelTimers() {
 export async function startTimer(name,seconds,started=Date.now(),meta=null) {
   if (!(seconds>0)) { cancelTimer(name); return tickTimers(); }
   const seq = name === "timer" ? ++timerStartSeq : 0;
+  if (name === "timer") voice.stop();
   enableSound();
   if (name === "timer" && meta?.purpose === "hold") voice.unlock();
   const guided = name === "timer" && (meta?.key?.startsWith("g-") ? "shorter" : "standard");
@@ -126,7 +132,7 @@ export function tickTimers() {
       const expiredMeta = name === "timer" ? timerEntry.meta : null;
       nativeBridge.cancelTimer(kind,timerEntry.gen ?? 0,status => {
         if (!timerEntry.native || !status.notifications || status[kind]?.generation===timerEntry.gen) {
-          nativeBridge.haptic("done"); tone(880);
+          nativeBridge.haptic("done"); playChime(true);
         }
       });
       state[name] = null;
@@ -136,7 +142,7 @@ export function tickTimers() {
         if (/\/side/i.test(s.move?.rx || "")) {
           practice.activeSide = "R";
           if (navigation.page === "Today") {
-            voice.speak(voicePhrase("Switch to right side."),{priority:"high"});
+            voice.play("switch_right",{delay:.35});
             effects.toast(t("Left side done — switch to Right"));
             effects.render();
             return;
@@ -179,21 +185,11 @@ export function tickTimers() {
     if (bEl && bEl.textContent !== bTxt) bEl.textContent = bTxt;
     if (timerEntry?.meta?.purpose==="hold" && timerEntry.endsAt>now && !practice.auto) {
       const totalSec = Math.round((timerEntry.endsAt - (timerEntry.started || now)) / 1000);
-      if (holdVoiceGen !== timerEntry.gen) {
-        holdVoiceGen = timerEntry.gen;
-        holdVoiceMarks = new Set();
-        holdLastBreath = null;
+      if (!holdClock || holdClock.gen !== timerEntry.gen) {
+        holdClock = {gen:timerEntry.gen,spokenMarks:new Set()};
       }
       if (totalSec >= 10) {
-        const milestone = autoCountdownCue({phase:"active",seconds:totalSec,remaining:sec,spokenMarks:holdVoiceMarks});
-        const cueKey = phase < 4 ? "Inhale" : "Exhale";
-        if (milestone) {
-          voice.speak(milestone,{priority:"high"});
-          holdLastBreath = cueKey;
-        } else if (sec >= 5 && cueKey !== holdLastBreath) {
-          holdLastBreath = cueKey;
-          voice.speak(voicePhrase(cueKey),{priority:"breath"});
-        }
+        guideBreath(holdClock,totalSec,timerEntry.endsAt,(now-(timerEntry.started || now))/1000,now);
       }
     }
   }

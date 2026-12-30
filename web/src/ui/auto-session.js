@@ -8,9 +8,10 @@ import { localDay } from "../core/rules.js";
 import { activeSession, celebrate, finishMove, motion } from "../core/session.js";
 import { save, savePrefs } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
-import { autoCountdownCue, autoMoveCue, voice, voiceMoveCopy, voicePhrase } from "../io/voice.js";
+import { audio } from "../io/audio.js";
+import { autoMoveCueKeys, guideBreath, restCueKey, setCueKeys, voice } from "../io/voice.js";
 import { stage } from "./stage.js";
-import { cancelTimer, enableSound, tone } from "./timers.js";
+import { cancelTimer, enableSound, playChime } from "./timers.js";
 
 export function nextPhase({phase,set,side},p) {
   const active = (set,side="L") => ({phase:"active",set,side,seconds:p.activeSec});
@@ -22,37 +23,61 @@ export function nextPhase({phase,set,side},p) {
   return {phase:"log"};
 }
 
-let pulse;
+let pulse, ending;
 function cue(done=false) {
-  tone(done ? 784 : 660);
-  if (done) tone(988,.14);
+  playChime(done);
   nativeBridge.haptic(done ? "done" : "tick");
 }
 
 export function stopAuto() {
   clearTimeout(pulse);
+  ending = null;
   voice.stop();
+  audio.setMusic(false);
+  clearAuto();
+}
+
+function clearAuto() {
   if (!practice.auto) return;
   practice.auto = null;
   practice.activeSide = "L";
 }
 
-function enter(a,step) {
+export function playCompletion() {
+  clearTimeout(pulse);
+  clearAuto();
+  const finish = ending = () => {
+    if (ending !== finish) return;
+    ending = null;
+    audio.setMusic(false,{fadeOut:2.2});
+  };
+  voice.play("complete",{delay:.5,onEnd:finish}).then(played => {
+    if (!played) finish();
+  });
+}
+
+function enter(a,step,keys,delay) {
+  const now = Date.now();
   Object.assign(a,step,{
     remaining:step.seconds*1000,
-    deadline:Date.now()+step.seconds*1000,
+    deadline:now+step.seconds*1000,
+    pendingCue:a.paused ? keys : null,
     spokenMarks:new Set(),
-    lastBreath:null
+    lastBreath:null,
+    pendingBreath:null
   });
+  // render() synchronously ticks Auto. Reserve the voice before that first tick.
+  if (!a.paused && keys) voice.play(keys,{now,delay,deadline:a.phase==="switch" ? a.deadline : undefined});
   effects.render();
 }
 
-function moveTo(a,cursor,preview=true) {
+function moveTo(a,cursor,preview=true,delay=0) {
   if (cursor>=a.order.length) {
     stopAuto();
     effects.render();
     return;
   }
+  voice.stop();
   a.cursor = cursor;
   a.index = a.order[cursor];
   const s = activeSession();
@@ -61,16 +86,10 @@ function moveTo(a,cursor,preview=true) {
   a.variant = s.variant;
   const p = prescription(s.move);
   const phase = preview ? "ready" : "active";
-  enter(a,{phase,set:1,side:"L",seconds:preview ? 15 : p.activeSec});
-  const copyMove = voiceMoveCopy(s.move.id);
-  voice.speak(autoMoveCue({
-    phase,
-    moveName:copyMove.name,
-    cueShort:copyMove.cueShort,
-    cursor,
-    total:a.order.length,
-    bilateral:p.bilateral
-  }),{priority:"high"});
+  const keys = autoMoveCueKeys({
+    phase, moveId:s.move.id, cursor, total:a.order.length, bilateral:p.bilateral
+  });
+  enter(a,{phase,set:1,side:"L",seconds:preview ? 15 : p.activeSec},keys,delay);
 }
 
 function valid(a,s) {
@@ -92,13 +111,11 @@ async function advance(a) {
   const next = nextPhase(a,p);
   if (next.phase!=="log") {
     cue();
-    enter(a,next);
-    if (next.phase==="switch") voice.speak(voicePhrase("Switch sides."),{priority:"high"});
-    else if (next.phase==="rest") voice.speak(voicePhrase("Rest {n} seconds.",{n:next.seconds}),{priority:"high"});
-    else if (next.phase==="active") {
-      if (prevPhase==="ready") voice.speak(voicePhrase(p.bilateral ? "Begin. Left side." : "Begin."),{priority:"high"});
-      else if (prevPhase==="rest") voice.speak(voicePhrase("Set {n} of {total}.",{n:next.set,total:p.sets})+(p.bilateral ? " "+voicePhrase("Left side.") : ""),{priority:"high"});
-    }
+    const keys = next.phase==="switch" ? "switch_sides" :
+      next.phase==="rest" ? restCueKey(next.seconds) :
+      prevPhase==="ready" ? (p.bilateral ? "begin_left" : "begin") :
+      prevPhase==="rest" ? setCueKeys(next.set,p.sets,p.bilateral) : null;
+    enter(a,next,keys,.35);
     return;
   }
   a.saving = true;
@@ -106,15 +123,15 @@ async function advance(a) {
     const result = s.checked[s.index] ? null : await finishMove(s);
     if (practice.auto!==a) return;
     if (!result && !s.checked[s.index]) return autoActions.exitAuto();
-    cue(true);
+    if (!a.paused && !document.hidden) cue(true);
     if (result?.left===0) {
-      stopAuto();
-      voice.speak(voicePhrase("Routine complete. Nice work!"),{priority:"high"});
+      if (!a.paused && !document.hidden) playCompletion();
+      else stopAuto();
       celebrate(s);
       effects.render();
       return;
     }
-    moveTo(a,a.cursor+1);
+    moveTo(a,a.cursor+1,true,.5);
   } catch (error) {
     if (practice.auto!==a) return;
     autoActions.exitAuto();
@@ -129,7 +146,8 @@ function tick() {
   const a = practice.auto;
   if (!a || a.saving) return;
   if (document.hidden && !a.paused) return pauseAuto();
-  const ms = a.paused ? a.remaining : Math.max(0,a.deadline-Date.now());
+  const now = Date.now();
+  const ms = a.paused ? a.remaining : Math.max(0,a.deadline-now);
   if (!ms && !a.paused) return advance(a);
   const n = Math.ceil(ms/1000);
   const elapsed = a.seconds-ms/1000;
@@ -141,31 +159,32 @@ function tick() {
   const caption = $("#autoBreath");
   if (caption.textContent!==breath) caption.textContent=breath;
   if (!a.paused && a.phase==="active") {
-    const milestone = autoCountdownCue({phase:a.phase,seconds:a.seconds,remaining:n,spokenMarks:a.spokenMarks});
-    const breathKey = elapsed%10<4 ? "Inhale" : "Exhale";
-    if (milestone) {
-      voice.speak(milestone,{priority:"high"});
-      a.lastBreath = breathKey;
-    } else if (n >= 5 && breathKey !== a.lastBreath) {
-      a.lastBreath = breathKey;
-      voice.speak(voicePhrase(breathKey),{priority:"breath"});
-    }
+    guideBreath(a,a.seconds,a.deadline,elapsed,now);
   }
   if (!a.paused) pulse=setTimeout(tick,Math.min(ms,100));
 }
 
+export function syncMusic() {
+  if (ending && !document.hidden && state.zenMusic !== false) return;
+  audio.setMusic(!!practice.auto && !practice.auto.paused && !document.hidden && state.zenMusic !== false);
+}
+
 export function syncAuto() {
+  syncMusic();
   clearTimeout(pulse);
   if (!practice.auto) return;
   tick();
 }
 
 export function pauseAuto() {
+  ending = null;
+  audio.setMusic(false);
+  const unstarted = voice.stop();
   const a = practice.auto;
   if (!a || a.paused) return;
   a.remaining = Math.max(0,a.deadline-Date.now());
+  if (a.phase==="switch" && unstarted) a.pendingCue = "switch_sides";
   a.paused = true;
-  voice.stop();
   effects.render();
 }
 document.addEventListener("visibilitychange",()=>{ if (document.hidden) pauseAuto(); });
@@ -176,6 +195,7 @@ export const autoActions = {
     const s = activeSession();
     if (practice.auto || document.hidden || s.safety || s.complete || s.completedDay || !validSafetyAck(state.safetyAck)) return;
     enableSound();
+    ending = null;
     voice.unlock();
     cancelTimer("timer");
     await save({training:true,guided:s.gentle ? "shorter" : "standard"});
@@ -193,6 +213,17 @@ export const autoActions = {
     voice.unlock();
     a.deadline=Date.now()+a.remaining;
     a.paused=false;
+    if (a.pendingCue) {
+      voice.play(a.pendingCue,{deadline:a.phase==="switch" ? a.deadline : undefined});
+      a.pendingCue = null;
+    }
+    effects.render();
+  },
+  toggleMusic() {
+    state.zenMusic = state.zenMusic === false;
+    if (state.zenMusic) enableSound();
+    syncMusic();
+    savePrefs("zenMusic");
     effects.render();
   },
   toggleVoice() {
@@ -237,6 +268,9 @@ export function autoView(s) {
     <div class="autoControls">${btn(esc(t("Prev")),"prevAuto","","",a.cursor ? "" : "disabled")}
       ${btn(icon(a.paused ? "Play" : "Pause")+esc(a.paused ? t("Resume") : t("Pause")),"pauseAuto","","primary")}
       ${btn(esc(t("Skip")),"skipAuto","","")}</div>
-    <div class="autoFooter">${btn(icon(state.voiceGuidance !== false ? "Volume" : "VolumeOff")+esc(t(state.voiceGuidance !== false ? "Voice on" : "Voice off")),"toggleVoice","","autoVoice",`aria-pressed="${state.voiceGuidance !== false}"`)}${btn(esc(t("Exit Auto")),"exitAuto","","autoExit")}</div>
+    <div class="autoFooter">
+      ${btn(icon(state.voiceGuidance !== false ? "Volume" : "VolumeOff")+esc(t(state.voiceGuidance !== false ? "Voice on" : "Voice off")),"toggleVoice","","autoVoice",`aria-pressed="${state.voiceGuidance !== false}"`)}
+      ${btn(icon("Music")+esc(state.zenMusic !== false ? t("Music on") : t("Music off")),"toggleMusic","","autoVoice",`aria-pressed="${state.zenMusic !== false}"`)}
+      ${btn(esc(t("Exit Auto")),"exitAuto","","autoExit")}</div>
   </div>`;
 }

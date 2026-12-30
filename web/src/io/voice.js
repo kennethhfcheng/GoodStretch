@@ -1,30 +1,9 @@
 import { state } from "../core/context.js";
 import { DATA } from "../core/data.js";
 import { currentLang } from "../core/i18n.js";
+import { audio, createAudio, resumeAudio } from "./audio.js";
 
 const BREATH_COOLDOWN_MS = 3400;
-const defaultT = (k, vars) => vars ? k.replace(/\{(\w+)\}/g, (_, m) => vars[m] ?? "") : k;
-
-const CANTONESE_CUES = {
-  "Inhale": "慢慢吸氣",
-  "Exhale": "慢慢呼氣",
-  "Halfway there.": "已經做咗一半。",
-  "Last stretch.": "最後一個動作。",
-  "2 stretches left.": "仲有 2 個動作。",
-  "3 stretches left.": "仲有 3 個動作。",
-  "Next up: {name}.": "下一個動作，{name}。",
-  "Left side.": "由左邊開始。",
-  "Begin.": "開始。",
-  "Begin. Left side.": "開始，由左邊開始。",
-  "Switch sides.": "換邊。",
-  "Switch to right side.": "換去右邊。",
-  "Rest {n} seconds.": "休息 {n} 秒。",
-  "Set {n} of {total}.": "第 {n} 組，共 {total} 組。",
-  "Halfway.": "過咗一半。",
-  "10 seconds left.": "仲有 10 秒。",
-  "Routine complete. Nice work!": "今日完成晒啦，做得好好！",
-  "Take a slow, calm breath in. GoodStretch voice guidance is ready.": "慢慢深呼吸，放鬆身體。GoodStretch 廣東話語音已經準備好。"
-};
 
 const VOICE_PATTERNS = {
   en: {
@@ -47,58 +26,80 @@ export function resolveVoiceGender(pref = state?.voiceGender, figure = state?.fi
   return figure === "male" ? "male" : "female";
 }
 
-export function voicePhrase(key, vars, voiceLang = resolveVoiceLang()) {
-  const template = voiceLang === "yue" ? (CANTONESE_CUES[key] ?? key) : key;
-  return defaultT(template, vars);
+export function voicePhrase(key, lang = resolveVoiceLang(), host = globalThis.window ?? globalThis) {
+  if (!key.startsWith("move_")) return DATA.coaching[key]?.[lang === "yue" ? 1 : 0] || "";
+  const id = key.slice(5);
+  const override = DATA.coaching.moveNames?.[id];
+  const name = override?.en || DATA.exercises[id]?.shortName || id;
+  const zh = override?.yue || host.GOODSTRETCH_LOCALES?.["zh-Hant"]?.exercises?.[id]?.shortName;
+  return lang === "yue" ? `${zh || name}。` : `${name}.`;
 }
 
-export function voiceMoveCopy(moveId, voiceLang = resolveVoiceLang()) {
-  const ex = DATA.exercises?.[moveId];
-  if (!ex) return { name: moveId, cueShort: "" };
-  if (voiceLang === "yue") {
-    const host = typeof window !== "undefined" ? window : globalThis;
-    const tr = host.GOODSTRETCH_LOCALES?.["zh-Hant"]?.exercises?.[moveId];
-    return {
-      name: tr?.shortName || tr?.name || ex.shortName || ex.name || moveId,
-      cueShort: tr?.cueShort || ex.cueShort || ""
-    };
-  }
-  return {
-    name: ex.shortName || ex.name || moveId,
-    cueShort: ex.cueShort || ""
-  };
+export function autoMoveCueKeys({ phase, moveId, cursor = 0, total = 1, bilateral = false }) {
+  const move = "move_" + moveId;
+  if (phase !== "ready") return bilateral ? [move, "begin_left"] : [move];
+  const left = total - cursor;
+  if (total >= 4 && cursor === Math.floor(total / 2)) return ["halfway_routine", move];
+  if (left === 1) return ["last_stretch", move];
+  return left === 2 || left === 3 ? ["left_" + left, move] : [move];
 }
 
-export function autoMoveCue({ phase, moveName, cueShort = "", cursor = 0, total = 1, bilateral = false, voiceLang = resolveVoiceLang(), t }) {
-  const say = t || ((k, vars) => voicePhrase(k, vars, voiceLang));
-  const cleanCue = String(cueShort || "").trim();
-  const suffix = cleanCue ? " " + cleanCue : "";
-  if (phase === "ready") {
-    const left = total - cursor;
-    let progress = "";
-    if (total >= 4 && cursor === Math.floor(total / 2)) progress = say("Halfway there.") + " ";
-    else if (left === 1) progress = say("Last stretch.") + " ";
-    else if (left === 2) progress = say("2 stretches left.") + " ";
-    else if (left === 3) progress = say("3 stretches left.") + " ";
-    return progress + say("Next up: {name}.", { name: moveName }) + suffix;
-  }
-  const side = bilateral ? " " + say("Left side.") : "";
-  const sep = voiceLang === "yue" ? "。" : ".";
-  return `${moveName}${sep}${side}${suffix}`;
+export function restCueKey(seconds) {
+  return [15, 20, 30].includes(seconds) ? "rest_" + seconds : "rest_generic";
 }
 
-export function autoCountdownCue({ phase, seconds, remaining, spokenMarks, voiceLang = resolveVoiceLang(), t }) {
+export function setCueKeys(set, total, bilateral) {
+  const key = `set_${set}_${total}`;
+  if (!["set_2_2", "set_2_3", "set_3_3"].includes(key)) return [bilateral ? "begin_left" : "begin"];
+  return bilateral ? [key, "begin_left"] : [key];
+}
+
+export function autoCountdownCueKey({ phase, seconds, remaining, spokenMarks }) {
   if (phase !== "active" || !spokenMarks) return null;
-  const say = t || ((k, vars) => voicePhrase(k, vars, voiceLang));
-  if (seconds >= 30 && remaining === Math.floor(seconds / 2) && !spokenMarks.has("half")) {
-    spokenMarks.add("half");
-    return say("Halfway.");
+  const key = seconds >= 30 && remaining === Math.floor(seconds / 2) ? "halfway"
+    : seconds >= 20 && remaining === 10 ? "left_10s" : null;
+  if (!key || spokenMarks.has(key)) return null;
+  spokenMarks.add(key);
+  return key;
+}
+
+// Both clocks count down to the same integer milestones, but a tick can run
+// late. Use the fractional remaining time and recheck after asynchronous decode.
+function nextSpeechDeadline(seconds, endsAt, now) {
+  const remaining = (endsAt - now) / 1000;
+  const half = Math.floor(seconds / 2);
+  if (seconds >= 30 && remaining > half) return endsAt - half * 1000;
+  if (seconds >= 20 && remaining > 10) return endsAt - 10000;
+  return endsAt;
+}
+
+export function guideBreath(clock, seconds, endsAt, elapsed, now, coach = voice) {
+  const key = elapsed % 10 < 4 ? "inhale" : "exhale";
+  const marks = clock.spokenMarks;
+  const milestone = autoCountdownCueKey({phase:"active", seconds,
+    remaining:Math.ceil((endsAt-now)/1000), spokenMarks:marks});
+  const deadline = nextSpeechDeadline(seconds, endsAt, now);
+  if (milestone) {
+    clock.lastBreath = key;
+    return coach.play(milestone, {now, deadline});
   }
-  if (seconds >= 20 && remaining === 10 && !spokenMarks.has("10s")) {
-    spokenMarks.add("10s");
-    return say("10 seconds left.");
+  if (key === clock.lastBreath || clock.pendingBreath) return;
+  clock.lastBreath = null;
+  const duration = coach.cueDuration(key);
+  if (duration + .35 > (deadline-now)/1000) {
+    clock.lastBreath = key;
+    return;
   }
-  return null;
+  // A busy opening cue may finish mid-cycle. Never start an inhale just
+  // before the visual exhale (or vice versa).
+  const change = now + 1000*((key === "inhale" ? 4 : 10) - elapsed % 10);
+  if (duration > (change-now)/1000) return;
+  clock.pendingBreath = key;
+  return coach.play(key, {now, deadline:Math.min(deadline, change + 350)}).then(played => {
+    if (clock.spokenMarks !== marks) return;
+    clock.pendingBreath = null;
+    if (played) clock.lastBreath = key;
+  });
 }
 
 export function pickCalmVoice(voices, voiceLang = "en", gender = "female") {
@@ -129,101 +130,176 @@ export function pickCalmVoice(voices, voiceLang = "en", gender = "female") {
 
 export function createVoiceCoach(
   host = globalThis.window ?? globalThis,
-  optionsFn = () => ({
-    enabled: state?.voiceGuidance !== false,
-    lang: resolveVoiceLang(state?.voiceLang, currentLang()),
-    gender: resolveVoiceGender(state?.voiceGender, state?.figure)
-  })
+  optionsFn = () => ({ enabled: state?.voiceGuidance !== false }),
+  engine = createAudio(host)
 ) {
-  let lastHighPriorityAt = 0;
-  let cachedVoices = [];
+  let lastHighPriorityAt = -Infinity, generation = 0, busy = false;
+  let sources = [], utterance, voices = [], speechTimer, voiceGain, onFinish, startsAt;
+  const synth = host.speechSynthesis;
 
-  function synth() {
-    return host?.speechSynthesis || null;
+  function options() {
+    const cfg = optionsFn();
+    const lang = cfg?.lang || resolveVoiceLang();
+    const gender = cfg?.gender || resolveVoiceGender();
+    return { enabled: cfg !== false && cfg?.enabled !== false, lang, gender,
+      key: lang + (gender === "male" ? "-m" : "-f") };
   }
 
   function refreshVoices() {
     try {
-      const list = synth()?.getVoices?.() || [];
-      if (list.length) cachedVoices = list;
+      const list = synth?.getVoices?.();
+      if (list?.length) voices = list;
     } catch {}
-    return cachedVoices;
   }
+  synth?.addEventListener?.("voiceschanged", refreshVoices);
 
-  try {
-    refreshVoices();
-    synth()?.addEventListener?.("voiceschanged", refreshVoices);
-  } catch {}
-
-  function supported() {
-    return typeof synth()?.speak === "function" && typeof host?.SpeechSynthesisUtterance === "function";
-  }
-
-  function isEnabled() {
-    const cfg = optionsFn();
-    return typeof cfg === "boolean" ? cfg : cfg?.enabled !== false;
-  }
-
-  function currentOptions() {
-    const cfg = optionsFn();
-    if (typeof cfg === "boolean") return { enabled: cfg, lang: resolveVoiceLang(), gender: resolveVoiceGender() };
-    return {
-      enabled: cfg?.enabled !== false,
-      lang: cfg?.lang || resolveVoiceLang(),
-      gender: cfg?.gender || resolveVoiceGender()
-    };
+  function finish(ticket) {
+    if (ticket !== generation) return;
+    clearTimeout(speechTimer);
+    sources = [];
+    utterance = null;
+    busy = false;
+    voiceGain = null;
+    engine.duckMusic(false);
+    const done = onFinish;
+    onFinish = null;
+    done?.();
   }
 
   function stop() {
-    try { synth()?.cancel?.(); } catch {}
+    // A scheduled source may still be waiting for the chime to finish.
+    const unstarted = busy && (startsAt === Infinity || startsAt > engine.context?.currentTime);
+    generation++;
+    const end = voiceGain && engine.context.currentTime + .020;
+    if (voiceGain) {
+      voiceGain.setValueAtTime(voiceGain.value, engine.context.currentTime);
+      voiceGain.linearRampToValueAtTime(0, end);
+    }
+    for (const source of sources) {
+      source.onended = null;
+      try { source.stop(end); } catch {}
+    }
+    if (utterance) {
+      utterance.onend = utterance.onerror = null;
+      try { synth.cancel(); } catch {}
+    }
+    if (busy) finish(generation);
+    return unstarted;
   }
 
   function unlock() {
-    const cfg = currentOptions();
-    if (!cfg.enabled || !supported()) return false;
+    const cfg = options();
+    if (!cfg.enabled) return;
+    engine.unlock();
+    refreshVoices();
+    return engine.pack(cfg.key);
+  }
+
+  function fallback(keys, cfg, ticket, delay, deadline) {
+    if (!synth?.speak || !host.SpeechSynthesisUtterance) return false;
+    const text = keys.map(key => voicePhrase(key, cfg.lang, host)).join(" ").trim();
+    if (!text) return false;
+    refreshVoices();
+    const { voice, matchedGender } = pickCalmVoice(voices, cfg.lang, cfg.gender);
+    const u = utterance = new host.SpeechSynthesisUtterance(text);
+    u.lang = voice?.lang || (cfg.lang === "yue" ? "zh-HK" : "en-US");
+    u.rate = cfg.lang === "yue" ? .90 : .88;
+    u.pitch = cfg.gender === "male" ? (matchedGender ? .94 : .84) : (matchedGender ? .98 : 1.04);
+    if (voice) u.voice = voice;
+    u.onend = u.onerror = () => finish(ticket);
+    const speak = () => {
+      if (ticket !== generation) return;
+      if (host.document?.hidden || Date.now() >= deadline) return finish(ticket);
+      try {
+        if (synth.paused) synth.resume?.();
+        engine.duckMusic(true);
+        const timeout = Math.min(deadline - Date.now(), Math.max(4000, text.length * 180));
+        speechTimer = setTimeout(() => { if (ticket === generation) stop(); }, timeout);
+        startsAt = -Infinity;
+        synth.speak(u);
+      } catch { stop(); }
+    };
+    if (delay) speechTimer = setTimeout(speak, delay * 1000);
+    else speak();
+    return ticket === generation;
+  }
+
+  function cueDuration(key) {
+    return engine.cueDuration?.(options().key, key) ?? 2.5;
+  }
+
+  async function play(cues, { now = Date.now(), delay = 0, force = false, deadline = Infinity, onEnd } = {}) {
+    const cfg = options();
+    const keys = Array.isArray(cues) ? cues : [cues];
+    if (!cfg.enabled || !keys.length || host.document?.hidden) return false;
+    const breath = keys[0] === "inhale" || keys[0] === "exhale";
+    if (breath && (busy || now - lastHighPriorityAt < BREATH_COOLDOWN_MS)) return false;
+    stop();
+    const ticket = generation;
+    if (!breath) lastHighPriorityAt = now;
+    busy = true;
+    startsAt = Infinity;
+    onFinish = onEnd;
     try {
-      refreshVoices();
-      const u = new host.SpeechSynthesisUtterance("");
-      u.volume = 0;
-      u.lang = cfg.lang === "yue" ? "zh-HK" : "en-US";
-      synth().speak(u);
+      const clip = await engine.pack(cfg.key);
+      if (ticket !== generation) return;
+      if (engine.resuming) await engine.resuming;
+      if (ticket !== generation) return;
+      const ctx = engine.context;
+      if (ctx && ctx.state !== "running" && (force || host.navigator?.userActivation?.isActive)) {
+        await resumeAudio(ctx);
+        if (ticket !== generation) return;
+      }
+      const current = options();
+      if (Number.isFinite(deadline)) {
+        // Decode time consumes the chime lead. Reserve the actual decoded
+        // slice(s) before starting any source, including priority reminders.
+        const ready = Date.now();
+        delay = Math.max(0, delay - (ready - now)/1000);
+        const duration = keys.reduce((sum, key) => {
+          const cue = clip?.cues[key];
+          return sum + (cue ? (cue.end - cue.start)/clip.playbackRate : cueDuration(key));
+        }, .46 * (keys.length - 1));
+        const margin = keys[0] === "switch_sides" ? .25 : .35;
+        if (ready + (duration + delay + margin)*1000 > deadline + 1e-6) {
+          finish(ticket);
+          return false;
+        }
+      }
+      if (!current.enabled || current.key !== cfg.key || host.document?.hidden || (ctx && ctx.state !== "running")) {
+        finish(ticket);
+        return false;
+      }
+      if (!clip) {
+        if (fallback(keys, cfg, ticket, delay, deadline)) return true;
+        finish(ticket);
+        return false;
+      }
+      let when = ctx.currentTime + delay;
+      startsAt = when;
+      engine.duckMusic(true);
+      const output = ctx.createGain();
+      voiceGain = output.gain;
+      output.connect(ctx.destination);
+      for (const key of keys) {
+        const { start, end } = clip.cues[key];
+        const source = ctx.createBufferSource();
+        source.buffer = clip.buffer;
+        source.playbackRate.value = clip.playbackRate;
+        source.connect(output);
+        sources.push(source);
+        source.start(when, start, end - start);
+        when += (end - start) / clip.playbackRate + .46;
+      }
+      sources.at(-1).onended = () => finish(ticket);
       return true;
     } catch {
+      if (ticket === generation) stop();
       return false;
     }
   }
 
-  function speak(text, { priority = "normal", lang, gender, now = Date.now(), force = false } = {}) {
-    const cfg = currentOptions();
-    const clean = String(text || "").trim();
-    if (!clean || (!force && !cfg.enabled) || !supported()) return false;
-    if (priority === "breath" && now - lastHighPriorityAt < BREATH_COOLDOWN_MS) return false;
-    const targetLang = lang === "zh-Hant" ? "yue" : (lang || cfg.lang);
-    const targetGender = gender || cfg.gender;
-    try {
-      const s = synth();
-      s.cancel?.();
-      const u = new host.SpeechSynthesisUtterance(clean);
-      const { voice: picked, matchedGender } = pickCalmVoice(refreshVoices(), targetLang, targetGender);
-      u.lang = picked?.lang || (targetLang === "yue" ? "zh-HK" : "en-US");
-      // Calm, unhurried mobility cadence with subtle gender-aware pitch shaping when OS has only one voice
-      u.rate = targetLang === "yue" ? 0.90 : 0.88;
-      u.pitch = targetGender === "male" ? (matchedGender ? 0.94 : 0.84) : (matchedGender ? 0.98 : 1.04);
-      u.volume = 1;
-      if (picked) u.voice = picked;
-      s.speak(u);
-      if (priority !== "breath") lastHighPriorityAt = now;
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  function resetCooldown() {
-    lastHighPriorityAt = 0;
-  }
-
-  return { isEnabled, supported, unlock, speak, stop, resetCooldown };
+  return { unlock, play, stop, cueDuration };
 }
 
-export const voice = createVoiceCoach();
+export const voice = createVoiceCoach(undefined, undefined, audio);

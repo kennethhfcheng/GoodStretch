@@ -20,6 +20,8 @@ SRC = WEB / "src"
 DIST = ROOT / "dist"
 ICONS = ("icons/logo.svg", "icons/icon-192.png", "icons/icon-512.png")
 WEB_ASSETS = ("icons/social-preview.png",)
+AUDIO = ("audio/manifest.json", "audio/zen-loop.mp3", "audio/voice-en-f.mp3",
+         "audio/voice-en-m.mp3", "audio/voice-yue-f.mp3", "audio/voice-yue-m.mp3")
 
 LOCALE_NAME = r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*\.json"
 
@@ -124,15 +126,16 @@ def check_bundle(*parts):
 def web_bundle_files(root=ROOT):
     """Files shared by the APK and OTA. Only the browser distribution includes sw.js."""
     return sorted(["index.html", "manifest.json", *ICONS, "notices.js",
-                   *locale_paths(root), *motion_assets.paths(root)])
+                   *AUDIO, *locale_paths(root), *motion_assets.paths(root)])
 
 
 def render(target):
     media, version = motion_assets.generate(ROOT, target)
     data = json.loads((WEB / "data/exercises.json").read_text("utf8"))
+    data["coaching"] = json.loads((WEB / "data/coaching.json").read_text("utf8"))
     motion_assets.assign_variants(ROOT, data)
     compile_notices(target)
-    for path in [*ICONS, *WEB_ASSETS, "manifest.json"]:
+    for path in [*ICONS, *WEB_ASSETS, *AUDIO, "manifest.json"]:
         source = (WEB if path == "manifest.json" else ROOT / "assets") / path
         if source.resolve() != source or source.is_symlink():
             raise ValueError(f"Unsafe asset {path}")
@@ -160,10 +163,14 @@ def render(target):
 
     template = (WEB / "sw.template.js").read_text("utf8")
     digest = hashlib.sha256(template.encode() + version.encode())
-    for path in ["index.html", "manifest.json", "motion/player.js", "motion/LICENSES.txt", *ICONS, "notices.js", *locales]:
+    for path in ["index.html", "manifest.json", "motion/player.js", "motion/LICENSES.txt", *ICONS, "notices.js", *locales, AUDIO[0]]:
         digest.update((target / path).read_bytes())
+    audio_digest = hashlib.sha256()
+    for path in AUDIO[1:]:
+        audio_digest.update(hashlib.sha256((target / path).read_bytes()).digest())
     values = dict(CACHE_NAME="goodstretch-v" + data["appVersion"], SHELL_HASH=digest.hexdigest()[:12],
-                  LOCALE_ASSETS=locales, MOTION_ASSETS=media,
+                  LOCALE_ASSETS=locales, MOTION_ASSETS=media, AUDIO_ASSETS=AUDIO[1:],
+                  AUDIO_CACHE="goodstretch-audio-v" + audio_digest.hexdigest()[:16],
                   MOTION_CACHE="goodstretch-motion-v" + version)
     worker = re.sub(r"{{(\w+)}}", lambda m: json.dumps(values[m[1]]), template)
     (target / "sw.js").write_bytes(worker.encode("utf8"))

@@ -2,9 +2,12 @@ const CACHE_NAME = {{CACHE_NAME}};
 const SHELL_HASH = {{SHELL_HASH}};
 const SHELL_CACHE = CACHE_NAME + "-" + SHELL_HASH;
 const LOCALE_ASSETS = {{LOCALE_ASSETS}};
+const AUDIO_ASSETS = {{AUDIO_ASSETS}};
+const AUDIO_CACHE = {{AUDIO_CACHE}};
 const MOTION_ASSETS = {{MOTION_ASSETS}};
 const MOTION_CACHE = {{MOTION_CACHE}};
 const ASSETS = [
+  "audio/manifest.json",
   "notices.js", "motion/player.js", "motion/manifest.json", "motion/LICENSES.txt",
   "./",
   "./index.html",
@@ -67,6 +70,8 @@ self.addEventListener("install", (event) => {
     caches.open(SHELL_CACHE).then(async (cache) => {
       const requests = [...ASSETS, ...LOCALE_ASSETS].map(url => new Request(url, {cache:"reload"}));
       await installShell(cache, requests);
+      const audio = await caches.open(AUDIO_CACHE);
+      await installShell(audio, AUDIO_ASSETS.map(url => new Request(url, {cache:"reload"})), true);
       // Cache all small posters once; skip already cached posters on code-only updates.
       const motion = await caches.open(MOTION_CACHE);
       await installShell(motion, MOTION_ASSETS.filter(url => url.endsWith("-poster.webp"))
@@ -78,7 +83,8 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => (k.startsWith("goodstretch-v") || k.startsWith("goodstretch-motion-v")) && k !== SHELL_CACHE && k !== MOTION_CACHE).map((k) => caches.delete(k)))
+      Promise.all(keys.filter(k => /^goodstretch-(?:motion-|audio-)?v/.test(k) &&
+        ![SHELL_CACHE, MOTION_CACHE, AUDIO_CACHE].includes(k)).map(k => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -89,18 +95,25 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET" || url.origin !== self.location.origin || url.search) return;
   if (!url.href.startsWith(self.registration.scope)) return;
   const path = url.href.slice(self.registration.scope.length);
-  if (MOTION_ASSETS.includes(path)) {
+  const audio = AUDIO_ASSETS.includes(path);
+  if (audio || MOTION_ASSETS.includes(path)) {
     const range = event.request.headers.get("range");
     event.respondWith((async () => {
-      const cache = await caches.open(MOTION_CACHE);
+      const cache = await caches.open(audio ? AUDIO_CACHE : MOTION_CACHE);
       const hit = await cache.match(url.href);
-      if (hit) return range ? sliceRange(hit, range) : hit;
-      const response = await fetch(url.href,{cache:"reload"});
+      if (hit && !(audio && event.request.cache === "reload")) return range ? sliceRange(hit, range) : hit;
+      let response;
+      try {
+        response = await fetch(url.href,{cache:"reload"});
+      } catch (error) {
+        if (hit) return range ? sliceRange(hit, range) : hit;
+        throw error;
+      }
       if (cacheable(response)) {
         try { await cache.put(url.href, response.clone()); } catch { /* Storage full. */ }
         return range ? sliceRange(response, range) : response;
       }
-      return response;
+      return hit ? (range ? sliceRange(hit, range) : hit) : response;
     })());
     return;
   }
@@ -112,7 +125,8 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     caches.open(SHELL_CACHE).then(async cache => {
       const hit = await cache.match(event.request) || (path === "" ? await cache.match("./") : null);
-      if (hit && !isNav) return hit;
+      const refreshCatalog = path === "audio/manifest.json" && event.request.cache === "reload";
+      if (hit && !isNav && !refreshCatalog) return hit;
       try {
         const response = await fetch(event.request);
         if (cacheable(response)) {

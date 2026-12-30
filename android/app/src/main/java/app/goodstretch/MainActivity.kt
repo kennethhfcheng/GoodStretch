@@ -186,7 +186,7 @@ class MainActivity : Activity() {
                             "Referrer-Policy" to "strict-origin-when-cross-origin"
                         )
                         val encoding = when (mime) {
-                            "image/webp", "image/jpeg", "image/png", "image/gif", "video/mp4" -> null
+                            "image/webp", "image/jpeg", "image/png", "image/gif", "video/mp4", "audio/mpeg" -> null
                             else -> "UTF-8"
                         }
                         WebResourceResponse(mime, encoding, 200, "OK", headers, stream)
@@ -328,6 +328,7 @@ class MainActivity : Activity() {
         WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", mapOf("X-Content-Type-Options" to "nosniff"), ByteArrayInputStream(ByteArray(0)))
 
     private fun guessMime(path: String): String = when {
+        path.endsWith(".mp3") -> "audio/mpeg"
         path.endsWith(".mp4") -> "video/mp4"
         path.endsWith(".txt") -> "text/plain"
         path.endsWith(".html") -> "text/html"

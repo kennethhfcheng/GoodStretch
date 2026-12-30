@@ -2,7 +2,9 @@
 """End-to-end verification for GoodStretch v5 assets, PWA build, JS syntax and release packaging."""
 
 import argparse
+from array import array
 import base64
+from copy import deepcopy
 from graphlib import TopologicalSorter
 import hashlib
 import json
@@ -10,6 +12,7 @@ import re
 from pathlib import Path
 import os
 import shutil
+from statistics import correlation
 import subprocess
 import sys
 import tempfile
@@ -22,6 +25,7 @@ sys.path.insert(0, os.path.join(ROOT_DIR, "tools"))
 import build_web  # noqa: E402
 import build_release  # noqa: E402
 import build_apk  # noqa: E402
+import audio_phrases  # noqa: E402
 
 
 def verify_icons():
@@ -34,6 +38,108 @@ def verify_icons():
     assert os.path.exists(og), f"Missing {og}"
     assert Image.open(og).size == (1200, 630), f"OG preview size mismatch {Image.open(og).size}"
     print("[PASS] 192/512 PNG icons and 1200x630 social preview verified.")
+
+
+def check_audio_timing(manifest):
+    phrases = audio_phrases.lines()
+    assert manifest["sourceHash"] == audio_phrases.source_hash(phrases), "Stale audio script"
+    assert len(phrases) == 43
+    for name, pack in manifest["voices"].items():
+        assert list(pack["cues"]) == list(phrases)
+        assert pack["playbackRate"] == 1, "Unexpected sprite rate change"
+        limit = 122 if name.startswith("yue") else 104
+        assert 0 < pack["duration"] <= limit, "Voice duration out of range"
+        previous = -.10
+        for key, cue in pack["cues"].items():
+            assert previous + .10 - 1e-9 <= cue["start"] < cue["end"] <= pack["duration"], f"Invalid cue {key}"
+            previous = cue["end"]
+        # Auto changes sides after three seconds, including the initial chime.
+        switch = pack["cues"]["switch_sides"]
+        assert .35 + (switch["end"] - switch["start"]) / pack["playbackRate"] <= 2.75 + 1e-9, "Late switch"
+    music = manifest["music"]
+    assert .1 <= music["loopStart"] < music["loopEnd"] <= music["duration"] - .1, "Invalid loop guards"
+    assert music["loopEnd"] - music["loopStart"] == 48
+
+
+def check_audio_size(voice_bytes, music_bytes, manifest_bytes):
+    assert voice_bytes <= 1_570_000, "Voice budget exceeded"
+    assert music_bytes <= 410_000, "Music exceeds 410 KB"
+    total = voice_bytes + music_bytes + manifest_bytes
+    assert total <= 1_980_000, "Audio budget exceeded"
+    return total
+
+
+def verify_audio_mutations():
+    original = json.loads((build_web.DIST / "audio/manifest.json").read_text("utf8"))
+    case = unittest.TestCase()
+    bad = deepcopy(original)
+    pack = bad["voices"]["yue-m"]
+    pack["cues"]["move_U04"]["end"] = pack["duration"] + .01
+    with case.assertRaisesRegex(AssertionError, "Invalid cue"):
+        check_audio_timing(bad)
+    bad = deepcopy(original)
+    pack = bad["voices"]["yue-f"]
+    pack["cues"]["exhale"]["start"] = pack["cues"]["inhale"]["end"] + .099
+    with case.assertRaisesRegex(AssertionError, "Invalid cue"):
+        check_audio_timing(bad)
+    for field, value, message in [("duration", 123, "Voice duration"), ("playbackRate", .91, "sprite rate")]:
+        bad = deepcopy(original)
+        bad["voices"]["yue-m"][field] = value
+        with case.assertRaisesRegex(AssertionError, message):
+            check_audio_timing(bad)
+    bad = deepcopy(original)
+    bad["music"]["loopStart"] = .09
+    with case.assertRaisesRegex(AssertionError, "Invalid loop guards"):
+        check_audio_timing(bad)
+    with case.assertRaisesRegex(AssertionError, "Stale audio script"):
+        check_audio_timing({**original, "sourceHash": "0" * 64})
+    for sizes in [(1_570_001, 1, 1), (1, 410_001, 1), (1_570_000, 410_000, 1)]:
+        with case.assertRaises(AssertionError):
+            check_audio_size(*sizes)
+
+
+def verify_audio():
+    root = build_web.DIST
+    manifest = json.loads((root / "audio/manifest.json").read_text("utf8"))
+    worker = (root / "sw.js").read_text("utf8")
+    assert "audio/manifest.json" in worker
+    assert json.loads(re.search(r"const AUDIO_ASSETS = (.*?);", worker)[1]) == list(build_web.AUDIO[1:])
+    assert set(build_web.AUDIO) <= set(build_apk.web_bundle_files())
+    assert set(manifest["voices"]) == {"en-f", "en-m", "yue-f", "yue-m"}
+    check_audio_timing(manifest)
+
+    def verify_track(track, filename):
+        assert track["file"] == filename
+        path = root / "audio" / filename
+        data = path.read_bytes()
+        assert track["bytes"] == len(data), f"Wrong byte length for {filename}"
+        assert data and hashlib.sha256(data).hexdigest() == track["sha256"], filename
+        if shutil.which("ffmpeg"):
+            channels = 2 if "loopStart" in track else 1
+            pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-ac", str(channels),
+                                           "-ar", "24000", "-f", "s16le", "-"])
+            assert abs(len(pcm) / (48000 * channels) - track["duration"]) < .001, f"Wrong duration for {filename}"
+            if channels == 2:
+                # Compare phase-aligned guard copies before the runtime blend.
+                samples = array("h", pcm)
+                if sys.byteorder == "big":
+                    samples.byteswap()
+                start, end = (round(track[k] * 24000) for k in ("loopStart", "loopEnd"))
+                for ch in (0, 1):
+                    head = samples[2*(start-2400)+ch:2*start:2]
+                    tail = samples[2*(end-2400)+ch:2*end:2]
+                    assert correlation(head, tail) > .995, f"Music seam mismatch on channel {ch}"
+                    blend = [a + (b-a)*i/(len(tail)-1) for i,(a,b) in enumerate(zip(tail,head))]
+                    assert correlation(head, blend) > .999, f"Blended seam mismatch on channel {ch}"
+        return len(data)
+
+    size = 0
+    for name, pack in manifest["voices"].items():
+        size += verify_track(pack, f"voice-{name}.mp3")
+    music = manifest["music"]
+    music_size = verify_track(music, "zen-loop.mp3")
+    size = check_audio_size(size, music_size, (root / "audio/manifest.json").stat().st_size)
+    print(f"[PASS] 4 voice packs with 43 cues each, music loop and SHA-256 verified ({size:,} bytes).")
 
 
 def verify_pwa_and_js():
@@ -278,6 +384,8 @@ def verify_release_packager():
 
 
 class Verification(unittest.TestCase):
+    test_audio = staticmethod(verify_audio)
+    test_audio_mutations = staticmethod(verify_audio_mutations)
     test_security = staticmethod(verify_security)
     test_bright_media = staticmethod(verify_bright_media)
     test_assets = staticmethod(verify_icons)

@@ -1,0 +1,31 @@
+{
+  "inhale": ["Take a slow breath in.", "慢慢吸氣。"],
+  "exhale": ["Soften as you breathe out.", "放鬆膊頭，慢慢呼氣。"],
+  "begin": ["Let's begin when you're ready.", "準備好，我哋就慢慢開始喇。"],
+  "begin_left": ["Let's start on the left.", "我哋由左邊慢慢開始。"],
+  "switch_sides": ["Gently change sides.", "慢慢轉去另一邊。"],
+  "switch_right": ["Nice work. Ease over to the right.", "做得好，慢慢換去右邊。"],
+  "halfway": ["You're halfway there. Nice and steady.", "過咗一半喇，慢慢呼吸。"],
+  "left_10s": ["Ten seconds left. You're doing great.", "仲有十秒，做得好好。"],
+  "halfway_routine": ["You're halfway through today's routine. Beautiful pace.", "做咗一半喇，呢個節奏好好。"],
+  "left_3": ["Just three stretches left.", "仲有最後三個動作。"],
+  "left_2": ["Two more stretches. Take your time.", "仲有兩個動作，慢慢嚟。"],
+  "last_stretch": ["One last stretch. Take your time.", "最後一個動作，慢慢享受。"],
+  "rest_15": ["Rest for fifteen seconds.", "休息十五秒，放鬆吓。"],
+  "rest_20": ["Take twenty seconds to rest.", "休息二十秒，唞唞氣。"],
+  "rest_30": ["Take thirty seconds to rest.", "休息三十秒，慢慢放鬆。"],
+  "rest_generic": ["Take a little breather.", "唞一陣先啦。"],
+  "set_2_2": ["Second and final set.", "第二組，最後一組喇。"],
+  "set_2_3": ["Here's the second of three sets.", "一共三組，而家第二組。"],
+  "set_3_3": ["Third and final set.", "第三組，最後一組喇。"],
+  "complete": ["Wonderful work today. Notice how your body feels.", "今日完成晒喇，做得好好。慢慢感受吓身體而家嘅放鬆。"],
+  "preview": ["Take a slow breath in. Relax your shoulders. Good Stretch is ready whenever you are.", "你好，歡迎嚟到 Good Stretch，陪你一齊伸展。"],
+  "moveNames": {
+    "E02": { "yue": "仰臥盆骨傾側" },
+    "E04": { "en": "Cat, cow" },
+    "E05": { "yue": "大腿後側伸展" },
+    "E09": { "en": "Seated Leg Lift", "yue": "直坐抬腿" },
+    "S03": { "yue": "哥本哈根側平板" },
+    "S06": { "yue": "腳踝滑動" }
+  }
+}

@@ -24,6 +24,7 @@ const paths = {
   Close:"M6 6l12 12M6 18 18 6",Plates:"M2 12h3m0-5v10m4-14v18m6-18v18m4-14v10m0-5h3",
   Bolt:"M14 2 4 14h7l-1 8 10-13h-7z",Up:"M12 20V4m-7 7 7-7 7 7",Down:"M12 4v16m-7-7 7 7 7-7",
   Play:"M7 4v16l13-8z",
+  Music:"M9 18V5l12-2v13M9 9l12-2M9 18a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0M21 16a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0",
   Volume:"M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14",
   VolumeOff:"M11 5 6 9H2v6h4l5 4zM23 9l-6 6M17 9l6 6"
 };

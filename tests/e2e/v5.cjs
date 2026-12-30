@@ -70,6 +70,25 @@ async function exercise(browser,width,height,lang) {
     assert.equal(await page.locator("html").getAttribute("data-theme"),"light");
     await click("theme","auto");
     await click("figure","female");
+    await fits();
+    const layout=await page.locator("#voiceLang").evaluate(select=>{
+      const group=document.querySelector('[data-action="voiceGender"]').closest('.stageModes[role="group"]');
+      const row=group.parentElement, style=getComputedStyle(select);
+      const text=document.createRange();
+      text.selectNodeContents(row.firstChild);
+      const label=text.getBoundingClientRect(), buttons=group.getBoundingClientRect();
+      const measure=document.createElement("canvas").getContext("2d");
+      measure.font=style.font;
+      const widest=Math.max(...Array.from(select.options,o=>measure.measureText(o.text).width));
+      const available=select.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-24;
+      return {widest,available,fullWidth:select.offsetWidth>=row.clientWidth-1,
+        label:row.firstChild.textContent.trim(),group:group.getAttribute("aria-label"),
+        gap:buttons.left-label.right,aligned:label.top>=buttons.top && label.bottom<=buttons.bottom,
+        inside:buttons.right<=row.getBoundingClientRect().right+.5 && group.scrollWidth<=group.clientWidth};
+    });
+    assert.ok(layout.fullWidth && layout.widest<=layout.available,JSON.stringify(layout));
+    assert.ok(layout.label && layout.label===layout.group && layout.gap>=6 && layout.aligned && layout.inside,JSON.stringify(layout));
+    await page.locator("#voiceLang").evaluate(el=>el.scrollIntoView({block:"center"}));
     await screenshot("settings");
     await click("about","credits");
     await fits();
@@ -105,6 +124,15 @@ async function exercise(browser,width,height,lang) {
     await page.waitForSelector('.autoView[data-phase="active"] video[poster*="female/"]');
     await screenshot("auto");
     assert.ok((await el("exitAuto").boundingBox()).y+44<=height);
+    assert.equal(await el("toggleMusic").getAttribute("aria-pressed"),"true");
+    await click("toggleMusic");
+    assert.equal(await el("toggleMusic").getAttribute("aria-pressed"),"false");
+    assert.equal(await el("toggleVoice").getAttribute("aria-pressed"),"true");
+    assert.ok(await page.locator(".autoFooter button").evaluateAll(buttons=>buttons.every(b=>{
+      const r=b.getBoundingClientRect();
+      return r.left>=0 && r.right<=innerWidth && r.height>=44 && r.bottom<=innerHeight;
+    })));
+    await click("toggleMusic");
     await click("pauseAuto");
     await page.waitForSelector('.autoView[data-paused="true"]');
     await click("pauseAuto");

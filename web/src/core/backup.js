@@ -6,7 +6,7 @@ export const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const DURABLE_PREF_KEYS = [
-  "currentDay", "figure", "theme", "lang", "sensitivity", "gentleMode", "voiceGuidance", "voiceLang", "voiceGender",
+  "currentDay", "figure", "theme", "lang", "sensitivity", "gentleMode", "voiceGuidance", "voiceLang", "voiceGender", "zenMusic",
   "weightUnit", "weightStep", "barKg", "warmupRest", "alarmClock",
   "sportPacks", "skiDate", "skiPhase", "safetyAck", "safetyReport",
   "limitDecision", "lastDate", "lastWelcomeDate", "legacyCompleted",

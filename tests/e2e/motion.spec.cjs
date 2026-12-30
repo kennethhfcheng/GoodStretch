@@ -53,7 +53,7 @@ function inventory() {
 async function serve() {
   const types = {
     ".html":"text/html", ".js":"text/javascript", ".json":"application/json",
-    ".mp4":"video/mp4", ".webp":"image/webp", ".png":"image/png", ".svg":"image/svg+xml"
+    ".mp3":"audio/mpeg", ".mp4":"video/mp4", ".webp":"image/webp", ".png":"image/png", ".svg":"image/svg+xml"
   };
   const server = createServer((req, res) => {
     if (!/^\/app\/[\w./-]*$/.test(req.url) || req.url.includes("..")) return res.writeHead(404).end();
@@ -231,6 +231,51 @@ async function hosted(browser, url) {
   await page.locator(".holdRing").waitFor();
   assert.equal(await page.locator("html").getAttribute("data-figure"), "female");
   assert.ok(await page.evaluate(() => !!window.GOODSTRETCH_LOCALES["zh-Hant"]));
+  const audio = require("../../dist/audio/manifest.json");
+  const partial = await page.evaluate(async () => {
+    const response = await fetch("audio/zen-loop.mp3",{headers:{Range:"bytes=32-63"}});
+    return [response.status, response.headers.get("content-range"), (await response.arrayBuffer()).byteLength];
+  });
+  assert.deepEqual(partial,[206,"bytes 32-63/"+readFileSync(resolve(root,"audio/zen-loop.mp3")).length,32]);
+  // Observe real decoded sources while the service worker is offline.
+  await page.evaluate(() => {
+    window.audioStarts = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function(...args) {
+      window.audioStarts.push({loop:this.loop,rate:this.playbackRate.value,offset:args[1],duration:args[2]});
+      return start.apply(this,args);
+    };
+  });
+  await click(page,"nav","Settings");
+  for (const [key,pack] of Object.entries(audio.voices)) {
+    const [lang,gender] = key.split("-");
+    await page.selectOption("#voiceLang",lang);
+    await click(page,"voiceGender",gender==="m"?"male":"female");
+    await page.evaluate(()=>window.audioStarts.length=0);
+    await click(page,"testVoice");
+    await page.waitForFunction(()=>window.audioStarts.length===1);
+    const start = await page.evaluate(()=>window.audioStarts[0]);
+    assert.equal(start.offset,pack.cues.preview.start);
+    assert.equal(start.duration,pack.cues.preview.end-pack.cues.preview.start);
+    assert.ok(Math.abs(start.rate-pack.playbackRate)<1e-6);
+  }
+  await click(page,"nav","Today");
+  await click(page,"startAuto");
+  await page.waitForFunction(()=>window.audioStarts.some(s=>s.loop));
+  await click(page,"pauseAuto");
+  await page.evaluate(()=>window.audioStarts.length=0);
+  await click(page,"skipAuto");
+  const next=await page.locator('.autoView[data-paused="true"][data-phase="ready"] [data-code]').first().getAttribute("data-code");
+  assert.deepEqual(await page.evaluate(()=>window.audioStarts),[]);
+  await click(page,"pauseAuto");
+  const offset=audio.voices["yue-m"].cues["move_"+next].start;
+  await page.waitForFunction(offset=>window.audioStarts.some(s=>!s.loop && s.offset===offset),offset);
+  await click(page,"pauseAuto");
+  await click(page,"pauseAuto");
+  await page.waitForFunction(()=>window.audioStarts.filter(s=>s.loop).length===2);
+  assert.equal(await page.evaluate(()=>window.audioStarts.filter(s=>!s.loop).length),1);
+  await click(page,"exitAuto");
+  console.log("PASS offline audio ranges, four decoded studio previews, looping music and one intro after paused skip");
   await click(page, "nav", "Moves");
   await details(page, "E06");
   await playing(page, clip("E06", "female"));

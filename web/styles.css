@@ -2916,13 +2916,14 @@ body.autoMode { padding: var(--sat) 0 var(--sab); }
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 6px;
+  width: min(100%,420px);
 }
 .autoVoice,
 .autoExit {
   min-height: 44px;
-  padding: 6px 18px;
+  padding: 6px clamp(6px,2.4vw,14px);
+  gap: 4px;
   border-radius: var(--r-pill);
   background: var(--surface-2);
   color: var(--muted);

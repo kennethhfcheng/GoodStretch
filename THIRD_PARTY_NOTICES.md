@@ -34,6 +34,12 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 GoodStretch created separate illustrations using Google Gemini image generation on 2026-12-27 and dedicated them to the public domain under CC0 1.0 Universal. They use no anatomy models.
 
+## Audio
+
+GoodStretch generated the original ambient loop (assets/audio/zen-loop.mp3) procedurally with tools/build_audio.py and licenses it under MIT.
+
+GoodStretch synthesized the voice packs (assets/audio/voice-*.mp3) with edge-tts using Microsoft Edge’s online neural speech service. Before commercial redistribution, confirm the applicable Microsoft output terms or rebuild the packs with tools/build_audio.py using authorized synthesis or human recordings.
+
 ## Software
 
 GoodStretch contributors license the original code under MIT. The Android app includes AndroidX Core KTX 1.15.0 and WebKit 1.12.1 by Android Open Source Project contributors, and Kotlin Standard Library by JetBrains s.r.o. and contributors. These libraries use Apache License 2.0 (Apache-2.0). All five licenses are available offline.

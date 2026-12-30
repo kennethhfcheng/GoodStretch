@@ -11,6 +11,7 @@ export function localState(value) {
   if (local.sportPacks === undefined) local.sportPacks = {ski:!!local.skiDate,racket:false};
   local.figure = local.figure === "female" ? "female" : "male";
   if (typeof local.voiceGuidance !== "boolean") local.voiceGuidance = true;
+  if (typeof local.zenMusic !== "boolean") local.zenMusic = true;
   if (!["auto","en","yue"].includes(local.voiceLang)) local.voiceLang = "auto";
   if (!["female","male"].includes(local.voiceGender)) local.voiceGender = "female";
   if (!["auto","light","dark"].includes(local.theme)) local.theme = "auto";

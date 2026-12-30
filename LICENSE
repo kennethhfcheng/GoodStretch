@@ -6,7 +6,9 @@ MIT License
 
 The MIT License below covers original GoodStretch source code, scripts, tests,
 documentation, vector icons, GIFs, JavaScript and JSON, including the original
-code and data under motion/. Third-party components retain their own licenses.
+code and data under motion/ and the original ambient loop assets/audio/zen-loop.mp3.
+Third-party components retain their own licenses. See THIRD_PARTY_NOTICES.md
+for the provenance of the synthesized voice packs.
 
 Copyright (c) 2026 GoodStretch contributors
 
