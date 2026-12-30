@@ -1089,6 +1089,12 @@ section > .row:last-child {
   font-size: 13.5px;
   line-height: 1.4;
 }
+#browserHint .hintActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
 #browserHint button {
   flex-shrink: 0;
   min-height: 32px;
@@ -1097,6 +1103,12 @@ section > .row:last-child {
 }
 body.autoMode #browserHint {
   display: none;
+}
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
 }
 .limitPrompt p:first-child { margin-top: 0; }
 .limitPrompt small { color: var(--fg); }

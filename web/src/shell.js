@@ -1,4 +1,4 @@
-import { shouldShowBrowserHint } from "./core/browser.js";
+import { detectInstallHint } from "./core/browser.js";
 import { db, effects, navigation, practice, replaceState, state } from "./core/context.js";
 import { $, btn, dialog, esc, icon } from "./core/dom.js";
 import { applyLang, t } from "./core/i18n.js";
@@ -22,33 +22,62 @@ import { autoActions, pauseAuto, reconcileAuto, stopAuto, syncAuto } from "./ui/
 import { safetySheet, settingsActions, settingsView } from "./views/settings.js";
 import { jumpMove, todayActions, todayView } from "./views/today.js";
 
-let toastTimer, undo, browserHintDismissed = false;
+let toastTimer, undo, browserHintDismissed = false, installHintDismissed = false, deferredInstallPrompt = null;
 const browserHintKey = "goodstretch_hide_browser_hint";
+const installHintKey = "goodstretch_hide_install_hint";
 function isBrowserHintDismissed() {
   if (browserHintDismissed) return true;
   try { return sessionStorage.getItem(browserHintKey) === "1"; }
+  catch { return false; }
+}
+function isInstallHintDismissed() {
+  if (installHintDismissed) return true;
+  try { return localStorage.getItem(installHintKey) === "1" || sessionStorage.getItem(installHintKey) === "1"; }
   catch { return false; }
 }
 function renderBrowserHint() {
   const el = $("#browserHint");
   if (!el) return;
   const standalone = matchMedia("(display-mode:standalone)").matches || !!navigator.standalone;
-  const hint = shouldShowBrowserHint({
+  const hint = detectInstallHint({
     isAndroidApp: nativeBridge.isAndroid(),
     standalone,
-    dismissed: isBrowserHintDismissed()
+    dismissedInApp: isBrowserHintDismissed(),
+    dismissedInstall: isInstallHintDismissed(),
+    canPromptInstall: !!deferredInstallPrompt
   });
   if (!hint) {
     el.hidden = true;
     el.innerHTML = "";
     return;
   }
-  const msg = hint.browser === "Safari"
-    ? t("In-app browser · Tap ⋯ → Open in Safari to install and keep your progress.")
-    : t("In-app browser · Tap ⋯ → Open in Chrome to install and keep your progress.");
-  el.innerHTML = `<span>${esc(msg)}</span>${btn(esc(t("Dismiss")),"dismissBrowserHint","","ghost")}`;
+  let msg, cta = "", dismissAction = "dismissInstallHint";
+  if (hint.kind === "inapp") {
+    dismissAction = "dismissBrowserHint";
+    msg = hint.browser === "Safari"
+      ? t("In-app browser · Tap ⋯ → Open in Safari to install and keep your progress.")
+      : t("In-app browser · Tap ⋯ → Open in Chrome to install and keep your progress.");
+  } else if (hint.kind === "prompt") {
+    msg = t("Install GoodStretch for offline use and faster launch.");
+    cta = btn(esc(t("Install")),"installPwa","","primary");
+  } else {
+    msg = hint.safari
+      ? t("Install on iPhone · Tap Share → Add to Home Screen for full-screen mode and lasting storage.")
+      : t("Install on iPhone · Tap Share → Add to Home Screen (or open in Safari) to keep your progress.");
+  }
+  el.innerHTML = `<span>${esc(msg)}</span><span class="hintActions">${cta}${btn(esc(t("Dismiss")),dismissAction,"","ghost")}</span>`;
   el.hidden = false;
 }
+window.addEventListener("beforeinstallprompt",e => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  renderBrowserHint();
+});
+window.addEventListener("appinstalled",() => {
+  deferredInstallPrompt = null;
+  renderBrowserHint();
+  toast(t("GoodStretch installed"));
+});
 const views = {Today:todayView,Lift:liftView,Progress:progressView,Moves:movesView,Settings:settingsView};
 const actions = {
   ...autoActions,...stageActions,...sheetActions,...welcomeActions,...todayActions,...liftActions,...progressActions,...movesActions,...settingsActions,
@@ -56,6 +85,22 @@ const actions = {
   dismissBrowserHint() {
     browserHintDismissed = true;
     try { sessionStorage.setItem(browserHintKey,"1"); } catch {}
+    renderBrowserHint();
+  },
+  dismissInstallHint() {
+    installHintDismissed = true;
+    try { localStorage.setItem(installHintKey,"1"); } catch { try { sessionStorage.setItem(installHintKey,"1"); } catch {} }
+    renderBrowserHint();
+  },
+  async installPwa() {
+    const promptEvent = deferredInstallPrompt;
+    if (!promptEvent) return;
+    deferredInstallPrompt = null;
+    try {
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice?.outcome === "accepted") toast(t("GoodStretch installed"));
+    } catch {}
     renderBrowserHint();
   },
   settings() { actions.nav("Settings"); },
@@ -163,7 +208,7 @@ function rollover() {
 }
 document.addEventListener("click",async e => {
   const b = e.target.closest("[data-action]");
-  if (!validSafetyAck(state?.safetyAck) && !["setMode","welcomeLang","dismissBrowserHint"].includes(b?.dataset.action)) return;
+  if (!validSafetyAck(state?.safetyAck) && !["setMode","welcomeLang","dismissBrowserHint","dismissInstallHint","installPwa"].includes(b?.dataset.action)) return;
   if (!b || b.disabled || !Object.hasOwn(actions,b.dataset.action)) return;
   try { await actions[b.dataset.action](b.dataset.value,b); }
   catch (err) { if (err.name !== "AbortError") toast(err.message); }

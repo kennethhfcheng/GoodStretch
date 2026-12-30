@@ -1,4 +1,5 @@
-import { effects, navigation, practice, state } from "../core/context.js";
+import { backupFilename, parseBackup, serializeBackup } from "../core/backup.js";
+import { effects, navigation, practice, replaceState, state } from "../core/context.js";
 import { DATA } from "../core/data.js";
 import { $, btn, copy, dialog, esc, icon } from "../core/dom.js";
 import {
@@ -7,10 +8,11 @@ import {
 } from "../core/i18n.js";
 import { validSafetyAck } from "../core/model.js";
 import { localDay } from "../core/rules.js";
-import { save, savePrefs } from "../core/store.js";
+import { persist, refreshRecords, save, savePrefs } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
+import { closeSheet } from "../ui/sheets.js";
 import { refreshFigure } from "../ui/stage.js";
-import { cancelTimer, startTimer } from "../ui/timers.js";
+import { cancelTimer, cancelTimers, startTimer } from "../ui/timers.js";
 import { decimal, options, units } from "./lift/state.js";
 
 function skiOptions() {
@@ -135,6 +137,9 @@ export function settingsView() {
     <label><input type="checkbox" id="skiPack" aria-controls="skiOptions" ${state.sportPacks?.ski ? "checked" : ""}> ${esc(t("Ski Prep pack"))}</label>
     <div id="skiOptions">${skiOptions()}</div>
     <label><input type="checkbox" id="racketPack" ${state.sportPacks?.racket ? "checked" : ""}> ${esc(t("Racket sports recovery"))}</label>
+    </section><section><h3>${esc(t("Backup & Transfer"))}</h3>
+    <small>${esc(t("All records stay on this device. Export a backup to save to iCloud Drive, Google Drive, or move to a new phone."))}</small>
+    <div class="row wrap">${btn(esc(t("Export backup")),"exportBackup")}${btn(esc(t("Copy JSON")),"copyBackup")}${btn(esc(t("Restore backup")),"openRestore")}</div>
     </section><section><h3>${esc(t("Updates"))}</h3><div id="updateBox">${updateSectionBody()}</div>
     </section><section>
     ${btn(esc(t("Credits"))+icon("ChevronRight"),"about","credits","listRow")}
@@ -244,6 +249,93 @@ export const settingsActions = {
   },
   resetOta() {
     if (!nativeBridge.isAndroid() || !nativeBridge.resetOta()) effects.toast(t("No OTA bundle active"));
+  },
+  async exportBackup() {
+    const json = serializeBackup(state, DATA.appVersion);
+    const filename = backupFilename(localDay());
+    if (nativeBridge.isAndroid()) {
+      nativeBridge.shareText(filename, json);
+      effects.toast(t("Backup exported"));
+      return;
+    }
+    try {
+      if (typeof File === "function" && typeof navigator !== "undefined" && navigator.canShare) {
+        const file = new File([json], filename, { type: "application/json" });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: "GoodStretch Backup" });
+          effects.toast(t("Backup exported"));
+          return;
+        }
+      }
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+    }
+    const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    effects.toast(t("Backup exported"));
+  },
+  async copyBackup() {
+    const json = serializeBackup(state, DATA.appVersion);
+    try {
+      await navigator.clipboard.writeText(json);
+      effects.toast(t("Backup copied"));
+    } catch {
+      effects.toast(t("Could not copy backup"));
+    }
+  },
+  openRestore() {
+    const picker = nativeBridge.isAndroid() ? "" : btn(esc(t("Choose .json file")), "pickBackupFile", "", "wide");
+    effects.sheet(t("Restore backup"), `<p>${esc(t("Choose a GoodStretch backup file or paste backup JSON below. This replaces records on this device."))}</p>
+      ${picker}
+      <label>${esc(t("Paste backup JSON"))}<textarea id="backupJson" rows="5" spellcheck="false" placeholder='{"schema":"goodstretch.backup.v1",...}'></textarea></label>
+      <div class="row wrap">${btn(esc(t("Restore data")), "applyRestore", "", "primary")}${btn(esc(t("Close")), "close", "", "ghost")}</div>`);
+  },
+  async pickBackupFile() {
+    const loadText = text => {
+      const box = $("#backupJson", dialog);
+      if (box) box.value = text;
+      effects.toast(t("Backup loaded — tap Restore data to apply"));
+    };
+    if (typeof window !== "undefined" && typeof window.showOpenFilePicker === "function") {
+      try {
+        const [handle] = await window.showOpenFilePicker({
+          types: [{ description: "JSON", accept: { "application/json": [".json"] } }],
+          multiple: false
+        });
+        loadText(await (await handle.getFile()).text());
+      } catch (err) {
+        if (err?.name !== "AbortError") effects.toast(err.message);
+      }
+      return;
+    }
+    const picker = document.createElement("input");
+    picker.setAttribute("type", "file");
+    picker.accept = ".json,application/json";
+    picker.onchange = async () => {
+      const file = picker.files?.[0];
+      if (!file) return;
+      try { loadText(await file.text()); }
+      catch (err) { effects.toast(err.message); }
+    };
+    picker.click();
+  },
+  async applyRestore() {
+    const raw = $("#backupJson", dialog)?.value || "";
+    const { state: next, counts } = parseBackup(raw, localDay());
+    if (!next.safetyAck && validSafetyAck(state.safetyAck)) next.safetyAck = state.safetyAck;
+    await persist(next, next, true);
+    replaceState(next);
+    refreshRecords();
+    effects.pauseAuto?.();
+    cancelTimers();
+    practice.selection = practice.completed = null;
+    closeSheet();
+    effects.render();
+    effects.toast(t("Backup restored ({events} records, {sets} sets)", counts));
   },
   safety:safetySheet,
   async setMode(mode) {
