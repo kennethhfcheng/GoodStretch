@@ -81,7 +81,24 @@ export async function openDatabase() {
     if (!m?.initialized || !fallback && !flagged(m.latestSafety)) s.storageSafetyHold = true;
     return reconcile(s,m?.latestSafety);
   }
-  const locked = run => navigator.locks?.request ? navigator.locks.request("goodstretch_db",run) : run();
+  let lockStalled = false;
+  const locked = run => {
+    if (lockStalled || !navigator.locks?.request) return run();
+    return new Promise((resolve,reject) => {
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        lockStalled = true;
+        Promise.resolve().then(run).then(resolve,reject);
+      }, 2500);
+      navigator.locks.request("goodstretch_db", () => {
+        if (timedOut) return;
+        clearTimeout(timer);
+        return run();
+      }).then(value => { if (!timedOut) resolve(value); },
+        err => { if (!timedOut) { clearTimeout(timer); reject(err); } });
+    });
+  };
   const generation = () => +localStorage.getItem(genKey) || 0;
   function remember(gen) {
     try { if (gen && gen>generation()) localStorage.setItem(genKey,gen); } catch {}
@@ -126,22 +143,7 @@ export async function openDatabase() {
       tx.onabort = () => settle(reject)(tx.error || Error("Storage transaction aborted"));
     });
   }
-  function read() {
-    if (!navigator.locks?.request) return readLocked();
-    return new Promise((resolve,reject) => {
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        Promise.resolve().then(readLocked).then(resolve,reject);
-      }, 3500);
-      navigator.locks.request("goodstretch_db", () => {
-        if (timedOut) return;
-        clearTimeout(timer);
-        return readLocked();
-      }).then(value => { if (!timedOut) resolve(value); },
-        err => { if (!timedOut) { clearTimeout(timer); reject(err); } });
-    });
-  }
+  function read() { return locked(readLocked); }
   async function readLocked() {
     let raw, fallback;
     try {
