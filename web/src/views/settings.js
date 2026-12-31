@@ -197,7 +197,7 @@ export function changeSetting(e) {
   if (e.target.dataset?.plate) {
     const kg=e.target.dataset.plate;
     if (!e.target.checkValidity()) return e.target.reportValidity();
-    return editPref("plateInventory",current=>({...(current ?? standardPlates),[kg]:+value})).catch(error=>{
+    return editPref("plateInventory",current=>({...(current ?? standardPlates),[kg]:+value}),kg).catch(error=>{
       e.target.value=(state.plateInventory ?? standardPlates)[kg] ?? 0;
       effects.toast(error.message);
     });

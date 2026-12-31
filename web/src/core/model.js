@@ -3,6 +3,9 @@ import { activeRecords, pauseGuidance, shorterRoutine } from "./rules.js";
 export function uid() {
   return globalThis.crypto?.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 }
+// Legacy routines have no media preference. Only explicit consent enables it.
+export const usesYoutube = routine => routine?.useYoutubeInAuto === true;
+
 // Strip obsolete preferences from earlier local databases.
 export function localState(value) {
   if (!value) return value;

@@ -203,7 +203,11 @@ export async function openDatabase() {
         const routines=new Map([...merged.stretchRoutines,...fallback.stretchRoutines].map(r=>[r.id,r]));
         changes.prefs.stretchRoutines=merged.stretchRoutines=[...routines.values()];
         changes.prefs.exerciseNotes=merged.exerciseNotes={...merged.exerciseNotes,...fallback.exerciseNotes};
-        if (fallback.plateInventory) changes.prefs.plateInventory=merged.plateInventory=fallback.plateInventory;
+        if (fallback.plateInventory || fallback.plateEdits===null) {
+          const inventory=fallback.plateEdits && merged.plateInventory
+            ? {...merged.plateInventory,...fallback.plateEdits} : fallback.plateInventory;
+          changes.prefs.plateInventory=merged.plateInventory=inventory;
+        }
 
         // Shared IDs already match one-to-one. Only independent imports need
         // occurrence matching, since identical manual sets may be intentional.
@@ -261,7 +265,7 @@ export async function openDatabase() {
     const guarded = training || guided || replace || flagReview !== undefined;
     const conflict = () => Object.assign(Error("Set has changed. Reopen the day."),{name:"SetConflict"});
     state.figure = state.figure === "female" ? "female" : "male";
-    const {events,sets,fallbackDirty,replacedGen,...prefs} = state;
+    const {events,sets,fallbackDirty,replacedGen,plateEdits,...prefs} = state;
     const mergePrefs = saved => {
       const next = {...(saved || prefs),...changes.prefs};
       if (changes.prefs?.safetyReport && saved?.safetyReport)
@@ -340,6 +344,11 @@ export async function openDatabase() {
           next[key] = [...rows.values()];
         }
       }
+      // An offline editor starts with standard counts, not the primary gym's
+      // inventory. Only an explicit reset (null) replaces the entire map.
+      if (!full && changes.prefs?.plateInventory!==undefined)
+        next.plateEdits=changes.plate && saved.plateEdits!==null
+          ? {...saved.plateEdits,[changes.plate]:next.plateInventory[changes.plate]} : null;
       if (replace) next.replacedGen = next.restoreGen;
       if (!replace) reconcile(next,storedAssessment(durable));
       localStorage.setItem(fallbackKey,JSON.stringify({...next,fallbackDirty:true}));

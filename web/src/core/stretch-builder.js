@@ -1,17 +1,113 @@
 import { DATA } from "./data.js";
+import { t } from "./i18n.js";
 import { prescribedSeconds } from "./prescription.js";
 
 export const stretchBounds = {hold:[5,300],rest:[0,180],sets:[1,5]};
 const sides = new Set("E05 E06 E07 E08 E09 E11 E12 S01 S02 S03 S06 U03".split(" "));
 
+const videoId=/^[\w-]{11}$/;
+const bounded=(v,max)=>typeof v==="string" && v.length<=max;
+const object=v=>v && typeof v==="object" && !Array.isArray(v) && Object.getPrototypeOf(v)===Object.prototype;
+const check=ok=>{ if (!ok) throw Error(t("Invalid routine")); };
+const timestamp=value=>{
+  if (/^\d+$/.test(value)) return +value;
+  const parts=/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(value);
+  check(value && parts);
+  return (+parts[1]||0)*3600+(+parts[2]||0)*60+(+parts[3]||0);
+};
+function videoFields(v) {
+  check(object(v) && typeof v.id==="string" && videoId.test(v.id));
+  const video={id:v.id};
+  for (const k of ["start","end"]) if (v[k]!==undefined) {
+    check(Number.isInteger(v[k]) && v[k]>=0 && v[k]<=43200);
+    video[k]=v[k];
+  }
+  check(v.end===undefined || v.end>(v.start ?? 0));
+  for (const k of ["title","channel"]) if (v[k]!==undefined) {
+    check(bounded(v[k],200));
+    video[k]=v[k];
+  }
+  return video;
+}
+
+export function parseYoutube(input) {
+  if (object(input)) {
+    check((input.url===undefined)!==(input.id===undefined));
+    if (input.url===undefined) return videoFields(input);
+    check(typeof input.url==="string");
+    return videoFields({...parseYoutube(input.url),...input});
+  }
+  check(bounded(input,2048));
+  const text=input.trim();
+  if (videoId.test(text)) return {id:text};
+  let url;
+  try { url=new URL(/^https?:\/\//i.test(text) ? text : "https://"+text); }
+  catch { check(false); }
+  const host=url.hostname.replace(/^www\./,""), q=url.searchParams, path=url.pathname;
+  check(["v","start","end","t"].every(k=>q.getAll(k).length<=1) && !(q.has("start") && q.has("t")));
+  check(!url.username && !url.password && !url.port && !/[\\\s]/.test(text));
+  const youtube=host==="youtube.com" || host==="m.youtube.com";
+  const id=host==="youtu.be" ? path.slice(1) :
+    youtube && path==="/watch" ? q.get("v") :
+    youtube && path.startsWith("/shorts/") ? path.slice(8) :
+    (youtube || host==="youtube-nocookie.com") && path.startsWith("/embed/") ? path.slice(7) : "";
+  const v={id};
+  if (q.has("start") || q.has("t")) v.start=timestamp(q.get("start") ?? q.get("t"));
+  if (q.has("end")) v.end=timestamp(q.get("end"));
+  return videoFields(v);
+}
+
+// Agent shorthand has defaults. Durable records must already be canonical.
+export function cleanMove(m,index,agent=false) {
+  check(object(m));
+  const id=agent && m.id===undefined ? "custom:"+index : m.id;
+  check(typeof id==="string");
+  const move={id};
+  if (!Object.hasOwn(DATA.exercises,id)) {
+    check(/^custom:[\w-]{1,80}$/.test(id) && bounded(m.name,80) && m.name.trim());
+    move.name=m.name.trim();
+    if (m.cue!==undefined) { check(bounded(m.cue,500)); move.cue=m.cue; }
+    if (m.bilateral!==undefined) { check(typeof m.bilateral==="boolean"); move.bilateral=m.bilateral; }
+  }
+  for (const [k,[min,max]] of Object.entries(stretchBounds)) {
+    const n=agent && m[k]===undefined ? {hold:30,rest:15,sets:1}[k] : m[k];
+    check(Number.isInteger(n) && n>=min && n<=max);
+    move[k]=n;
+  }
+  if (m.youtube!==undefined) {
+    check(agent && typeof m.youtube==="string" && m.video===undefined);
+    move.video=parseYoutube(m.youtube);
+  } else if (m.video!==undefined) {
+    check(object(m.video) && (agent || m.video.url===undefined));
+    move.video=agent ? parseYoutube(m.video) : videoFields(m.video);
+  }
+  return move;
+}
+
 export function validMove(m) {
-  return typeof m?.id === "string" && Object.hasOwn(DATA.exercises,m.id) &&
-    Object.entries(stretchBounds).every(([key,[min,max]]) =>
-      Number.isInteger(m[key]) && m[key]>=min && m[key]<=max);
+  try { cleanMove(m); return true; } catch { return false; }
+}
+
+export const routineLimit=32768;
+export function parseAgentRoutine(raw) {
+  if (typeof raw!=="string") raw=JSON.stringify(raw);
+  check(raw && raw.length<=routineLimit && new TextEncoder().encode(raw).length<=routineLimit);
+  let r;
+  try {
+    r=JSON.parse(raw,(k,v)=>{
+      check(!["__proto__","prototype","constructor"].includes(k));
+      return v;
+    });
+  } catch { check(false); }
+  check(object(r) && (r.schema===undefined || r.schema==="goodstretch.routine.v1") &&
+    bounded(r.name,80) && r.name.trim() && Array.isArray(r.moves) && r.moves.length &&
+    (r.useYoutubeInAuto===undefined || typeof r.useYoutubeInAuto==="boolean"));
+  // Only a human can enable playback on a received routine.
+  return {name:r.name.trim(),useYoutubeInAuto:false,moves:r.moves.map((m,i)=>cleanMove(m,i,true))};
 }
 
 export function timedMove(m) {
-  return {...m,rx:`${m.sets} × ${m.hold}s`+(sides.has(m.id) ? "/side" : "")};
+  return {...m,rx:`${m.sets} × ${m.hold}s`+(sides.has(m.id) || m.bilateral ? "/side" : "")};
 }
 
 // Auto previews each move, including the first one.

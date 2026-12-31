@@ -52,12 +52,13 @@ function inventory() {
 // Serve only emitted files under a project subpath, like Pages.
 async function serve() {
   const types = {
-    ".html":"text/html", ".js":"text/javascript", ".json":"application/json",
+    ".html":"text/html", ".css":"text/css", ".js":"text/javascript", ".json":"application/json",
     ".mp3":"audio/mpeg", ".mp4":"video/mp4", ".webp":"image/webp", ".png":"image/png", ".svg":"image/svg+xml"
   };
   const server = createServer((req, res) => {
-    if (!/^\/app\/[\w./-]*$/.test(req.url) || req.url.includes("..")) return res.writeHead(404).end();
-    const name = req.url.slice(5) || "index.html";
+    const path = req.url.split("?")[0];
+    if (!/^\/app\/[\w./-]*$/.test(path) || path.includes("..")) return res.writeHead(404).end();
+    const name = path.slice(5) || "index.html";
     try {
       const bytes = readFileSync(resolve(root, name));
       res.writeHead(200, {"Content-Type":types[extname(name)] || "text/plain"}).end(bytes);

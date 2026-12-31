@@ -1,6 +1,6 @@
 import { effects, practice, state } from "./context.js";
 import { DATA } from "./data.js";
-import { validSafetyAck } from "./model.js";
+import { usesYoutube, validSafetyAck } from "./model.js";
 import { checkInLimit, dailyCard, localDay, planToday, quickCard, quickRoutines, racketCard, skiCard } from "./rules.js";
 import { prescribedSeconds } from "./prescription.js";
 import { stretchSeconds, timedMove } from "./stretch-builder.js";
@@ -64,7 +64,7 @@ export function activeSession() {
     gentle:{src:"lb",title:"Gentle Day · ~8 min",gentle:true}
   };
   const custom = chosen && customRoutine(chosen);
-  const card = custom ? {id,src:"custom",title:custom.name,moves:custom.moves} :
+  const card = custom ? {id,src:"custom",title:custom.name,moves:custom.moves,useYoutubeInAuto:usesYoutube(custom)} :
     (id==="lb-done" && presets[id]) || cards.find(c => c.id === id) || presets[id] ||
     (quickRoutines.some(r=>r.id===id) ? quickCard(id,ctx) : cards[0]);
   const src = card.src;
@@ -74,7 +74,7 @@ export function activeSession() {
   const key = round ? `${baseKey}-r${round}` : baseKey;
   const flexion = state.sensitivity === "flexion" || ctx.latestAssessment?.trigger === "flexion";
   const moves = (card.moves || (gentle ? DATA.gentleDay : week).moves).map(m => {
-    if (custom) return timedMove(m.id==="E03" && flexion ? {...m,id:"E01"} : m);
+    if (custom) return timedMove(m.id==="E03" && flexion ? {...m,id:"E01",video:undefined} : m);
     if (typeof m !== "string" && !(m.id === "E03" && flexion)) return m;
     const code = typeof m === "string" ? m : "E01";
     const ex = DATA.exercises[code];

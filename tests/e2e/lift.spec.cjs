@@ -408,6 +408,7 @@ async function safetyTabs(browser,mode) {
   const browser = await chromium.launch({headless:true,channel});
   try {
     await require("./welcome.cjs")(browser);
+    await require("./agent-routines.cjs")(browser);
     await require("./community.cjs")(browser,acknowledge);
     for (const mode of ["broadcast","storage","foreground","stale"]) await safetyTabs(browser,mode);
     await nativeRoundTrip(browser);

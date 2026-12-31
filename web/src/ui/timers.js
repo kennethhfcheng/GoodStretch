@@ -78,7 +78,7 @@ export async function startTimer(name,seconds,started=Date.now(),meta=null) {
   enableSound();
   if (name === "timer" && meta?.purpose === "hold") {
     voice.unlock();
-    if (meta.moveId) voice.prepare(meta.moveId);
+    if (meta.moveId && !meta.moveId.startsWith("custom:")) voice.prepare(meta.moveId);
   }
   const guided = name === "timer" && (meta?.key?.startsWith("g-") ? "shorter" : "standard");
   await save({training:true,guided});

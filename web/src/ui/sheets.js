@@ -122,6 +122,7 @@ export const sheetActions = {
   help(topic) {
     const {move,variant} = activeSession();
     const ex = DATA.exercises[move.id];
+    if (!ex) return effects.sheet(move.name,esc(move.cue));
     effects.sheet(exName(ex.id),`<p>${copy(rxLabel(move.rx))}</p>`+instructions(ex,topic,variant));
     $('details[open]',dialog)?.scrollIntoView({block:"nearest"});
   },
@@ -132,7 +133,7 @@ export const sheetActions = {
     if (state.sportPacks?.ski) packs.push({id:"ski",title:t("Ski Prep")});
     if (state.sportPacks?.racket) packs.push({id:"tennis",title:t("Racket Sports Recovery")});
     effects.sheet(t("Quick Routines"),`<div class="row wrap">${btn(esc(t("Build by Time & Area")),"buildStretch","","primary")+
-      btn(esc(t("Create routine")),"editStretch")}</div>`+
+      btn(esc(t("Create routine")),"editStretch")+btn(esc(t("Import JSON")),"importRoutine")}</div>`+
       state.stretchRoutines.map(r=>`<div class="row">${row({id:"custom:"+r.id,title:r.name})+btn(esc(t("Edit")),"editStretch",r.id,"chip")}</div>`).join("")+
       quickRoutines.map(r => row({id:r.id,title:routineField(r,"title"),summary:routineField(r,"summary")})).join("")+
       `<h3>${esc(t("Daily Mobility · 30 days"))}</h3>`+row({id:"lb",title:t("Day {n}",{n:state.currentDay})})+row({id:"gentle",title:t("Gentle Day")})+

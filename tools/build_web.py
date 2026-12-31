@@ -128,7 +128,7 @@ def check_bundle(*parts):
 
 def web_bundle_files(root=ROOT):
     """Files shared by the APK and OTA. Only the browser distribution includes sw.js."""
-    return sorted(["index.html", "manifest.json", *ICONS, "notices.js",
+    return sorted(["index.html", "styles.css", "manifest.json", *ICONS, "notices.js",
                    *AUDIO, *locale_paths(root), *motion_assets.paths(root)])
 
 
@@ -149,11 +149,15 @@ def render(target):
     scripts, _ = bundle_scripts()
     styles, _ = esbuild("web/styles.css")
     check_bundle(scripts, styles, (target / "motion/player.js").read_text("utf8"))
+    (target / "styles.css").write_bytes(styles.encode("utf8"))
+    # A previous worker denies newly introduced paths, but passes through
+    # versioned requests. The current worker precaches this exact URL.
+    style_url = "styles.css?v=" + hashlib.sha256(styles.encode("utf8")).hexdigest()[:12]
     site_url = os.environ.get("GOODSTRETCH_SITE_URL", "").strip().rstrip("/")
     og_image = f"{site_url}/icons/social-preview.png" if site_url else "icons/social-preview.png"
     og_url_tag = f'<meta property="og:url" content="{site_url}/">\n' if site_url else ""
     html = (WEB / "index.template.html").read_text("utf8").format(
-        styles=styles, scripts=scripts, data_json=inline_json(data), policy="{policy}",
+        scripts=scripts, style_url=style_url, data_json=inline_json(data), policy="{policy}",
         locale_tags="\n".join(f'<script src="{path}"></script>' for path in locales),
         logo=(target / "icons/logo.svg").read_text("utf8"),
         og_image=og_image, og_url_tag=og_url_tag)
@@ -166,13 +170,13 @@ def render(target):
 
     template = (WEB / "sw.template.js").read_text("utf8")
     digest = hashlib.sha256(template.encode() + version.encode())
-    for path in ["index.html", "manifest.json", "motion/player.js", "motion/LICENSES.txt", *ICONS, "notices.js", *locales, AUDIO[0]]:
+    for path in ["index.html", "styles.css", "manifest.json", "motion/player.js", "motion/LICENSES.txt", *ICONS, "notices.js", *locales, AUDIO[0]]:
         digest.update((target / path).read_bytes())
     audio_digest = hashlib.sha256()
     for path in AUDIO[1:]:
         audio_digest.update(hashlib.sha256((target / path).read_bytes()).digest())
     values = dict(CACHE_NAME="goodstretch-v" + data["appVersion"], SHELL_HASH=digest.hexdigest()[:12],
-                  LOCALE_ASSETS=locales, MOTION_ASSETS=media, AUDIO_ASSETS=AUDIO[1:],
+                  STYLE_URL=style_url, LOCALE_ASSETS=locales, MOTION_ASSETS=media, AUDIO_ASSETS=AUDIO[1:],
                   AUDIO_CACHE="goodstretch-audio-v" + audio_digest.hexdigest()[:16],
                   MOTION_CACHE="goodstretch-motion-v" + version)
     worker = re.sub(r"{{(\w+)}}", lambda m: json.dumps(values[m[1]]), template)

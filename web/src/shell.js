@@ -11,8 +11,8 @@ import { nativeBridge } from "./io/native.js";
 import { closeSheet, dismissSheet, sheet, sheetActions } from "./ui/sheets.js";
 import { showWelcome, welcomeActions } from "./ui/welcome.js";
 import {
-  clearVideo, mountLocalMode, mountStages, pauseEmbeds, refreshFigure,
-  selectFigure, stageActions
+  clearVideo, mountLocalMode, pauseEmbeds, refreshFigure,
+  renderMain, selectFigure, stageActions
 } from "./ui/stage.js";
 import { cancelTimer, cancelTimers, reconcileTimerSession, slot, tickTimers } from "./ui/timers.js";
 import { liftActions, liftView } from "./views/lift/index.js";
@@ -22,7 +22,7 @@ import { progressActions, progressView, scrollGrid } from "./views/progress.js";
 import { autoActions, pauseAuto, reconcileAuto, stopAuto, syncAuto, syncMusic } from "./ui/auto-session.js";
 import { safetySheet, settingsActions, settingsView } from "./views/settings.js";
 import { jumpMove, todayActions, todayView } from "./views/today.js";
-import { stretchActions } from "./views/stretch.js";
+import { routineLink, stretchActions } from "./views/stretch.js";
 
 let toastTimer, undo, browserHintDismissed = false, installHintDismissed = false, deferredInstallPrompt = null;
 const browserHintKey = "goodstretch_hide_browser_hint";
@@ -140,11 +140,11 @@ function applyTheme() {
 
 function render() {
   selectFigure();
-  clearVideo($("main"));
   applyLang();
   applyTheme();
   renderBrowserHint();
   if (!validSafetyAck(state.safetyAck)) {
+    clearVideo($("main"));
     $("main").innerHTML = "";
     if (!dialog.open || !$("#understandSafety")) safetySheet();
     return;
@@ -161,12 +161,12 @@ function render() {
   }
   reconcileAuto();
   document.body.classList.toggle("autoMode",!!practice.auto);
-  $("main").innerHTML = views[navigation.page]();
-  mountStages($("main"));
+  renderMain($("main"),views[navigation.page]());
   if (navigation.page === "Progress") scrollGrid();
   tickTimers();
   syncAuto();
   warmRoutine();
+  if (location.hash) queueMicrotask(routineLink);
 }
 
 function warmRoutine() {
@@ -174,7 +174,7 @@ function warmRoutine() {
   const session = activeSession();
   const moves = session.moves || [];
   const ids = moves.map((_,i) => (i + session.index) % moves.length)
-    .filter(i => !session.checked[i]).map(i => moves[i].id);
+    .filter(i => !session.checked[i]).map(i => moves[i].id).filter(id=>!id.startsWith("custom:"));
   voice.warm(ids,state.zenMusic !== false);
 }
 
@@ -354,6 +354,9 @@ export async function boot() {
   bootStage = "render";
   effects.render();
   bootStage = "welcome";
+  window.addEventListener("hashchange",routineLink);
+  dialog.addEventListener("close",routineLink);
+  routineLink();
   showWelcome();
   bootStage = "ready";
   nativeBridge.confirmAppReady();
@@ -366,7 +369,7 @@ export async function boot() {
 }
 window.__goodstretchHandleBack = () => {
   const activeVid = $(".stageWrap[data-view=video]",dialog.open ? dialog : document);
-  if (activeVid) { mountLocalMode(activeVid); return true; }
+  if (activeVid && !practice.auto) { mountLocalMode(activeVid); return true; }
   if (dialog.open) { dismissSheet(); return true; }
   if (navigation.about) { actions.nav("Settings"); return true; }
   if (practice.auto) { actions.exitAuto(); return true; }

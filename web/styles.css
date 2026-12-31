@@ -531,6 +531,7 @@ section > .row:last-child {
   aspect-ratio: 16/9;
   border: 0;
 }
+.stage.videoActive:has(.stageFallback) { overflow: auto; overflow-wrap: anywhere; }
 .stage iframe {
   border: 0;
   position: absolute;
@@ -595,6 +596,16 @@ section > .row:last-child {
   text-align: center;
   color: var(--fg);
 }
+.cueCard {
+  display: grid;
+  gap: 8px;
+  align-content: safe center;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  height: 100%;
+  padding-bottom: 54px;
+}
+.autoView .cueCard { padding-bottom: 16px; }
 .stageBar {
   display: flex;
   flex-direction: column;
@@ -1776,9 +1787,13 @@ body.resting .fabAdd {
   padding: 0 10px;
   margin: 0 0 6px;
 }
-#stretchRows label, #area {
+#stretchRows fieldset, #stretchRows label, #area {
   min-width: 0;
 }
+.routinePreview, #stretchRows legend, .autoHeading, .exercise h2 { overflow-wrap: anywhere; }
+.routinePreview li { margin-block: 12px; }
+.routinePreview small { display: block; }
+#stretchRows details { margin-block: 8px; }
 #stretchRows label {
   flex: 1;
 }

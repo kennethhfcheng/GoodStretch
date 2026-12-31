@@ -1,7 +1,7 @@
 import { localState, migrateV2, validSafetyAck } from "./model.js";
 import { activeRecords, isWarmup, localDay, planToday } from "./rules.js";
 import { plateSizes, setTags, validRpe } from "./lift-tools.js";
-import { validMove } from "./stretch-builder.js";
+import { cleanMove } from "./stretch-builder.js";
 import { t } from "./i18n.js";
 
 export const BACKUP_SCHEMA = "goodstretch.backup.v1";
@@ -109,9 +109,12 @@ export function parseBackup(raw, fallbackDate = localDay()) {
   clean.stretchRoutines = stretchRoutines.map(r=>{
     if (typeof r?.id!=="string" || !/^[\w-]{1,80}$/.test(r.id) || ids.has(r.id) || FORBIDDEN_KEYS.has(r.id) ||
         typeof r.name!=="string" || !r.name.trim() || r.name.length>80 ||
-        !Array.isArray(r.moves) || !r.moves.length || !r.moves.every(validMove)) throw Error(t("Invalid routine"));
+        r.useYoutubeInAuto!==undefined && typeof r.useYoutubeInAuto!=="boolean" ||
+        !Array.isArray(r.moves) || !r.moves.length) throw Error(t("Invalid routine"));
     ids.add(r.id);
-    return {id:r.id,name:r.name.trim(),moves:r.moves.map(({id,hold,rest,sets})=>({id,hold,rest,sets}))};
+    const routine={id:r.id,name:r.name.trim(),moves:r.moves.map(m=>cleanMove(m))};
+    if (r.useYoutubeInAuto!==undefined) routine.useYoutubeInAuto=r.useYoutubeInAuto;
+    return routine;
   });
   const map = v => v && typeof v==="object" && !Array.isArray(v);
   const {custom,liftQueue,routines} = clean;

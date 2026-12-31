@@ -118,12 +118,12 @@ export function todayView() {
     <section class="player">
       <div class="row spread"><span class="muted">${esc(s.src==="custom" ? t("Custom routine") : t("Day {n} of 30",{n:s.dayNum}))} · ${index+1} / ${moves.length}</span></div>
       <div class="segments">${moves.map((m,i) => btn("","move",i,(checked[i] ? "checked " : "")+(i === index ? "current" : ""),
-        `aria-label="${i+1}. ${esc(exName(m.id))}${checked[i] ? esc(t(", done")) : ""}"`)).join("")}</div>
-      ${stage(move.id,variant,"motion",bilateral ? practice.activeSide : null,move.hold,!complete)}
-      <div class="exercise"><h2>${copy(exName(move.id))}</h2><b class="rx">${compactRx(move)}</b></div>
-      <div class="cueArea"><p class="cue">${copy(exField(ex,"cueShort"))}</p></div>
+        `aria-label="${i+1}. ${esc(m.name || exName(m.id))}${checked[i] ? esc(t(", done")) : ""}"`)).join("")}</div>
+      ${stage(move.id,variant,"motion",bilateral ? practice.activeSide : null,move.hold,!complete,move)}
+      <div class="exercise"><h2>${esc(move.name || exName(move.id))}</h2><b class="rx">${compactRx(move)}</b></div>
+      ${ex ? `<div class="cueArea"><p class="cue">${copy(exField(ex,"cueShort"))}</p></div>` : ""}
       <div class="row spread wrap" style="margin:4px 0 4px">
-        <div class="row tools" style="margin:0">${["How to","Make it easier"].map(k => btn(esc(t(k)),"help",k,"link")).join("")}</div>
+        <div class="row tools" style="margin:0">${ex ? ["How to","Make it easier"].map(k => btn(esc(t(k)),"help",k,"link")).join("") : ""}</div>
         ${sideBar}
       </div>
       <div class="row timers">

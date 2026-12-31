@@ -81,13 +81,13 @@ export function savePrefs(...keys) {
 
 // Apply just the edited item against the latest durable preference. Publish only after commit.
 export const sharedPrefs = ["stretchRoutines","exerciseNotes","plateInventory"];
-export function editPref(key,update) {
+export function editPref(key,update,plate) {
   const gen=state.restoreGen;
   return enqueueWrite(async ()=>{
     const prefs={};
     const edit=saved=>{ prefs[key]=update(saved[key]); };
     edit(state);
-    await commitState(state,{prefs,edit},false,gen);
+    await commitState(state,{prefs,edit,plate},false,gen);
     Object.assign(state,prefs);
   });
 }

@@ -25,6 +25,29 @@ async function preview(app,csv=raw) {
 }
 const plate=(app,kg,value)=>app.changeSetting({target:{dataset:{plate:String(kg)},value,checkValidity:()=>true}});
 
+test("Offline plate edits only replace explicitly edited denominations across two reopens",async()=>{
+  const storage=recoveryStorage(), indexedDB=memoryIDB(migrateV2());
+  const {app:primary}=await openTab({storage,indexedDB});
+  await plate(primary,10,"4");
+  await plate(primary,25,"0");
+  const {app:offline}=await openTab({storage});
+  await plate(offline,20,"2");
+  for (let i=0;i<2;i++) {
+    const {app}=await openTab({storage,indexedDB});
+    const counts=app.state.plateInventory;
+    assert.deepEqual([counts[10],counts[25],counts[20]],[4,0,2]);
+  }
+});
+
+test("Custom exercise names cannot create an unrestorable prototype key",()=>{
+  const app=client();
+  for (const name of ["constructor"," prototype ","__proto__"]) {
+    app.document.value=name;
+    assert.throws(()=>app.liftActions.saveCustom(),/unique exercise/);
+  }
+  assert.deepEqual(app.state.custom,[]);
+});
+
 test("Editing the selected routine follows the new ID and resets guidance in this tab",async()=>{
   const app=client({initial:{stretchRoutines:[routine]}});
   app.todayActions.choose("custom:r1");

@@ -11,6 +11,7 @@ const ASSETS = [
   "notices.js", "motion/player.js", "motion/manifest.json", "motion/LICENSES.txt",
   "./",
   "./index.html",
+  {{STYLE_URL}},
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/logo.svg",
@@ -90,7 +91,8 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   // Leave external requests to the browser
-  if (event.request.method !== "GET" || url.origin !== self.location.origin || url.search) return;
+  if (event.request.method !== "GET" || url.origin !== self.location.origin ||
+      url.search && url.href!==new URL({{STYLE_URL}}, self.registration.scope).href) return;
   if (!url.href.startsWith(self.registration.scope)) return;
   const path = url.href.slice(self.registration.scope.length);
   const audio = AUDIO_ASSETS.includes(path);

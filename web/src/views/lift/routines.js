@@ -39,7 +39,8 @@ export const routineActions = {
     guardLift();
     const exercise = name || $("#customName").value.trim(), rest = +$("#customRest").value;
     const increment = $("#customStep").value ? decimal($("#customStep").value) : null;
-    if (!name && (!exercise || liftLibrary().some(s => s.exercise.toLowerCase()===exercise.toLowerCase()))) throw Error(t("Choose a unique exercise name"));
+    if (["__proto__","constructor","prototype"].includes(exercise.trim()) ||
+        !name && (!exercise || liftLibrary().some(s => s.exercise.toLowerCase()===exercise.toLowerCase()))) throw Error(t("Choose a unique exercise name"));
     if (!Number.isInteger(rest) || rest<0 || rest>3600 || increment!=null && !(Number.isFinite(increment) && increment>0)) throw Error(t("Use 0–3600 seconds and a positive increment."));
     const tags = [...new Set([...liftTags(exercise),...Array.from(dialog.querySelectorAll("[name=tag]:checked"),x => x.value)])];
     const prior = name ? currentExercise() : {category:$("#customCategory").value,timed:$("#customType").value==="Cardio"};

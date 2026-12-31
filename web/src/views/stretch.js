@@ -1,11 +1,11 @@
 import { effects, practice, state } from "../core/context.js";
 import { $, btn, dialog, esc, icon } from "../core/dom.js";
 import { exName, t } from "../core/i18n.js";
-import { uid } from "../core/model.js";
+import { uid, usesYoutube } from "../core/model.js";
 import { canChooseSessions } from "../core/session.js";
 import { DATA } from "../core/data.js";
 import { context, editPref } from "../core/store.js";
-import { generateRoutine, stretchBounds, stretchSeconds, timedMove, validMove } from "../core/stretch-builder.js";
+import { cleanMove, generateRoutine, parseAgentRoutine, parseYoutube, routineLimit, stretchBounds, stretchSeconds, timedMove } from "../core/stretch-builder.js";
 import { sheetActions } from "../ui/sheets.js";
 import { findMoves } from "./moves.js";
 import { compactRx, todayActions } from "./today.js";
@@ -13,9 +13,56 @@ import { compactRx, todayActions } from "./today.js";
 const areas = {full:"Full body",desk:"Neck & shoulders",back:"Back muscles",hips:"Legs & hips"};
 const fields = {hold:"Hold (s)",rest:"Rest (s)",sets:"Sets"};
 const label = key=>esc(t(key));
-const summary = moves=>esc(t("{n} moves · ~{minutes} min",{n:moves.length,minutes:Math.round(stretchSeconds(moves)/60)}));
+const summary = moves=>esc(t("{n} moves · ~{minutes} min",{n:moves.length,minutes:Math.max(1,Math.round(stretchSeconds(moves)/60))}));
 const title = name=>`<label>${label("Routine name")}<input id="stretchName" maxlength="80" required value="${esc(name)}"></label>`;
 let draft, saving;
+const optIn=(on=false)=>`<label class="row"><input type="checkbox" id="youtubeAuto" ${on ? "checked" : ""}>${label("Use YouTube video & audio in Auto mode")}</label>`;
+const enabled=()=>$("#youtubeAuto")?.checked===true;
+
+function preview(raw) {
+  if (!canChooseSessions()) return effects.navigate("Today");
+  draft=parseAgentRoutine(raw);
+  effects.sheet(t("Import Routine Preview"),`<div class="routinePreview"><h3>${esc(draft.name)}</h3>${summary(draft.moves)}
+    <ol>${draft.moves.map(m=>{
+      const type=DATA.exercises[m.id] ? "3D motion" : m.video ? "YouTube" : "Timer only";
+      const video=m.video || DATA.exercises[m.id]?.video;
+      return `<li><b>${esc(m.name || exName(m.id))}</b> · ${label(type)}<br>${compactRx(timedMove(m))} · ${esc(t("Rest {n}s",{n:m.rest}))}
+        ${m.cue ? `<div>${esc(m.cue)}</div>` : ""}
+        ${video ? `<small>YouTube · ${esc(video.title || video.id)} ${esc(video.channel)}</small>` : ""}</li>`;
+    }).join("")}</ol></div>${optIn()}
+    <div class="row wrap">${btn(label("Save & Open"),"acceptRoutine","save","primary")+btn(label("Start Now"),"acceptRoutine")}</div>`);
+}
+
+export function routineLink() {
+  if (!location.hash?.startsWith("#routine=") || dialog.open || !state || !canChooseSessions()) return;
+  const token=location.hash.slice(9);
+  history.replaceState(history.state,"",location.href.split("#")[0]);
+  try {
+    if (token.length>Math.ceil(routineLimit*4/3) || !/^[\w-]+$/.test(token)) throw Error();
+    const data=atob(token.replaceAll("-","+").replaceAll("_","/"));
+    effects.pauseAuto();
+    preview(new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(data,c=>c.charCodeAt(0))));
+  } catch { effects.toast(t("Invalid routine")); }
+}
+
+function editedMove(m) {
+  const {link,start,end,...move}=m;
+  if (link!==undefined) {
+    delete move.video;
+    if (link.trim()) move.video=parseYoutube(link);
+  }
+  if (start!==undefined || end!==undefined) {
+    if (!move.video && (start || end)) throw Error(t("Invalid routine"));
+    if (move.video) {
+      move.video={...move.video};
+      for (const [k,n] of Object.entries({start,end})) {
+        if (n==="") delete move.video[k];
+        else if (n!==undefined) move.video[k]=+n;
+      }
+    }
+  }
+  return cleanMove(move);
+}
 
 function generate() {
   const area = $("#area").value, minutes = +$("#minutes").value;
@@ -36,19 +83,29 @@ function editor() {
   $("#stretchRows").innerHTML = draft.moves.map((m,i)=>{
     const tool = (key,text,dir,disabled)=>btn(icon(key),"sortStretch",i+":"+dir,"chip",
       `aria-label="${label(text)}" ${disabled ? "disabled" : ""}`);
-    return `<fieldset><legend>${i+1}. ${esc(exName(m.id))}</legend>
+    const input=(key,text,value,attrs="")=>`<label>${label(text)}<input data-step="${i}" data-field="${key}" value="${esc(value)}" ${attrs}></label>`;
+    const time='type="number" min="0" max="43200" inputmode="numeric"';
+    return `<fieldset><legend>${i+1}. ${esc(m.name || (DATA.exercises[m.id] ? exName(m.id) : t("Custom move")))}</legend>
+      ${DATA.exercises[m.id] ? "" : input("name","Name",m.name,'required maxlength="80"')+input("cue","Cue",m.cue,'maxlength="500"')+
+        `<label class="row"><input type="checkbox" data-step="${i}" data-field="bilateral" ${m.bilateral ? "checked" : ""}>${label("Bilateral")}</label>`}
       <div class="row">${Object.entries(stretchBounds).map(([key,[min,max]])=>
         `<label>${label(fields[key])}<input type="number" inputmode="numeric" data-step="${i}" data-field="${key}" required min="${min}" max="${max}" value="${m[key] ?? ""}"></label>`).join("")}</div>
+      <details ${m.video || m.link || !DATA.exercises[m.id] ? "open" : ""}><summary>YouTube</summary>
+      ${input("link","YouTube URL or ID",m.link ?? m.video?.id,'maxlength="2048"')}
+      <div class="row">${input("start","Start (s)",m.start ?? m.video?.start,time)+input("end","End (s)",m.end ?? m.video?.end,time)}</div></details>
       <div class="row">${tool("Up","Move Up",-1,!i)+tool("Down","Move Down",1,i===draft.moves.length-1)+tool("Close","Remove",0)}</div></fieldset>`;
   }).join("");
 }
 document.addEventListener("input",({target:e})=>{
   if (e.id==="findStretch") choices(e.value);
-  if (e.dataset.step!=null) draft.moves[e.dataset.step][e.dataset.field]=e.value ? e.valueAsNumber : null;
+  if (e.dataset.step!=null) {
+    const key=e.dataset.field;
+    draft.moves[e.dataset.step][key]=key==="bilateral" ? e.checked : Object.hasOwn(stretchBounds,key) ? (e.value ? e.valueAsNumber : null) : e.value;
+  }
   if (e.id==="area" || e.id==="minutes") generate();
 });
 
-async function persist(routine) {
+async function persist(routine,open=false) {
   if (saving) return;
   saving=true;
   const id=draft.id;
@@ -58,6 +115,7 @@ async function persist(routine) {
       return list.filter(r=>r.id!==id).concat(routine || []);
     });
   } finally { saving=false; }
+  if (open) return canChooseSessions() ? todayActions.choose("custom:"+routine.id) : effects.navigate("Today");
   if (routine && practice.selection==="custom:"+id) {
     practice.selection="custom:"+routine.id;
     practice.completed=null;
@@ -69,6 +127,44 @@ async function persist(routine) {
 }
 
 export const stretchActions = {
+  importRoutine() {
+    effects.sheet(t("Import JSON"),`<label>${label("Paste routine JSON")}<textarea id="routineJson" maxlength="${routineLimit}" rows="6"></textarea></label>
+      <div class="row wrap">${btn(label("Choose .json file"),"pickRoutine")+btn(label("Preview import"),"previewRoutine","","primary")}</div>`);
+  },
+  pickRoutine() {
+    const input=document.createElement("input"), box=$("#routineJson");
+    Object.assign(input,{type:"file",accept:".json,application/json"});
+    input.onchange=async ()=>{
+      const file=input.files[0];
+      if (!file) return;
+      try {
+        if (file.size>routineLimit) throw Error();
+        const text=await file.text();
+        if (box.isConnected) preview(text);
+      } catch { effects.toast(t("Invalid routine")); }
+    };
+    input.click();
+  },
+  previewRoutine() { preview($("#routineJson").value); },
+  acceptRoutine(mode) {
+    if (!canChooseSessions()) return effects.navigate("Today");
+    const r={...draft,id:uid(),useYoutubeInAuto:enabled()};
+    if (mode==="save") return persist(r,true);
+    practice.generated=r;
+    todayActions.choose("custom:"+r.id);
+  },
+  async shareRoutine(id) {
+    const saved=state.stretchRoutines.find(r=>r.id===id);
+    if (!saved) throw Error(t("This routine is no longer available."));
+    const {name,moves}=saved;
+    const json=JSON.stringify({schema:"goodstretch.routine.v1",name,moves});
+    const bytes=new TextEncoder().encode(json);
+    if (bytes.length>routineLimit) throw Error(t("Routine exceeds 32 KB"));
+    const token=btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+    const text=location.protocol==="file:" ? json : location.origin+location.pathname+"#routine="+token;
+    try { await navigator.clipboard.writeText(text); effects.toast(t("Routine copied")); }
+    catch { effects.sheet(t("Share / Copy link"),`<textarea readonly rows="6">${esc(text)}</textarea>`); }
+  },
   buildStretch() {
     effects.sheet(t("Build by Time & Area"),`<div class="two">
       <label>${label("Area")}<select id="area">${Object.entries(areas).map(([id,name])=>`<option value="${id}">${label(name)}</option>`).join("")}</select></label>
@@ -84,9 +180,10 @@ export const stretchActions = {
   editStretch(id) {
     const r = state.stretchRoutines.find(r=>r.id===id);
     draft = r ? {...r,moves:r.moves.map(m=>({...m}))} : {moves:[],name:""};
-    effects.sheet(t("Custom routine"),title(draft.name)+`<div id="stretchRows"></div>
+    effects.sheet(t("Custom routine"),title(draft.name)+optIn(usesYoutube(draft))+`<div id="stretchRows"></div>
+      ${btn(label("+ Add custom / YouTube move"),"addStretch","","wide")}
       <div class="row wrap">${btn(label("Save"),"saveStretch","","primary")+
-        (r ? btn(label("DELETE"),"deleteStretch","","deleteSet") : "")}</div>
+        (r ? btn(label("Share / Copy link"),"shareRoutine",id)+btn(label("DELETE"),"deleteStretch","","deleteSet") : "")}</div>
       <label>${label("Find a move")}<input type="search" id="findStretch"></label>
       <div id="stretchChoices" class="pickerList"></div>`);
     editor();
@@ -94,7 +191,8 @@ export const stretchActions = {
   },
   addStretch(id) {
     const ex = DATA.exercises[id];
-    draft.moves.push({id,hold:ex.defaultHold>10 ? ex.defaultHold : 30,rest:ex.defaultRest,sets:1});
+    draft.moves.push(ex ? {id,hold:ex.defaultHold>10 ? ex.defaultHold : 30,rest:ex.defaultRest,sets:1} :
+      {id:"custom:"+uid(),name:"",hold:30,rest:15,sets:1});
     editor();
     $("#stretchRows").lastElementChild.scrollIntoView({block:"nearest"});
   },
@@ -108,9 +206,9 @@ export const stretchActions = {
     const invalid = $("input:invalid",dialog);
     if (invalid) return invalid.reportValidity();
     const name = $("#stretchName").value.trim();
-    if (!name || !draft.moves.length || !draft.moves.every(validMove)) throw Error(t("Name the routine and add a move."));
+    if (!name || !draft.moves.length) throw Error(t("Name the routine and add a move."));
     // New prescriptions cannot inherit completion marks from an earlier edit.
-    return persist({id:uid(),name,moves:draft.moves});
+    return persist({id:uid(),name,moves:draft.moves.map(editedMove),useYoutubeInAuto:enabled()});
   },
   deleteStretch(confirm) {
     if (confirm) return persist();
