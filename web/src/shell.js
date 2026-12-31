@@ -4,8 +4,8 @@ import { $, btn, dialog, esc, icon } from "./core/dom.js";
 import { applyLang, t } from "./core/i18n.js";
 import { uid, validSafetyAck } from "./core/model.js";
 import { localDay, offsetDay, planToday } from "./core/rules.js";
-import { activeSession, canChooseSessions, motion } from "./core/session.js";
-import { context, enqueueWrite, loadStore, refreshRecords, savePrefs } from "./core/store.js";
+import { activeSession, canChooseSessions, motion, reconcileRoutine } from "./core/session.js";
+import { context, enqueueWrite, loadStore, refreshRecords, savePrefs, sharedPrefs } from "./core/store.js";
 import { voice } from "./io/voice.js";
 import { nativeBridge } from "./io/native.js";
 import { closeSheet, dismissSheet, sheet, sheetActions } from "./ui/sheets.js";
@@ -209,6 +209,7 @@ function rollover() {
     savePrefs("workoutClock");
   }
   stopAuto();
+  practice.missing=false;
   practice.completed = null;
   state.lastDate = localDay();
   refreshRecords();
@@ -235,7 +236,7 @@ document.addEventListener("keydown",e => {
   const key = e.key.toLowerCase();
   if (key === "arrowright" || key === "arrowleft") jumpMove(key === "arrowright" ? 1 : -1);
   if (key === " " && !e.target.matches("button")) { e.preventDefault(); $("#timer").click(); }
-  if (key === "c" && !e.repeat) actions.done().catch(err => toast(err.message));
+  if (key === "c" && !e.repeat) actions.done($('[data-action="done"]')?.dataset.value).catch(err => toast(err.message));
 });
 const tabKey = "goodstretch_v4";
 let channel;
@@ -262,9 +263,11 @@ export async function refreshDurable() {
   if (dialog.open && $("#dailyWelcome") && state.lastWelcomeDate===localDay()) closeSheet();
   if (previous.figure!==saved.figure) refreshFigure();
   const plan = planToday(context())[0], locked = plan.id === "safety";
+  const removed = reconcileRoutine();
   const resetGuidance = modeChanged || !!priorPlan.caution !== !!plan.caution ||
     (priorPlan.id !== plan.id && (!priorPlan.src || !plan.src));
   if (restored || locked || resetGuidance) {
+    if (restored) practice.missing=false;
     stopAuto();
     practice.completed = null;
     if (restored) {
@@ -282,13 +285,16 @@ export async function refreshDurable() {
   if (musicChanged) syncMusic();
   if (previous.voiceGuidance!==saved.voiceGuidance || previous.voiceLang!==saved.voiceLang ||
       previous.voiceGender!==saved.voiceGender || previous.lang!==saved.lang) voice.stop();
-  const changed = musicChanged || previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
+  const prefsChanged = sharedPrefs.some(k=>JSON.stringify(previous[k])!==JSON.stringify(saved[k]));
+  if (prefsChanged && dialog.open && $('[data-action="buildStretch"]',dialog)) sheetActions.sessions();
+  const changed = prefsChanged ||
+    musicChanged || previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
     previous.sportPacks?.ski!==saved.sportPacks?.ski || previous.sportPacks?.racket!==saved.sportPacks?.racket ||
     previous.theme!==saved.theme || previous.lang!==saved.lang || previous.voiceGuidance!==saved.voiceGuidance || previous.voiceLang!==saved.voiceLang || previous.voiceGender!==saved.voiceGender || previous.limitDecision?.choice!==saved.limitDecision?.choice ||
     JSON.stringify(previous.safetyReport)!==JSON.stringify(saved.safetyReport);
   if (previous.lang!==saved.lang) applyLang();
   if (previous.theme!==saved.theme) applyTheme();
-  if (restored || resetGuidance || locked || changed && !lift.editingSet && !document.activeElement?.matches("input,textarea,select")) effects.render();
+  if (removed || restored || resetGuidance || locked || changed && !lift.editingSet && !document.activeElement?.matches("input,textarea,select")) effects.render();
 }
 
 function watchTabs() {
@@ -370,6 +376,7 @@ window.__goodstretchHandleBack = () => {
 };
 
 Object.assign(effects, {
+  cancelGuidance() { stopAuto(); cancelTimer("timer"); },
   render, toast, showStorageWarning, sheet, pauseAuto, navigate: actions.nav,
   refreshDurable, notifyTabs, rollover
 });

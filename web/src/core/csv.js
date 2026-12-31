@@ -61,7 +61,18 @@ function csvDate(value) {
 }
 
 const number = value=>!value ? null : /^(?:\d+\.?\d*|\.\d+)$/.test(value) && Number.isFinite(+value) ? +value : NaN;
-const signature = s=>JSON.stringify([s.date,s.exercise,Math.round((s.weightKg||0)*1000),s.reps||0,warm(s),s.seconds||0,s.notes||""]);
+const milli = n=>Math.round((n||0)*1000);
+export const signature = s=>JSON.stringify([s.date,s.exercise,milli(s.weightKg),s.reps||0,warm(s),s.seconds||0,s.notes||"",
+  milli(s.distance),s.distanceUnit||"",milli(s.calories),s.rpe??null,s.tag||""]);
+
+export function occurrences(sets) {
+  const counts = new Map();
+  for (const s of sets) {
+    const key=signature(s);
+    counts.set(key,(counts.get(key)||0)+1);
+  }
+  return counts;
+}
 
 export function parseImportCsv(text,{existing=[],unit="kg"}={}) {
   const [columns=[],...rows] = parseCsv(text);
@@ -72,11 +83,7 @@ export function parseImportCsv(text,{existing=[],unit="kg"}={}) {
       has("warmup") && has("unit") ? "GoodStretch" : "FitNotes" : "";
   if (!format || !["reps","time","seconds","durationseconds","distance","distancekm","distancemiles"].some(has))
     throw Error("Unsupported CSV format");
-  const counts = new Map(), sets = [], names = new Set();
-  for (const s of existing) {
-    const key=signature(s);
-    counts.set(key,(counts.get(key)||0)+1);
-  }
+  const counts = occurrences(existing), sets = [], names = new Set();
   let duplicates=0, invalid=0, first="", last="";
   for (const row of rows) {
     if (row.length!==keys.length) { invalid++; continue; }
@@ -90,7 +97,7 @@ export function parseImportCsv(text,{existing=[],unit="kg"}={}) {
     const weightKey=keys.find(k=>/^weight(kgs?|lbs?)?$/.test(k) && get(k));
     const weight=weightKey ? number(get(weightKey)) : null, reps=number(get("reps"));
     const u=(get("unit","weightunit") || weightKey?.slice(6) || unit).toLowerCase();
-    const seconds=elapsedSeconds(get("seconds","durationseconds","time"));
+    const seconds=elapsedSeconds(get("seconds","durationseconds","time").replace(/^(\d+)\.0+$/,"$1"));
     const distance=number(get("distancekm","distancemiles","distance")), calories=number(get("calories"));
     const distanceUnit=get("distancekm") ? "km" : get("distancemiles") ? "mi" : get("distanceunit").toLowerCase();
     const kind=get("settype","tag").toLowerCase();

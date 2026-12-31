@@ -253,7 +253,7 @@ export async function openDatabase() {
         next.safetyReport = latestCheckIn(saved.safetyReport,next.safetyReport);
       return localState(next);
     };
-    function check(saved,history,original) {
+    function check(saved,history,original,storedSets) {
       const gen = saved?.restoreGen ?? generation();
       if ((!replace || replacedGen) && (gen !== expectedRestoreGen ||
           saved?.restoreId && saved.restoreId !== (replacedGen && replace ? priorId : state.restoreId)))
@@ -301,17 +301,21 @@ export async function openDatabase() {
         throw Object.assign(Error("Safety alert active"),{name:"SafetyAlert"});
       // A second tab may finish the same move while this tab is counting down.
       const move = guided && changes.events?.find(e=>e.k==="move" && e.meta?.key);
+      if (move?.meta?.routineId && !saved?.stretchRoutines?.some(r=>r.id===move.meta.routineId))
+        throw Object.assign(Error("Routine removed"),{name:"AbortError"});
       if (move && activeRecords(history || [],[]).events.some(e=>e.k==="move" && e.date===move.date &&
           e.src===move.src && e.meta?.key===move.meta.key && e.meta.index===move.meta.index && e.ref===move.ref))
         throw Object.assign(Error("Move already recorded"),{name:"AbortError"});
       if (sourceId != null && (!original || history.some(e => e.k==="delete" && e.ref===sourceId))) throw conflict();
+      if (saved) changes.edit?.(saved);
+      changes.checkImport?.(saved || prefs,history,storedSets);
     }
     if (!db) {
       const prior = JSON.parse(localStorage.getItem(fallbackKey));
       if (!prior && full && !replace) state.restoreGen = expectedRestoreGen = Math.max(generation(),expectedRestoreGen);
       const durable = fallbackState(prior);
       if (!prior && full && !replace && !state.restoreId) state.restoreId = durable.restoreId;
-      check(durable,durable.events,sourceId != null && durable.sets.some(s => s.id === sourceId));
+      check(durable,durable.events,sourceId != null && durable.sets.some(s => s.id === sourceId),durable.sets);
       const saved = !full && durable;
       const next = full ? state : mergePrefs(saved);
       if (saved) {
@@ -335,12 +339,13 @@ export async function openDatabase() {
     // IDB executes these reads in order, under the same lock as the writes below.
     const history = (guarded || sourceId != null) && tx.objectStore("events").getAll();
     const original = sourceId != null && tx.objectStore("sets").get(sourceId);
+    const storedSets = changes.checkImport && tx.objectStore("sets").getAll();
     const kv = tx.objectStore("kv"), prior = kv.get("state");
     let failure;
     prior.onsuccess = () => {
       try {
         const saved = prior.result?.value;
-        check(saved,history?.result,original?.result);
+        check(saved,history?.result,original?.result,storedSets?.result);
         write(saved);
       } catch (error) { failure = error; tx.abort(); }
     };

@@ -193,13 +193,13 @@ export function aggregateDays(events = [], sets = [], filter = "All") {
   for (const r of [...live.events,...live.sets]) {
     if (activityDate(r.date,ceiling) && r.date < debtFrom && !/^(v2:|(?:log:)?(?:fit|csv):)/.test(r.id)) debtFrom = r.date;
   }
-  const categories = {lb:"Back",mobility:"Back",posture:"Desk",ski:"Ski",lift:"Lift",recovery:"Back"};
+  const categories = {lb:"Back",mobility:"Back",custom:"Back",posture:"Desk",ski:"Ski",lift:"Lift",recovery:"Back"};
   for (const e of live.events) {
     if (!activityDate(e.date,ceiling) || e.k === "set") continue;
     const day = get(e.date);
     if (coversAxial(e)) day.recovery = true;
     if (e.k==="session") {
-      if (e.src==="lb" || e.src==="mobility" || day.recovery) day.mobility = true;
+      if (e.src==="lb" || e.src==="mobility" || e.src==="custom" || day.recovery) day.mobility = true;
       if (e.src==="posture") day.desk = true;
       if (e.src==="ski") day.ski = (day.ski || 0)+1;
     }

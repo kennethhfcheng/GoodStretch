@@ -8,7 +8,7 @@ import { nativeBridge } from "../../io/native.js";
 import { closeSheet } from "../../ui/sheets.js";
 import { enableSound, playPrChime, startTimer } from "../../ui/timers.js";
 import { currentExercise, daySets, decimal, groupFor, guardLift, lift } from "./state.js";
-import { cardioFields, draftKey, liftDraft, strengthFields, updateMeter } from "./track.js";
+import { cardioFields, draftKey, liftDraft, strengthFields, timedEditor, updateMeter } from "./track.js";
 
 let savingLift = false;
 function nextSet(fields,ex,day = lift.date) {
@@ -24,8 +24,20 @@ async function saveTrack(remove=false,warmup) {
   const ex = currentExercise(), key = draftKey(), d = liftDraft(ex);
   const old = lift.editingSet && daySets().find(s => s.id===lift.editingSet && s.exercise===ex.exercise);
   if ((lift.editingSet || remove) && !old) throw Error(t("Set has changed. Reopen the day."));
-  const fields = remove ? null : warmup || {...(ex.timed ? cardioFields(d) : strengthFields(d)),notes:d.notes || "",
-    warmup:!!d.warmup,type:d.warmup ? "W" : "working",rpe:+d.rpe || undefined,tag:d.tag || undefined};
+  const timed=timedEditor(ex,old);
+  const fields = remove ? null : warmup || {...(timed ? cardioFields(d) : strengthFields(d)),notes:d.notes || ""};
+  if (fields && !warmup) {
+    if (!timed) Object.assign(fields,{warmup:!!d.warmup,type:d.warmup ? "W" : "working",rpe:+d.rpe || undefined,tag:d.tag || undefined});
+    // replaceSet merges patches. Leave dimensions outside this editor untouched.
+    if (old && timed) {
+      delete fields.weightKg;
+      delete fields.reps;
+      if (!fields.distance && !old.distance) delete fields.distance;
+      if (!fields.distanceUnit && !old.distanceUnit) delete fields.distanceUnit;
+      if (!fields.seconds && !old.seconds) delete fields.seconds;
+      if (fields.calories==null && old.calories==null) delete fields.calories;
+    } else if (old) delete fields.seconds;
+  }
   const prefs = {drafts:{...state.drafts}};
   if (!old && fields?.warmup) prefs.drafts[key] = {...d,prefill:false,warmup:false,rpe:null};
   else delete prefs.drafts[key]; // Edits have their own key, separate from the working draft.

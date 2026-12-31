@@ -1,5 +1,11 @@
 {
   "strings": {
+    "This routine is no longer available.": "此伸展流程已無法使用。",
+    "Backup file is too large (max 16 MB)": "備份檔案過大（上限 16 MB）",
+    "Sharing failed. Copy the text below.": "分享失敗。請複製以下文字。",
+    "Exercise count": "動作數",
+    "{sets} × {n}s": "{sets} 組 × {n} 秒",
+    "{sets} × {n}s/side": "{sets} 組 × {n} 秒/側",
     "Custom routine": "自訂伸展流程",
     "Create routine": "建立伸展流程",
     "Build by Time & Area": "按時間與部位編排",

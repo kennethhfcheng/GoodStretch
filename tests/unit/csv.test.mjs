@@ -96,7 +96,7 @@ test("Settings previews without mutation, confirms via logSets, preserves check-
   const box={value:"Date,Exercise,Weight (kgs),Reps\n2025-01-01,New lift,40,10\n2025-01-01,New lift,40,10"}, preview={};
   app.document.querySelector=sel=>({"#csvText":box,"#csvPreview":preview,"#csvUnit":{value:"lbs"}}[sel] || app.document);
   await app.settingsActions.previewCsv();
-  assert.match(preview.innerHTML,/FitNotes.*Sets to import <b>2.*Exercises <b>1/);
+  assert.match(preview.innerHTML,/FitNotes.*Sets to import <b>2.*Exercise count <b>1/);
   assert.equal(app.live.sets.length,0);
   await app.settingsActions.previewCsv("yes",{});
   assert.equal(app.live.sets.length,2);

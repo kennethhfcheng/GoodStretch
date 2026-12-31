@@ -95,6 +95,7 @@ function completion(s,banner) {
 
 export function todayView() {
   const s = activeSession();
+  if (s.id==="missing") return `<section><p>${esc(t("This routine is no longer available."))}</p>${btn(esc(t("Quick Routines")),"sessions","","primary")}</section>`;
   if (s.safety && s.id !== "pause") return s.id === "tracking" ? trackingCard() : safetyCard(s.storageHold);
   const {latestAssessment:latest,limitDecision,date} = context();
   const limit = checkInLimit(latest,limitDecision,date);
@@ -135,7 +136,7 @@ export function todayView() {
         <div class="timerRest">${restBtn+btn(esc(t("+10s")),"extend",10,"chip","hidden")}</div>
       </div>
       <div class="actions">${btn(icon("ChevronLeft"),"jump",-1,"arrow",`aria-label="${esc(t("Previous move"))}"`)}
-      ${complete ? btn(esc(t("Repeat round ↻")),"repeat","","primary") : btn(esc(t("Done ✓")),"done","","primary")}
+      ${complete ? btn(esc(t("Repeat round ↻")),"repeat","","primary") : btn(esc(t("Done ✓")),"done",s.key,"primary")}
       ${btn(icon("ChevronRight"),"jump",1,"arrow",`aria-label="${esc(t("Next move"))}"`)}</div>
     </section></div>`;
 }
@@ -162,6 +163,7 @@ export const todayActions = {
   },
   side(v) { practice.activeSide = v === "R" ? "R" : "L"; cancelTimer("timer"); effects.render(); },
   choose(id) {
+    practice.missing=false;
     practice.completed = null;
     practice.selection = id;
     practice.activeSide = "L";
@@ -202,8 +204,9 @@ export const todayActions = {
     if (s.safety || s.completedDay || t?.meta?.purpose!=="hold" || t.endsAt<=Date.now()) return;
     return startTimer("timer",10+(t.endsAt-Date.now())/1000,t.started,t.meta);
   },
-  async done() {
+  async done(keyShown) {
     const s = activeSession();
+    if (keyShown && keyShown!==s.key) return;
     if (practice.auto || s.safety || s.completedDay || s.complete) return;
     if (s.checked[s.index]) return jumpMove(1);
     const result = await finishMove(s);

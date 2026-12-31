@@ -3,8 +3,9 @@ const {pathToFileURL} = require("node:url");
 const {resolve} = require("node:path");
 
 module.exports = async function community(browser,acknowledge) {
-  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
-  page.setDefaultTimeout(5000);
+  const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true});
+  ctx.setDefaultTimeout(5000);
+  const page=await ctx.newPage();
   const errors=[];
   page.on("pageerror",e=>errors.push(e.message));
   const action=(key,value)=>page.locator('[data-action="'+key+'"]'+(value==null ? "" : '[data-value="'+value+'"]')+":visible").first().click();
@@ -68,6 +69,8 @@ module.exports = async function community(browser,acknowledge) {
     await action("pickCsv");
     await (await picker).setFiles({name:"sets.csv",mimeType:"text/csv",buffer:Buffer.from(csv)});
     await page.waitForSelector('#csvPreview [data-action="previewCsv"]');
+    assert.equal(await page.inputValue("#csvText"),"");
+    assert.match(await page.getAttribute("#csvText","placeholder"),/sets.csv/);
     await fit();
     await action("previewCsv","yes");
     await page.waitForSelector("dialog",{state:"hidden"});
@@ -97,7 +100,7 @@ module.exports = async function community(browser,acknowledge) {
     await page.getByText("Plate Inventory",{exact:true}).click();
     assert.equal(await page.inputValue('[data-plate="25"]'),"0");
     await action("resetPlates");
-    assert.ok(+await page.inputValue('[data-plate="25"]')>0);
+    await page.waitForFunction(()=>+document.querySelector('[data-plate="25"]').value>0);
     await action("nav","Lift");
     await action("liftMenu");
     await action("copyWorkout");
@@ -105,7 +108,35 @@ module.exports = async function community(browser,acknowledge) {
     await page.waitForSelector(".cardOpen .setNote:has-text('Drop · RPE 8.5')");
     await action("openExercise","New curl");
     await page.waitForSelector("summary:has-text('Cable 4')");
+    await page.locator(".trackForm summary").click();
+    await page.fill("#pinned","Cable 5");
+    await page.press("#pinned","Enter");
+    await page.waitForSelector("summary:has-text('Cable 5')");
     assert.deepEqual(errors,[]);
     console.log("PASS stretch CRUD, time and area, Manual and Auto, CSV file/paste dedupe, inventory, pinned notes, RPE and copy");
-  } finally { await page.close(); }
+    const other=await ctx.newPage();
+    other.on("pageerror",e=>errors.push(e.message));
+    await other.goto(page.url());
+    const both=fn=>Promise.all([page,other].map(fn));
+    await both(async p=>{
+      await p.locator('#tabs [data-value="Settings"]').click();
+      await p.locator('[data-action="openCsv"]').click();
+      await p.fill("#csvText",csv.replace("New curl","Concurrent curl"));
+      await p.locator('[data-action="previewCsv"]').click();
+      await p.waitForSelector("#csvPreview button");
+    });
+    await both(p=>p.locator("#csvPreview button").click());
+    await both(p=>p.waitForFunction(()=>!document.querySelector("dialog").open ||
+      document.querySelector("#csvPreview")?.textContent.includes("Duplicates skipped 1")));
+    const count=await page.evaluate(async()=>{
+      const read=req=>new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+      const db=await read(indexedDB.open("goodstretch_v4"));
+      const sets=await read(db.transaction("sets").objectStore("sets").getAll());
+      db.close();
+      return sets.filter(s=>s.exercise==="Concurrent curl").length;
+    });
+    assert.equal(count,1);
+    assert.deepEqual(errors,[]);
+    console.log("PASS simultaneous CSV confirmations in two tabs commit one IndexedDB set");
+  } finally { await ctx.close(); }
 };

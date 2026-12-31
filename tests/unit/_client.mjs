@@ -1,8 +1,9 @@
 import { effects, live, navigation, practice, replaceState, state, useDatabase } from "../../web/src/core/context.js";
 import { openDatabase } from "../../web/src/core/db.js";
 import { copy } from "../../web/src/core/dom.js";
+import { rxLabel } from "../../web/src/core/i18n.js";
 import { migrateV2 } from "../../web/src/core/model.js";
-import { activeSession, canChooseSessions } from "../../web/src/core/session.js";
+import { activeSession, canChooseSessions, finishMove } from "../../web/src/core/session.js";
 import {
   context, loadStore, logSets, record, refreshRecords, replaceSet, save, savePrefs, saveWelcome,
   undoRecords
@@ -40,7 +41,7 @@ export function initializeClient({commit,initial,realSheets,deferLive}) {
   replaceState({...migrateV2(),safetyAck:{version:1,mode:"full",ts:1},...initial});
   if (!deferLive) refreshRecords();
   return {
-    audio, navigation, playCompletion, syncAuto, playChime, playPrChime,
+    audio, navigation, playCompletion, syncAuto, playChime, playPrChime, finishMove, rxLabel, practice,
     autoActions, get auto(){return practice.auto;}, nextPhase, compactRx, copy, get state(){return state;}, ui, save, savePrefs, record, logSets,
     openDatabase, checkIn, progressView, movesView, moveRows, showWelcome, saveWelcome,
     useDb:useDatabase, loadStore, refreshDurable, canChooseSessions, todayActions, stretchActions, activeSession, context,

@@ -1,11 +1,16 @@
 import { localState, migrateV2, validSafetyAck } from "./model.js";
-import { isWarmup, localDay } from "./rules.js";
+import { activeRecords, isWarmup, localDay, planToday } from "./rules.js";
 import { plateSizes, setTags, validRpe } from "./lift-tools.js";
 import { validMove } from "./stretch-builder.js";
 import { t } from "./i18n.js";
 
 export const BACKUP_SCHEMA = "goodstretch.backup.v1";
-export const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
+export const MAX_BACKUP_BYTES = 16 * 1024 * 1024;
+
+export function checkBackupSize(raw) {
+  if (raw.length>MAX_BACKUP_BYTES || new TextEncoder().encode(raw).length>MAX_BACKUP_BYTES)
+    throw Object.assign(Error(t("Backup file is too large (max 16 MB)")),{name:"BackupSize"});
+}
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const DURABLE_PREF_KEYS = [
@@ -54,7 +59,7 @@ export function backupFilename(day = localDay()) {
 
 export function parseBackup(raw, fallbackDate = localDay()) {
   if (typeof raw !== "string" || !raw.trim()) throw Error("Backup data is empty");
-  if (raw.length > MAX_BACKUP_BYTES) throw Error("Backup file is too large (max 5 MB)");
+  checkBackupSize(raw);
   let parsed;
   try { parsed = JSON.parse(raw); }
   catch { throw Error("Invalid JSON backup"); }
@@ -67,16 +72,23 @@ export function parseBackup(raw, fallbackDate = localDay()) {
   if (!Array.isArray(incoming.events) || !Array.isArray(incoming.sets))
     throw Error("Backup is missing workout records");
 
-  const events = [];
+  const seen = new Set(), events = [];
   for (const ev of incoming.events) {
-    if (!ev || typeof ev !== "object" || Array.isArray(ev) || typeof ev.id !== "string" || typeof ev.k !== "string" || !DATE_RE.test(String(ev.date || "")))
+    if (!ev || typeof ev.id !== "string" || !ev.id || seen.has(ev.id) || typeof ev.k !== "string" || typeof ev.date!=="string" || !DATE_RE.test(ev.date))
       throw Error("Backup contains an invalid activity record");
+    seen.add(ev.id);
     events.push(ev);
   }
+  seen.clear();
   const sets = [];
   for (const s of incoming.sets) {
-    if (!s || typeof s !== "object" || Array.isArray(s) || typeof s.id !== "string" || typeof s.exercise !== "string" || !DATE_RE.test(String(s.date || "")))
+    if (!s || typeof s.id !== "string" || !s.id || seen.has(s.id) || typeof s.exercise !== "string" || !s.exercise.trim() ||
+        typeof s.date!=="string" || !DATE_RE.test(s.date) ||
+        s.tags!==undefined && (!Array.isArray(s.tags) || s.tags.some(x=>typeof x!=="string")) ||
+        [s.weightKg,s.distance,s.calories].some(n=>n!=null && (!Number.isFinite(n) || n<0)) ||
+        [s.reps,s.seconds].some(n=>n!=null && (!Number.isSafeInteger(n) || n<0)))
       throw Error("Backup contains an invalid lift set");
+    seen.add(s.id);
     if (s.rpe != null && !validRpe(s.rpe) || s.tag != null &&
         (typeof s.tag!=="string" || !Object.hasOwn(setTags,s.tag) || isWarmup(s)))
       throw Error(t("Invalid set effort"));
@@ -115,6 +127,7 @@ export function parseBackup(raw, fallbackDate = localDay()) {
   normalized.workout = [];
   normalized.positions = {};
   normalized.lastDate = DATE_RE.test(String(normalized.lastDate || "")) ? normalized.lastDate : fallbackDate;
+  planToday({...normalized,...activeRecords(events,sets),date:fallbackDate,latestAssessment:normalized.safetyReport});
 
   return {
     state: normalized,

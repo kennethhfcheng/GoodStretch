@@ -1,5 +1,7 @@
 import { db, effects, live, replaceState, setLive, state, useDatabase } from "./context.js";
 import { openDatabase } from "./db.js";
+import { checkBackupSize, serializeBackup } from "./backup.js";
+import { occurrences, signature } from "./csv.js";
 import { t } from "./i18n.js";
 import { latestCheckIn, migrateV2, uid } from "./model.js";
 import { activeRecords, normalizeAssessment, localDay, setOrder, updateBest } from "./rules.js";
@@ -77,11 +79,24 @@ export function savePrefs(...keys) {
   return save({prefs:Object.fromEntries(keys.map(key => [key,state[key]]))});
 }
 
+// Apply just the edited item against the latest durable preference. Publish only after commit.
+export const sharedPrefs = ["stretchRoutines","exerciseNotes","plateInventory"];
+export function editPref(key,update) {
+  const gen=state.restoreGen;
+  return enqueueWrite(async ()=>{
+    const prefs={};
+    const edit=saved=>{ prefs[key]=update(saved[key]); };
+    edit(state);
+    await commitState(state,{prefs,edit},false,gen);
+    Object.assign(state,prefs);
+  });
+}
+
 export function enqueueWrite(operation) {
   const write = (writeQueue || Promise.resolve()).then(operation);
   // A rejected edit is visible to its caller, but must not stop later writes.
   const tail = writeQueue = write.catch(error => {
-    if (["SetConflict","SafetyAlert","SafetyChanged","AbortError"].includes(error?.name)) return;
+    if (["SetConflict","SafetyAlert","SafetyChanged","AbortError","BackupSize"].includes(error?.name)) return;
     effects.showStorageWarning(t("Save failed · Check device storage"));
     if (error && Object.isExtensible(error)) error.storageFailure = true;
     console.error(error);
@@ -96,7 +111,7 @@ async function commitState(next,changes,replace,expectedRestoreGen) {
     if (["SafetyAlert","SafetyChanged","AbortError"].includes(error.name)) await effects.refreshDurable();
     throw error;
   }
-  if (replace || changes.events?.length || changes.sets?.length || changes.prefs?.limitDecision || changes.prefs?.lastWelcomeDate || changes.prefs?.safetyAck || changes.prefs?.safetyReport || changes.prefs?.sportPacks || changes.prefs?.lang || changes.prefs?.figure || changes.prefs?.theme || changes.prefs?.voiceGuidance !== undefined || changes.prefs?.voiceLang !== undefined || changes.prefs?.voiceGender !== undefined || changes.prefs?.zenMusic !== undefined)
+  if (replace || changes.events?.length || changes.sets?.length || sharedPrefs.some(k=>changes.prefs?.[k]!==undefined) || changes.prefs?.limitDecision || changes.prefs?.lastWelcomeDate || changes.prefs?.safetyAck || changes.prefs?.safetyReport || changes.prefs?.sportPacks || changes.prefs?.lang || changes.prefs?.figure || changes.prefs?.theme || changes.prefs?.voiceGuidance !== undefined || changes.prefs?.voiceLang !== undefined || changes.prefs?.voiceGender !== undefined || changes.prefs?.zenMusic !== undefined)
     effects.notifyTabs();
 }
 
@@ -109,7 +124,7 @@ export function newEvent(k,src,ref,meta = {},date = localDay()) {
   return {id:uid(),ts:new Date().toISOString(),date,k,src,ref,meta};
 }
 
-export function record(events,sets = [],prefs,sourceId,training = !!sets.length || events.some(e => ["move","session","set"].includes(e.k)),flagReview) {
+export function record(events,sets = [],prefs,sourceId,training = !!sets.length || events.some(e => ["move","session","set"].includes(e.k)),flagReview,importFrom) {
   const gen = state.restoreGen;
   const welcomeFrom = prefs?.lastWelcomeDate && events.length ? context().latestAssessment ?? null : undefined;
   return enqueueWrite(async () => {
@@ -121,7 +136,26 @@ export function record(events,sets = [],prefs,sourceId,training = !!sets.length 
     if (sourceId != null && !live.sets.some(s => s.id === sourceId))
       throw Object.assign(Error(t("Set has changed. Reopen the day.")),{name:"SetConflict"});
     const next = {...state,...prefs,events:state.events.concat(events),sets:state.sets.concat(sets)};
-    await commitState(next,{events,sets,prefs,sourceId,training,flagReview,welcomeFrom},false,gen);
+    const changes={events,sets,prefs,sourceId,training,flagReview,welcomeFrom};
+    if (importFrom) {
+      const before=occurrences(importFrom), additions=prefs.custom;
+      // Refuse a stale preview if another writer changed any incoming set count.
+      changes.checkImport=(saved,history,rows)=>{
+        const counts=occurrences(activeRecords(history,rows).sets);
+        for (const s of sets) {
+          const key=signature(s);
+          if (counts.get(key)!==before.get(key)) throw Object.assign(Error("Import changed"),{name:"AbortError"});
+        }
+        const known=new Map((saved.custom || []).map(ex=>[ex.exercise,ex]));
+        for (const ex of additions) if (!known.has(ex.exercise)) known.set(ex.exercise,ex);
+        prefs.custom=[...known.values()];
+        next.events=history.concat(events);
+        next.sets=rows.concat(sets);
+        checkBackupSize(serializeBackup({...saved,...prefs,events:next.events,sets:next.sets}));
+      };
+      changes.checkImport(state,state.events,state.sets);
+    }
+    await commitState(next,changes,false,gen);
     Object.assign(state,prefs,{events:next.events,sets:next.sets});
     refreshRecords();
   });
@@ -152,11 +186,11 @@ export async function saveWelcome(score) {
   await record(rows,[],prefs,null,true);
 }
 
-export function logSets(sets,prefs,removed = []) {
+export function logSets(sets,prefs,removed = [],importFrom) {
   const events = sets.map(s => ({...newEvent("set","lift",s.id,{},s.date),id:"log:"+s.id,ts:s.ts}));
   const replacement = removed.length===1 && sets.length===1 ? {replacementId:sets[0].id} : {};
   return record([...removed.map(s => newEvent("delete","lift",s.id,replacement,s.date)),...events],sets,prefs,
-    replacement.replacementId ? removed[0].id : undefined,true);
+    replacement.replacementId ? removed[0].id : undefined,true,undefined,importFrom);
 }
 
 export function replaceSet(old,fields,prefs) {

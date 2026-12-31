@@ -1,4 +1,4 @@
-import { practice, state } from "./context.js";
+import { effects, practice, state } from "./context.js";
 import { DATA } from "./data.js";
 import { validSafetyAck } from "./model.js";
 import { checkInLimit, dailyCard, localDay, planToday, quickCard, quickRoutines, racketCard, skiCard } from "./rules.js";
@@ -26,9 +26,25 @@ export async function chooseCheckInLimit(choice) {
   }
 }
 
+function customRoutine(id) {
+  if (!id?.startsWith("custom:")) return;
+  const match=r=>r && "custom:"+r.id===id;
+  return match(practice.generated) ? practice.generated : state.stretchRoutines.find(match);
+}
+export function reconcileRoutine() {
+  const id=practice.selection || practice.completed?.id;
+  if (!id?.startsWith("custom:") || customRoutine(id)) return false;
+  practice.selection=practice.completed=null;
+  practice.missing=true;
+  effects.cancelGuidance();
+  return true;
+}
+
 export function activeSession() {
+  reconcileRoutine();
   const ctx = context(), cards = planToday(ctx);
   if (!cards[0].src) return {safety:true,...cards[0]};
+  if (practice.missing && !cards[0].caution && !practice.selection) return {safety:true,id:"missing"};
   const done = ctx.events.filter(e => e.k === "session" && e.src === "lb" && e.meta?.day).at(-1);
   const disabled = practice.selection === "ski" && ctx.sportPacks?.ski !== true || practice.selection === "tennis" && ctx.sportPacks?.racket !== true;
   const chosen = !disabled && !cards[0].caution && practice.selection;
@@ -47,7 +63,7 @@ export function activeSession() {
     tennis:ctx.sportPacks?.racket && racketCard(),
     gentle:{src:"lb",title:"Gentle Day · ~8 min",gentle:true}
   };
-  const custom = chosen && [practice.generated,...state.stretchRoutines].find(r=>r && "custom:"+r.id===chosen);
+  const custom = chosen && customRoutine(chosen);
   const card = custom ? {id,src:"custom",title:custom.name,moves:custom.moves} :
     (id==="lb-done" && presets[id]) || cards.find(c => c.id === id) || presets[id] ||
     (quickRoutines.some(r=>r.id===id) ? quickCard(id,ctx) : cards[0]);
@@ -85,8 +101,11 @@ export function activeSession() {
 let logging = false;
 export async function finishMove(s) {
   if (logging || s.safety || s.completedDay || s.complete || s.checked[s.index]) return;
+  const current=activeSession();
+  if (current.key!==s.key || current.index!==s.index || current.move?.id!==s.move.id) return;
   const {move,src,index,key,gentle} = s;
-  const rows = [newEvent("move",src,move.id,{key,index,hold:move.hold,seconds:prescribedSeconds(move)})];
+  const routineId=src==="custom" && s.id.slice(7)!==practice.generated?.id ? s.id.slice(7) : undefined;
+  const rows = [newEvent("move",src,move.id,{key,index,hold:move.hold,seconds:prescribedSeconds(move),routineId})];
   const left = s.checked.filter(done=>!done).length-1;
   const day = state.currentDay, prefs = {};
   if (!left) {

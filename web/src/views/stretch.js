@@ -4,7 +4,7 @@ import { exName, t } from "../core/i18n.js";
 import { uid } from "../core/model.js";
 import { canChooseSessions } from "../core/session.js";
 import { DATA } from "../core/data.js";
-import { context, savePrefs } from "../core/store.js";
+import { context, editPref } from "../core/store.js";
 import { generateRoutine, stretchBounds, stretchSeconds, timedMove, validMove } from "../core/stretch-builder.js";
 import { sheetActions } from "../ui/sheets.js";
 import { findMoves } from "./moves.js";
@@ -15,7 +15,7 @@ const fields = {hold:"Hold (s)",rest:"Rest (s)",sets:"Sets"};
 const label = key=>esc(t(key));
 const summary = moves=>esc(t("{n} moves · ~{minutes} min",{n:moves.length,minutes:Math.round(stretchSeconds(moves)/60)}));
 const title = name=>`<label>${label("Routine name")}<input id="stretchName" maxlength="80" required value="${esc(name)}"></label>`;
-let draft;
+let draft, saving;
 
 function generate() {
   const area = $("#area").value, minutes = +$("#minutes").value;
@@ -49,13 +49,15 @@ document.addEventListener("input",({target:e})=>{
 });
 
 async function persist(routine) {
-  const prior = state.stretchRoutines, id=draft.id;
-  state.stretchRoutines = prior.filter(r=>r.id!==id);
-  if (routine) state.stretchRoutines.push(routine);
-  try { await savePrefs("stretchRoutines"); }
-  catch (error) { state.stretchRoutines=prior; throw error; }
-  if (practice.selection==="custom:"+id) practice.selection=null;
-  if (practice.completed?.id==="custom:"+id) practice.completed=null;
+  if (saving) return;
+  saving=true;
+  const id=draft.id;
+  try {
+    await editPref("stretchRoutines",(list=[])=>{
+      if (id && !list.some(r=>r.id===id)) throw Object.assign(Error("Routine removed"),{name:"AbortError"});
+      return list.filter(r=>r.id!==id).concat(routine || []);
+    });
+  } finally { saving=false; }
   effects.render();
   sheetActions.sessions();
 }
@@ -86,7 +88,7 @@ export const stretchActions = {
   },
   addStretch(id) {
     const ex = DATA.exercises[id];
-    draft.moves.push({id,hold:Math.max(ex.defaultHold,5),rest:ex.defaultRest,sets:1});
+    draft.moves.push({id,hold:ex.defaultHold>10 ? ex.defaultHold : 30,rest:ex.defaultRest,sets:1});
     editor();
     $("#stretchRows").lastElementChild.scrollIntoView({block:"nearest"});
   },

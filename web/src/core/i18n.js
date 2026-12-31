@@ -137,8 +137,8 @@ export function rxLabel(rx) {
   if (exact) return exact;
   if (currentLang() !== "en") {
     const side = /\/side/i.test(s);
-    const sec = s.match(/^1 × (\d+)s(?:\/side)?$/);
-    if (sec) return t(side ? "1 × {n}s/side" : "1 × {n}s",{n:sec[1]});
+    const sec = s.match(/^(\d+) × (\d+)s(?:\/side)?$/);
+    if (sec) return t(side ? "{sets} × {n}s/side" : "{sets} × {n}s",{sets:sec[1],n:sec[2]});
     const rep = s.match(/^1 × (\d+) reps(?:\/side)?$/);
     if (rep) return t(side ? "1 × {n} reps/side" : "1 × {n} reps",{n:rep[1]});
   }

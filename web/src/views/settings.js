@@ -10,7 +10,7 @@ import {
 } from "../core/i18n.js";
 import { uid, validSafetyAck } from "../core/model.js";
 import { liftTags, localDay } from "../core/rules.js";
-import { logSets, persist, refreshRecords, save, savePrefs } from "../core/store.js";
+import { buildLive, editPref, logSets, persist, save, savePrefs } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
 import { resolveVoiceGender, voice } from "../io/voice.js";
 import { closeSheet } from "../ui/sheets.js";
@@ -18,9 +18,28 @@ import { refreshFigure } from "../ui/stage.js";
 import { cancelTimer, cancelTimers, slot, startTimer } from "../ui/timers.js";
 import { decimal, liftLibrary, options, units } from "./lift/state.js";
 
+let importing=false;
+function importSets(sets,existing) {
+  const custom=[], known=new Map(liftLibrary().map(ex=>[ex.exercise,ex]));
+  const ts=new Date().toISOString();
+  const rows=sets.map((s,i)=>{
+    const {exercise,category}=s, timed=s.reps==null && (s.seconds>0 || s.distance!=null);
+    if (!known.has(exercise)) {
+      const ex={exercise,category,timed,rest:timed ? 0 : 90,tags:liftTags(exercise)};
+      known.set(exercise,ex);
+      custom.push(ex);
+    }
+    const ex=known.get(exercise);
+    return {...s,id:"csv:"+uid(),ts:s.date+"T00:00:00",order:ts+":"+String(i).padStart(6,"0"),
+      category:s.category==="Strength" ? ex.category : category,tags:ex.tags};
+  });
+  return logSets(rows,{custom},[],existing);
+}
+
+const standardPlates=Object.fromEntries(plateSizes.map(kg=>[kg,kg===.5 ? 0 : 99]));
 function inventory() {
   return plateSizes.map(kg=>`<label>${kg} kg<input type="number" min="0" max="99" required inputmode="numeric" data-plate="${kg}"
-    value="${state.plateInventory ? state.plateInventory[kg] ?? 0 : kg===.5 ? 0 : 99}"></label>`).join("");
+    value="${(state.plateInventory ?? standardPlates)[kg] ?? 0}"></label>`).join("");
 }
 
 function skiOptions() {
@@ -176,11 +195,12 @@ export function settingsView() {
 export function changeSetting(e) {
   const {id,value,checked} = e.target;
   if (e.target.dataset?.plate) {
-    const inputs = [...document.querySelectorAll("[data-plate]")];
-    const invalid = inputs.find(el=>!el.checkValidity());
-    if (invalid) return invalid.reportValidity();
-    state.plateInventory = Object.fromEntries(inputs.map(el=>[el.dataset.plate,+el.value]));
-    return savePrefs("plateInventory");
+    const kg=e.target.dataset.plate;
+    if (!e.target.checkValidity()) return e.target.reportValidity();
+    return editPref("plateInventory",current=>({...(current ?? standardPlates),[kg]:+value})).catch(error=>{
+      e.target.value=(state.plateInventory ?? standardPlates)[kg] ?? 0;
+      effects.toast(error.message);
+    });
   }
   if (id==="lang") {
     if (!SUPPORTED_LANGS.includes(value)) return;
@@ -260,19 +280,19 @@ export function changeSetting(e) {
 }
 document.addEventListener("change",changeSetting);
 export const settingsActions = {
-  resetPlates() {
-    state.plateInventory=null;
-    $("#inventory").innerHTML=inventory();
-    return savePrefs("plateInventory");
+  async resetPlates() {
+    await editPref("plateInventory",()=>null);
+    const grid=$("#inventory");
+    if (grid) grid.innerHTML=inventory();
   },
   openCsv() {
     effects.sheet(t("Import Lift CSV"),`<p>GoodStretch · Strong · Hevy · FitNotes</p>
-      ${btn(esc(t("Choose .csv file")),"pickCsv")}
+      ${nativeBridge.isAndroid() ? "" : btn(esc(t("Choose .csv file")),"pickCsv")}
       <label>${esc(t("Paste CSV"))}<textarea id="csvText" rows="4" spellcheck="false"></textarea></label>
       <label>${esc(t("Default weight unit"))}<select id="csvUnit">${options(["kgs","lbs"],units(),unitLabel)}</select></label>
       ${btn(esc(t("Preview import")),"previewCsv")}<div id="csvPreview" aria-live="polite"></div>`);
     const box = $("#csvText");
-    box.oninput=()=>{ delete box.raw; $("#csvPreview").innerHTML=""; };
+    box.oninput=()=>{ delete box.raw; box.placeholder=""; $("#csvPreview").innerHTML=""; };
     $("#csvUnit").onchange=()=>{ $("#csvPreview").innerHTML=""; };
   },
   pickCsv() {
@@ -283,13 +303,16 @@ export const settingsActions = {
       if (!file) return;
       if (file.size>MAX_CSV_BYTES) return effects.toast(t("CSV exceeds 5 MB"));
       try {
-        box.value=box.raw=await file.text();
+        box.raw=await file.text();
+        box.value="";
+        box.placeholder=file.name+" · "+Math.ceil(file.size/1024)+" KB";
         if (box.isConnected) settingsActions.previewCsv();
       } catch (e) { effects.toast(e.message); }
     };
     input.click();
   },
   async previewCsv(confirm,button) {
+    if (importing) return;
     const box=$("#csvText"), preview=$("#csvPreview");
     let result;
     try { result=parseImportCsv(box.raw ?? box.value,{unit:$("#csvUnit").value,existing:live.sets}); }
@@ -297,29 +320,23 @@ export const settingsActions = {
     const {format,sets,first,last}=result;
     if (!confirm || !sets.length || preview.snapshot!==live.sets) {
       preview.snapshot=live.sets;
-      const summary=[[t("Sets to import"),sets.length],[t("Exercises"),result.exercises],
+      const summary=[[t("Sets to import"),sets.length],[t("Exercise count"),result.exercises],
         [t("Duplicates skipped"),result.duplicates],[t("Invalid rows skipped"),result.invalid]];
       preview.innerHTML=`<h3>${format}</h3>`+summary.map(([key,n])=>`<div class="row spread">${esc(key)} <b>${n}</b></div>`).join("")+
         (sets.length ? `<p>${first} – ${last}</p>`+btn(esc(t("Confirm import")),"previewCsv","yes","primary") : "");
       return;
     }
-    button.disabled=true;
-    const custom=[...state.custom], known=new Map(liftLibrary().map(ex=>[ex.exercise,ex]));
-    const ts=new Date().toISOString();
-    const rows=sets.map((s,i)=>{
-      const {exercise,category}=s, timed=!s.reps;
-      if (!known.has(exercise)) {
-        const ex={exercise,category,timed,rest:timed ? 0 : 90,tags:liftTags(exercise)};
-        known.set(exercise,ex);
-        custom.push(ex);
+    importing=button.disabled=true;
+    try {
+      await importSets(sets,live.sets);
+    } catch (error) {
+      if (error.name==="AbortError" && $("#csvPreview")===preview) {
+        importing=false;
+        return settingsActions.previewCsv();
       }
-      const ex=known.get(exercise);
-      return {...s,id:"csv:"+uid(),ts:s.date+"T00:00:00",order:ts+":"+String(i).padStart(6,"0"),
-        category:s.category==="Strength" ? ex.category : category,tags:ex.tags};
-    });
-    try { await logSets(rows,{custom}); }
-    finally { button.disabled=false; }
-    closeSheet();
+      throw error;
+    } finally { importing=button.disabled=false; }
+    if ($("#csvPreview")===preview) closeSheet();
     effects.render();
     effects.toast(t("Imported {n} sets",{n:sets.length}));
   },
@@ -391,8 +408,8 @@ export const settingsActions = {
     const filename = csv ? "goodstretch-lift-"+localDay()+".csv" : backupFilename(localDay());
     const message=t(csv ? "CSV exported" : "Backup exported");
     if (nativeBridge.isAndroid()) {
-      nativeBridge.shareText(filename, content);
-      effects.toast(message);
+      if (nativeBridge.shareText(filename, content)) effects.toast(message);
+      else effects.sheet(t("Sharing failed. Copy the text below."),`<textarea readonly rows="5">${esc(content)}</textarea>`);
       return;
     }
     try {
@@ -464,11 +481,12 @@ export const settingsActions = {
     const raw = $("#backupJson", dialog)?.value || "";
     const { state: next, counts } = parseBackup(raw, localDay());
     if (!next.safetyAck && validSafetyAck(state.safetyAck)) next.safetyAck = state.safetyAck;
+    const derived=buildLive(next);
     await persist(next, next, true);
     effects.pauseAuto?.();
     for (const name of ["timer","rest"]) if (state[name]) nativeBridge.cancelTimer(slot(name),state[name].gen);
-    replaceState(next);
-    refreshRecords();
+    replaceState(next,derived);
+    practice.missing=false;
     cancelTimers();
     practice.selection = practice.completed = null;
     closeSheet();
