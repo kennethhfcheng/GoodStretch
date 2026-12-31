@@ -426,14 +426,20 @@ export async function openDatabase() {
       if (!full && changes.prefs?.custom!==undefined) {
         const prev = new Map((saved.custom || []).map(x => [customKey(x),JSON.stringify(x)]));
         const edited = (next.custom || []).filter(x => prev.get(customKey(x)) !== JSON.stringify(x)).map(customKey);
-        next.customEdits = [...new Set([...(saved.customEdits || []).map(customKey),...edited])];
+        const baseEdits = saved.customEdits !== undefined
+          ? saved.customEdits.map(customKey)
+          : (prior && saved.fallbackDirty !== false ? (saved.custom || []).map(customKey) : []);
+        next.customEdits = [...new Set([...baseEdits,...edited])];
       }
       if (!full && changes.prefs?.routines!==undefined) {
         const prev = new Map((saved.routines || []).map(r => [routineKey(r),JSON.stringify(r)]));
         const nextKeys = new Set((next.routines || []).map(routineKey));
         const edited = (next.routines || []).filter(r => prev.get(routineKey(r)) !== JSON.stringify(r)).map(routineKey);
         const removed = [...prev.keys()].filter(k => !nextKeys.has(k));
-        next.routineEdits = [...new Set([...(saved.routineEdits || []),...edited])].filter(k => nextKeys.has(k));
+        const baseEdits = saved.routineEdits !== undefined
+          ? saved.routineEdits
+          : (prior && saved.fallbackDirty !== false ? (saved.routines || []).map(routineKey) : []);
+        next.routineEdits = [...new Set([...baseEdits,...edited])].filter(k => nextKeys.has(k));
         next.routineDeleted = [...new Set([...(saved.routineDeleted || []).filter(k => !nextKeys.has(k)),...removed])];
       }
       if (replace) next.replacedGen = next.restoreGen;

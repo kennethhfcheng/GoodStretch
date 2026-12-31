@@ -76,10 +76,15 @@ export function parseBackup(raw, fallbackDate = localDay()) {
   if (!Array.isArray(incoming.events) || !Array.isArray(incoming.sets))
     throw Error(t("Backup is missing workout records"));
 
+  const plainObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
   const seen = new Set(), events = [];
   for (const ev of incoming.events) {
-    if (!ev || typeof ev.id !== "string" || !ev.id || seen.has(ev.id) || typeof ev.k !== "string" || !validDate(ev.date) ||
-        ev.k === "assess" && ev.meta?.date !== undefined && !validDate(ev.meta.date))
+    if (!plainObj(ev) || typeof ev.id !== "string" || !ev.id.trim() || seen.has(ev.id) || typeof ev.k !== "string" || !ev.k.trim() || !validDate(ev.date) ||
+        ev.meta !== undefined && !plainObj(ev.meta) ||
+        ev.meta?.date !== undefined && !validDate(ev.meta.date) ||
+        ev.k === "metric" && (!plainObj(ev.meta) || !Number.isFinite(ev.meta.value) ||
+          ev.src === "body" && (typeof ev.meta.unit !== "string" || !ev.meta.unit.trim() ||
+            (ev.ref === "bodyfat" ? ev.meta.value < 0 || ev.meta.value > 100 : ev.meta.value <= 0))))
       throw Error(t("Backup contains an invalid activity record"));
     seen.add(ev.id);
     events.push(ev);

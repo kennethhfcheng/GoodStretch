@@ -837,3 +837,107 @@ test("R2-12 styles.css anchors body dialog toast via data-action=bodyTab", () =>
   assert.match(css,/dialog:has\(\[data-action="bodyTab"\]\) #toast/);
   assert.doesNotMatch(css,/dialog:has\(#bodyweight\) #toast/);
 });
+
+// R3 (A-5 + P2 order): 5,500 identical oversized sets and interleaved weights round-trip losslessly in exact order
+test("A-5 multipart CSV preserves 5,500 identical 1000-char sets and exact chronological set order", () => {
+  const enc = new TextEncoder();
+  // Exact 5,500 identical sets with 1,000-char notes spanning two >5 MB parts
+  const identicalRow = {date,exercise:"Back Squat",category:"Legs",weightKg:100,reps:5,seconds:0,notes:"n".repeat(1000)};
+  const identicalAll = Array.from({length:5500}, () => ({...identicalRow}));
+  const parts = exportLiftCsvParts(identicalAll);
+  assert.equal(parts.length, 2);
+  const imported = [];
+  for (const part of parts) {
+    assert.ok(enc.encode(part).length <= MAX_CSV_BYTES);
+    const res = parseImportCsv(part, {existing:imported});
+    assert.equal(res.invalid, 0);
+    imported.push(...res.sets);
+  }
+  assert.equal(imported.length, 5500);
+  assert.equal(imported[0].setOrder, 1);
+  assert.equal(imported[5499].setOrder, 5500);
+  // Idempotent re-import of every part
+  for (const part of parts) {
+    const again = parseImportCsv(part, {existing:imported});
+    assert.equal(again.sets.length, 0);
+    assert.ok(again.duplicates > 0);
+  }
+
+  // Chronological order 100, 90, 100 kg preserved across multipart split (setOrder 1, 2, 3)
+  const ordered = [
+    {date,exercise:"Back Squat",category:"Legs",weightKg:100,reps:5,seconds:0,notes:"x".repeat(120)},
+    {date,exercise:"Back Squat",category:"Legs",weightKg:90,reps:5,seconds:0,notes:"x".repeat(120)},
+    {date,exercise:"Back Squat",category:"Legs",weightKg:100,reps:5,seconds:0,notes:"x".repeat(120)}
+  ];
+  const orderParts = exportLiftCsvParts(ordered, 360);
+  assert.ok(orderParts.length >= 2);
+  const restored = [];
+  for (const part of orderParts) {
+    const res = parseImportCsv(part, {existing:restored});
+    restored.push(...res.sets);
+  }
+  assert.deepEqual(restored.map(s => s.weightKg), [100, 90, 100]);
+  assert.deepEqual(restored.map(s => s.setOrder), [1, 2, 3]);
+});
+
+// R3 (A-8): Pre-fix legacy dirty fallback retains its additions even after a new post-upgrade offline UI edit
+test("A-8 legacy pre-fix dirty fallback additions survive a subsequent post-upgrade offline edit and recovery", async () => {
+  const primaryCustom = {exercise:"Primary Press",category:"Shoulders",timed:false,rest:90,tags:[]};
+  const primaryRoutine = {id:"r-prim",name:"Primary Split",names:["Back Squat"]};
+  const legacyCustom = {exercise:"Legacy Curl",category:"Biceps",timed:false,rest:90,tags:[]};
+  const legacyRoutine = {id:"r-leg",name:"Legacy Split",names:["Legacy Curl"]};
+  const storage = recoveryStorage();
+  const indexedDB = memoryIDB({...migrateV2(),safetyAck:ack,custom:[primaryCustom],routines:[primaryRoutine]});
+  // Seed pre-fix dirty fallback snapshot (no customEdits/routineEdits metadata)
+  const fallback = {...migrateV2(),safetyAck:ack,custom:[legacyCustom],routines:[legacyRoutine],fallbackDirty:true};
+  storage.setItem("goodstretch_v4_fallback", JSON.stringify(fallback));
+
+  // Stay offline after upgrade and save one more custom exercise and routine through the UI
+  const {app:offline} = await openTab({storage});
+  await offline.record([{...alertEvent,id:"clear",meta:{id:"clear",date:localDay(),ts:100,redFlags:[]}}]);
+  fields(offline,{
+    "#customName":{value:"New Offline Row"},
+    "#customRest":{value:"75"},
+    "#customStep":{value:"2.5"},
+    "#customCategory":{value:"Back"},
+    "#customType":{value:"Strength"}
+  });
+  await offline.liftActions.saveCustom();
+  offline.state.liftQueue = {[offline.day]:["New Offline Row"]};
+  await offline.saveRoutine("New Offline Split");
+
+  // Recover with primary IDB across two reads: primary + legacy + new must all survive
+  for (let pass = 0; pass < 2; pass++) {
+    const {app} = await openTab({storage,indexedDB});
+    const exNames = app.state.custom.map(x => x.exercise).sort();
+    const rNames = app.state.routines.map(r => r.name).sort();
+    assert.deepEqual(exNames, ["Legacy Curl", "New Offline Row", "Primary Press"]);
+    assert.deepEqual(rNames, ["Legacy Split", "New Offline Split", "Primary Split"]);
+    assert.equal(storage.getItem("goodstretch_v4_fallback"), null);
+  }
+});
+
+// R3 (A-9): Malformed Body metric events cannot replace history or crash bodySheet()
+test("A-9 malformed Body metric events are rejected before replacing history", async () => {
+  const existing = {id:"keep1",date,ts:date+"T09:00:00Z",exercise:"Back Squat",category:"Legs",weightKg:100,reps:5,seconds:0};
+  let commits = 0;
+  const app = client({initial:{sets:[existing]},commit:async()=>{commits++;}});
+  const badEvents = [
+    {id:"m1",k:"metric",src:"body",ref:"bodyweight",date},
+    {id:"m2",k:"metric",src:"body",ref:"bodyweight",date,meta:null},
+    {id:"m3",k:"metric",src:"body",ref:"bodyweight",date,meta:{value:"75",unit:"kg"}},
+    {id:"m4",k:"metric",src:"body",ref:"bodyweight",date,meta:{value:-5,unit:"kg"}},
+    {id:"m5",k:"metric",src:"body",ref:"bodyweight",date,meta:{value:75}},
+    {id:"m6",k:"metric",src:"body",ref:"bodyfat",date,meta:{value:120,unit:"%"}}
+  ];
+  for (const ev of badEvents) {
+    const raw = serializeBackup({...migrateV2(),events:[ev],sets:[]});
+    assert.throws(() => parseBackup(raw, date), /invalid activity record/i, ev.id);
+  }
+  assert.equal(commits, 0);
+  const valid = parseBackup(serializeBackup({...migrateV2(),events:[
+    {id:"ok1",k:"metric",src:"body",ref:"bodyweight",date,meta:{value:75.5,unit:"kg"}},
+    {id:"ok2",k:"metric",src:"body",ref:"bodyfat",date,meta:{value:18,unit:"%"}}
+  ],sets:[]}), date);
+  assert.equal(valid.counts.events, 2);
+});

@@ -36,14 +36,22 @@ Summary of all 16 fixes applied on `feat/community-2-4`, mapped to changed files
 | `R2-10` | P2 (`C-2`) | `web/src/core/db.js`, `web/src/views/lift/routines.js` | Key custom exercise deduplication, `customEdits` tracking, offline recovery merging, and `saveCustom()` by `ex.exercise.toLowerCase()` so case-split duplicates merge cleanly. | `R2-10 case-split custom exercise merges cleanly on offline recovery without duplicates` |
 | `R2-12` | P3 (`N-6`/`C-5`) | `web/styles.css`, `docs/audit/ISSUES.md`, `docs/audit/FIXES.md` | Anchor body dialog toast CSS with `dialog:has([data-action="bodyTab"]) #toast` across `TRACK`/`HISTORY`/`GRAPH`; correct `ISS-08` (`P2`), `ISS-24`–`ISS-25` (`P3`), and `ISS-16`/`ISS-25` (`local/studio-coaches-apk`-only) in `ISSUES.md`; update `FIXES.md`. | `R2-12 styles.css anchors body dialog toast via data-action=bodyTab` |
 
+## Council Round 2 Findings Resolved (Round 3)
+
+| ID | Council Ref | Files Changed | Fix Summary | Regression Test (`tests/unit/audit-fixes.test.mjs`) |
+|---|---|---|---|---|
+| `R3-1` | P1 (`A-5` + P2 order) | `web/src/core/csv.js` | Split `exportLiftCsvParts()` strictly in chronological order (preserving `set_order` `1..N` and exact set sequence like `100, 90, 100 kg`) and make `occurrences()` / `consumeOccurrence()` match `(signature, setOrder)` first before unordered legacy sets so 5,500 identical 1,000-char sets restore losslessly across split parts and remain 100% idempotent on re-import. | `A-5 multipart CSV preserves 5,500 identical 1000-char sets and exact chronological set order` |
+| `R3-2` | P1 (`A-8`) | `web/src/core/db.js` | Seed `customEdits` / `routineEdits` from existing legacy dirty fallback records when a user performs another offline edit after upgrading so pre-fix offline additions survive recovery alongside new offline and primary rows. | `A-8 legacy pre-fix dirty fallback additions survive a subsequent post-upgrade offline edit and recovery` |
+| `R3-3` | P1 (`A-9`) | `web/src/core/backup.js`, `web/src/views/lift/body.js` | Validate `ev.meta` object structure and Body `metric` payloads (`meta.value`, `meta.unit`, bounds) before replacing history in `parseBackup()`, and guard `bodySheet()` against malformed legacy metric rows. | `A-9 malformed Body metric events are rejected before replacing history` |
+
 ## Verification
 
 All verification suites executed inside the `feat/community-2-4` worktree:
 
 | Command | Result | Details |
 |---|---|---|
-| `npm run build` | PASS | `dist/index.html` = 268,115 bytes (< 300,000 byte budget) |
-| `npm test` | PASS (261/261) | 237 baseline unit tests + 16 Round 1 `ISS-*` tests + 8 Round 2 `R2-*` tests in `tests/unit/audit-fixes.test.mjs` |
+| `npm run build` | PASS | `dist/index.html` = 268,917 bytes (< 300,000 byte budget) |
+| `npm test` | PASS (264/264) | 237 baseline unit tests + 16 Round 1 `ISS-*` tests + 8 Round 2 `R2-*` tests + 3 Round 3 `A-5`/`A-8`/`A-9` tests in `tests/unit/audit-fixes.test.mjs` |
 | `npm run verify` | PASS (8/8) | `test_assets`, `test_audio`, `test_audio_mutations`, `test_bright_media`, `test_distribution`, `test_pwa`, `test_release`, `test_security` |
 | `npm run test:e2e` | PASS (13/13) | Playwright end-to-end flows (`tests/e2e/lift.spec.cjs`) |
 | `npm run test:motion` | PASS (13/13) | Playwright motion, audio, locale & theme flows (`tests/e2e/motion.spec.cjs`) |

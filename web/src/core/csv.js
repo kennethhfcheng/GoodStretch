@@ -41,54 +41,24 @@ export function exportLiftCsvParts(sets, maxBytes = MAX_CSV_BYTES) {
   if (headerBytes > maxBytes) throw Error(t("CSV exceeds 5 MB"));
   const rows = csvRows(sets);
   if (!rows.length) return [header];
-  const entries = [];
-  let totalBytes = headerBytes;
+  // Split strictly in chronological order; csvRows() already assigned stable
+  // 1-based set_order per (date, exercise), so multipart sequential import
+  // stays lossless and preserves exact set order without regrouping.
+  const parts = [];
+  let chunk = [header], bytes = headerBytes;
   for (let i = 0; i < rows.length; i++) {
     const line = serializeCsv([rows[i]]);
     const lineBytes = encoder.encode(line).length + 2;
     if (headerBytes + lineBytes > maxBytes) throw Error(t("CSV exceeds 5 MB"));
-    entries.push({ line, lineBytes, key: signature(sets[i]) });
-    totalBytes += lineBytes;
-  }
-  if (totalBytes <= maxBytes) return [[header, ...entries.map(e => e.line)].join("\r\n")];
-  // Group identical set signatures together (in first-seen order) so repeated
-  // sets stay in the same CSV part and sequential import never drops them.
-  const groups = new Map();
-  for (const entry of entries) {
-    let group = groups.get(entry.key);
-    if (!group) {
-      group = { lines: [], bytes: 0 };
-      groups.set(entry.key, group);
-    }
-    group.lines.push(entry);
-    group.bytes += entry.lineBytes;
-  }
-  const parts = [];
-  let chunk = [header], bytes = headerBytes;
-  const flush = () => {
-    if (chunk.length > 1) {
+    if (bytes + lineBytes > maxBytes && chunk.length > 1) {
       parts.push(chunk.join("\r\n"));
       chunk = [header];
       bytes = headerBytes;
     }
-  };
-  for (const group of groups.values()) {
-    if (headerBytes + group.bytes <= maxBytes) {
-      if (bytes + group.bytes > maxBytes && chunk.length > 1) flush();
-      for (const { line, lineBytes } of group.lines) {
-        chunk.push(line);
-        bytes += lineBytes;
-      }
-    } else {
-      flush();
-      for (const { line, lineBytes } of group.lines) {
-        if (bytes + lineBytes > maxBytes && chunk.length > 1) flush();
-        chunk.push(line);
-        bytes += lineBytes;
-      }
-    }
+    chunk.push(line);
+    bytes += lineBytes;
   }
-  flush();
+  if (chunk.length > 1) parts.push(chunk.join("\r\n"));
   return parts;
 }
 
@@ -136,18 +106,71 @@ export const signature = s=>JSON.stringify([s.date,s.exercise,milli(s.weightKg),
 
 export function occurrences(sets) {
   const counts = new Map();
+  const ordered = new Map(), unordered = new Map(), orderedKeys = new Map();
   for (const s of sets) {
-    const key=signature(s);
-    counts.set(key,(counts.get(key)||0)+1);
+    const key = signature(s);
+    counts.set(key, (counts.get(key) || 0) + 1);
+    if (Number.isSafeInteger(s.setOrder)) {
+      const okey = key + "#" + s.setOrder;
+      if (!ordered.has(okey)) {
+        const list = orderedKeys.get(key) || [];
+        list.push(okey);
+        orderedKeys.set(key, list);
+      }
+      ordered.set(okey, (ordered.get(okey) || 0) + 1);
+    } else {
+      unordered.set(key, (unordered.get(key) || 0) + 1);
+    }
   }
+  counts.ordered = ordered;
+  counts.unordered = unordered;
+  counts.orderedKeys = orderedKeys;
   return counts;
 }
 
 // Each existing occurrence can cancel only one identical incoming set.
+// When incoming rows carry setOrder (GoodStretch / Strong / Hevy), match the
+// exact (signature, setOrder) first, then fall back to unordered legacy sets so
+// multipart splits of identical sets never collide across part boundaries.
 export function consumeOccurrence(counts,s) {
-  const key=signature(s), n=counts.get(key);
-  if (!n) return false;
-  counts.set(key,n-1);
+  const key = signature(s);
+  const total = counts.get(key);
+  if (!total) return false;
+  if (Number.isSafeInteger(s.setOrder) && counts.ordered) {
+    const okey = key + "#" + s.setOrder;
+    const on = counts.ordered.get(okey);
+    if (on) {
+      counts.ordered.set(okey, on - 1);
+      counts.set(key, total - 1);
+      return true;
+    }
+    const un = counts.unordered.get(key);
+    if (un) {
+      counts.unordered.set(key, un - 1);
+      counts.set(key, total - 1);
+      return true;
+    }
+    return false;
+  }
+  if (counts.unordered) {
+    const un = counts.unordered.get(key);
+    if (un) {
+      counts.unordered.set(key, un - 1);
+      counts.set(key, total - 1);
+      return true;
+    }
+    const list = counts.orderedKeys?.get(key) || [];
+    for (const okey of list) {
+      const on = counts.ordered.get(okey);
+      if (on) {
+        counts.ordered.set(okey, on - 1);
+        counts.set(key, total - 1);
+        return true;
+      }
+    }
+    return false;
+  }
+  counts.set(key, total - 1);
   return true;
 }
 
