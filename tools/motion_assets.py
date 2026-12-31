@@ -178,7 +178,8 @@ def generate(root, target):
         public(target, name).write_bytes(text.encode("utf8"))
     keys = media_paths(clips)
     digest = hashlib.sha256(payload.encode())
-    shutil.copyfile(public(root / "assets", "LICENSES.txt"), public(target, "LICENSES.txt"))
+    licenses_text = public(root / "assets", "LICENSES.txt").read_text("utf8").replace("\r\n", "\n").replace("\r", "\n")
+    public(target, "LICENSES.txt").write_bytes(licenses_text.encode("utf8"))
     for path in keys:
         name = path.removeprefix("motion/")
         source = public(root / "assets", name)

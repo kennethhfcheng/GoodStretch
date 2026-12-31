@@ -1,6 +1,6 @@
 import { backupFilename, checkBackupSize, parseBackup, serializeBackup } from "../core/backup.js";
 import { effects, live, navigation, practice, replaceState, state } from "../core/context.js";
-import { exportLiftCsv, MAX_CSV_BYTES, parseImportCsv } from "../core/csv.js";
+import { exportLiftCsvParts, MAX_CSV_BYTES, parseImportCsv } from "../core/csv.js";
 import { plateSizes } from "../core/lift-tools.js";
 import { DATA } from "../core/data.js";
 import { $, btn, copy, dialog, esc, icon } from "../core/dom.js";
@@ -18,7 +18,7 @@ import { refreshFigure } from "../ui/stage.js";
 import { cancelTimer, cancelTimers, slot, startTimer } from "../ui/timers.js";
 import { decimal, liftLibrary, options, units } from "./lift/state.js";
 
-let importing=false;
+let importing=false, csvExportParts=[];
 function importSets(sets,existing) {
   const custom=[], known=new Map(liftLibrary().map(ex=>[ex.exercise,ex]));
   const ts=new Date().toISOString();
@@ -199,7 +199,7 @@ export function changeSetting(e) {
     if (!e.target.checkValidity()) return e.target.reportValidity();
     return editPref("plateInventory",current=>({...(current ?? standardPlates),[kg]:+value}),kg).catch(error=>{
       e.target.value=(state.plateInventory ?? standardPlates)[kg] ?? 0;
-      effects.toast(error.message);
+      effects.toast(t(error.message));
     });
   }
   if (id==="lang") {
@@ -219,7 +219,7 @@ export function changeSetting(e) {
   }
   if (id==="alarmClock") {
     state.alarmClock=checked; savePrefs(id);
-    if (state.rest) startTimer("rest",(state.rest.endsAt-Date.now())/1000,state.rest.started).catch(e=>effects.toast(e.message));
+    if (state.rest) startTimer("rest",(state.rest.endsAt-Date.now())/1000,state.rest.started).catch(e=>effects.toast(t(e.message)));
     return;
   }
   if (id==="barKg" || id==="warmupRest") {
@@ -307,7 +307,7 @@ export const settingsActions = {
         box.value="";
         box.placeholder=file.name+" · "+Math.ceil(file.size/1024)+" KB";
         if (box.isConnected) settingsActions.previewCsv();
-      } catch (e) { effects.toast(e.message); }
+      } catch (e) { effects.toast(t(e.message)); }
     };
     input.click();
   },
@@ -404,19 +404,33 @@ export const settingsActions = {
   },
   async exportBackup(kind) {
     const csv = kind==="csv", type=csv ? "text/csv" : "application/json";
-    const content = csv ? exportLiftCsv(live.sets) : checkBackupSize(serializeBackup(state, DATA.appVersion));
-    const filename = csv ? "goodstretch-lift-"+localDay()+".csv" : backupFilename(localDay());
-    const message=t(csv ? "CSV exported" : "Backup exported");
+    const day = localDay();
+    const parts = csv ? exportLiftCsvParts(live.sets) : [checkBackupSize(serializeBackup(state, DATA.appVersion))];
+    const files = parts.map((content,i) => ({
+      content,
+      filename: csv
+        ? (parts.length > 1 ? `goodstretch-lift-${day}-part-${i+1}.csv` : `goodstretch-lift-${day}.csv`)
+        : backupFilename(day)
+    }));
+    const message = csv
+      ? (parts.length > 1 ? t("CSV exported in {n} parts",{n:parts.length}) : t("CSV exported"))
+      : t("Backup exported");
     if (nativeBridge.isAndroid()) {
-      if (nativeBridge.shareText(filename, content)) effects.toast(message);
-      else effects.sheet(t("Sharing failed. Copy the text below."),`<textarea readonly rows="5">${esc(content)}</textarea>`);
+      if (files.length === 1) {
+        if (nativeBridge.shareText(files[0].filename, files[0].content)) effects.toast(message);
+        else effects.sheet(t("Sharing failed. Copy the text below."),`<textarea readonly rows="5">${esc(files[0].content)}</textarea>`);
+        return;
+      }
+      csvExportParts = files;
+      effects.sheet(t("Export Lift CSV"),`<p>${esc(t("CSV export split into {n} parts to stay within the 5 MB limit.",{n:files.length}))}</p>`+
+        files.map((_,i) => btn(esc(t("Share part {i} of {n}",{i:i+1,n:files.length})),"shareCsvPart",i,"wide")).join(""));
       return;
     }
     try {
       if (typeof File === "function" && typeof navigator !== "undefined" && navigator.canShare) {
-        const file = new File([content], filename, { type });
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: filename });
+        const shareFiles = files.map(f => new File([f.content], f.filename, { type }));
+        if (navigator.canShare({ files: shareFiles })) {
+          await navigator.share({ files: shareFiles, title: files[0].filename });
           effects.toast(message);
           return;
         }
@@ -424,13 +438,21 @@ export const settingsActions = {
     } catch (err) {
       if (err?.name === "AbortError") return;
     }
-    const url = URL.createObjectURL(new Blob([content], { type }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    for (const f of files) {
+      const url = URL.createObjectURL(new Blob([f.content], { type }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = f.filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
     effects.toast(message);
+  },
+  shareCsvPart(index) {
+    const part = csvExportParts[Number(index)];
+    if (!part) return;
+    if (nativeBridge.shareText(part.filename, part.content)) effects.toast(t("CSV exported"));
+    else effects.sheet(t("Sharing failed. Copy the text below."),`<textarea readonly rows="5">${esc(part.content)}</textarea>`);
   },
   async copyBackup() {
     const json = checkBackupSize(serializeBackup(state, DATA.appVersion));
@@ -462,7 +484,7 @@ export const settingsActions = {
         });
         loadText(await (await handle.getFile()).text());
       } catch (err) {
-        if (err?.name !== "AbortError") effects.toast(err.message);
+        if (err?.name !== "AbortError") effects.toast(t(err.message));
       }
       return;
     }
@@ -473,7 +495,7 @@ export const settingsActions = {
       const file = picker.files?.[0];
       if (!file) return;
       try { loadText(await file.text()); }
-      catch (err) { effects.toast(err.message); }
+      catch (err) { effects.toast(t(err.message)); }
     };
     picker.click();
   },

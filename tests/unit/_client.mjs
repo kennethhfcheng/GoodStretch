@@ -5,20 +5,20 @@ import { rxLabel } from "../../web/src/core/i18n.js";
 import { migrateV2 } from "../../web/src/core/model.js";
 import { activeSession, canChooseSessions, finishMove } from "../../web/src/core/session.js";
 import {
-  context, loadStore, logSets, record, refreshRecords, replaceSet, save, savePrefs, saveWelcome,
-  undoRecords
+  context, editPref, loadStore, logSets, record, refreshRecords, replaceSet, save, savePrefs, saveWelcome,
+  sharedPrefs, undoRecords
 } from "../../web/src/core/store.js";
 import { buildLive, persist } from "../../web/src/core/store.js";
 import { boot, refreshDurable } from "../../web/src/shell.js";
 import { autoActions, nextPhase, playCompletion, syncAuto } from "../../web/src/ui/auto-session.js";
 import { audio } from "../../web/src/io/audio.js";
-import { closeSheet, sheetActions } from "../../web/src/ui/sheets.js";
+import { closeSheet, sheet, sheetActions } from "../../web/src/ui/sheets.js";
 import { showWelcome } from "../../web/src/ui/welcome.js";
 import { cancelTimers, playChime, playPrChime, startTimer, tickTimers } from "../../web/src/ui/timers.js";
 import { metricEvents } from "../../web/src/views/lift/body.js";
 import { liftChart, metricValue } from "../../web/src/views/lift/charts.js";
 import { liftActions, liftView } from "../../web/src/views/lift/index.js";
-import { liftPicker, workoutStats } from "../../web/src/views/lift/log.js";
+import { liftPicker, platePreview, workoutStats } from "../../web/src/views/lift/log.js";
 import { cardioPace, currentExercise, dayNames, groupFor, lift } from "../../web/src/views/lift/state.js";
 import { cardioFields, liftDraft, readLiftField, strengthFields } from "../../web/src/views/lift/track.js";
 import { moveRows, movesView } from "../../web/src/views/moves.js";
@@ -31,9 +31,9 @@ import { stretchActions } from "../../web/src/views/stretch.js";
 
 // Test-only entry point. Importing the shell wires real actions without starting boot().
 export function initializeClient({commit,initial,realSheets,deferLive}) {
-  const ui = {warnings:[],toasts:[],renders:0};
+  const ui = {warnings:[],toasts:[],renders:0,undo:null};
   navigation.page = "Lift";
-  effects.toast = x => ui.toasts.push(x);
+  effects.toast = (x,undo) => { ui.toasts.push(x); ui.undo = undo || null; };
   effects.showStorageWarning = x => ui.warnings.push(x);
   effects.render = () => ui.renders++;
   if (!realSheets) effects.sheet = (title,html) => { ui.sheet = {title,html}; };
@@ -42,7 +42,7 @@ export function initializeClient({commit,initial,realSheets,deferLive}) {
   if (!deferLive) refreshRecords();
   return {
     audio, navigation, playCompletion, syncAuto, playChime, playPrChime, finishMove, rxLabel, practice,
-    autoActions, get auto(){return practice.auto;}, nextPhase, compactRx, copy, get state(){return state;}, ui, save, savePrefs, record, logSets,
+    autoActions, get auto(){return practice.auto;}, nextPhase, compactRx, copy, get state(){return state;}, ui, save, savePrefs, editPref, sharedPrefs, record, logSets,
     boot, openDatabase, checkIn, progressView, movesView, moveRows, showWelcome, saveWelcome,
     useDb:useDatabase, loadStore, refreshDurable, canChooseSessions, todayActions, stretchActions, activeSession, context,
     document, readLiftField, benchmark, backLedger, pillars, phaseRail, trend,
@@ -51,8 +51,8 @@ export function initializeClient({commit,initial,realSheets,deferLive}) {
     sessionFor(id,today){practice.selection=id;live.today=today;return activeSession();},
     get live(){return live;}, draft:()=>liftDraft(currentExercise()), get day(){return lift.date;},
     metricEvents, undoRecords, cardioFields, cardioPace, metricValue, strengthFields, replaceSet,
-    liftPicker, liftView, liftActions, todayView, refreshRecords, settingsView,
-    changeSetting, sheetActions, settingsActions, safetySheet, startTimer, cancelTimers,
+    liftPicker, platePreview, liftView, liftActions, todayView, refreshRecords, settingsView,
+    changeSetting, sheet, sheetActions, settingsActions, safetySheet, startTimer, cancelTimers,
     tickTimers, groupFor, dayNames, workoutStats, closeSheet, compareSemver,
     // Exercise conflict recovery against historical snapshots entirely below the UI.
     async replaceSnapshot(snapshot) {

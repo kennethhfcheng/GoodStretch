@@ -2,7 +2,7 @@
 :root {
   color-scheme: light;
   --stage-bg: #EFF3F7;
-  --action: #087966;
+  --action: #076958;
   --on-action: white;
   --bg: #F4F6F9;
   --surface: #FFFFFF;
@@ -12,14 +12,14 @@
   --muted: #5A6475;
   --line: rgba(18, 22, 30, 0.1);
   --line-strong: rgba(18, 22, 30, 0.2);
-  --teal: #0D8A72;
-  --teal-soft: rgba(13, 138, 114, 0.12);
+  --teal: #096E5B;
+  --teal-soft: rgba(9, 110, 91, 0.12);
   --amber: #E05A2B;
   --amber-soft: rgba(224, 90, 43, 0.12);
   --blue: #2c5b8f;
   --blue-soft: rgba(44, 91, 143, 0.12);
   --gold: #a66c18;
-  --emerald: #0D8A72;
+  --emerald: #096E5B;
   --danger: #b5343c;
   --shadow-card: 0 2px 5px #142b4606, 0 9px 28px #142b4606;
   --shadow-float: 0 8px 32px #142b4624;

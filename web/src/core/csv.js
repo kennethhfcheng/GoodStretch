@@ -1,10 +1,19 @@
+import { t } from "./i18n.js";
 import { formatShortDate, setTags, validRpe } from "./lift-tools.js";
 import { elapsedSeconds } from "./time.js";
 
 export const MAX_CSV_BYTES = 5*1024*1024;
+const encoder = new TextEncoder();
 const header = "date,exercise,category,set_order,weight,unit,reps,warmup,rpe,tag,seconds,distance,distance_unit,calories,notes";
 const formula = /^(?:[\t\r\n']|\s*[=+@-])/;
 const warm = s=>!!s.warmup || s.type==="warmup" || s.type==="W";
+const RECOGNIZED_HEADERS = new Set([
+  "date","starttime","exercise","exercisename","exercisetitle","category",
+  "unit","weightunit","reps","seconds","durationseconds","time",
+  "distance","distancekm","distancemiles","distanceunit","calories",
+  "settype","tag","setorder","setindex","warmup","rpe","notes","exercisenotes","comment"
+]);
+const isRecognizedHeader = k => RECOGNIZED_HEADERS.has(k) || /^weight(kgs?|lbs?)?$/.test(k);
 
 export function serializeCsv(rows) {
   return rows.map(row=>row.map(value=>{
@@ -13,24 +22,51 @@ export function serializeCsv(rows) {
   }).join(",")).join("\r\n");
 }
 
-export function exportLiftCsv(sets) {
+function csvRows(sets) {
   const counts = new Map();
-  return serializeCsv([header.split(","),...sets.map(s=>{
+  return sets.map(s=>{
     const key = JSON.stringify([s.date,s.exercise]);
     const n = (counts.get(key)||0)+1;
     counts.set(key,n);
     return [s.date,s.exercise,s.category,s.setOrder ?? n,s.weightKg,"kg",s.reps,+warm(s),s.rpe,s.tag,s.seconds,s.distance,s.distanceUnit,s.calories,s.notes];
-  })]);
+  });
+}
+
+export function exportLiftCsv(sets) {
+  return serializeCsv([header.split(","),...csvRows(sets)]);
+}
+
+export function exportLiftCsvParts(sets, maxBytes = MAX_CSV_BYTES) {
+  const headerBytes = encoder.encode(header).length;
+  if (headerBytes > maxBytes) throw Error(t("CSV exceeds 5 MB"));
+  const rows = csvRows(sets);
+  if (!rows.length) return [header];
+  const parts = [];
+  let chunk = [header], bytes = headerBytes;
+  for (const row of rows) {
+    const line = serializeCsv([row]);
+    const lineBytes = encoder.encode(line).length + 2;
+    if (headerBytes + lineBytes > maxBytes) throw Error(t("CSV exceeds 5 MB"));
+    if (bytes + lineBytes > maxBytes && chunk.length > 1) {
+      parts.push(chunk.join("\r\n"));
+      chunk = [header];
+      bytes = headerBytes;
+    }
+    chunk.push(line);
+    bytes += lineBytes;
+  }
+  parts.push(chunk.join("\r\n"));
+  return parts;
 }
 
 export function parseCsv(text) {
-  if (text.length>MAX_CSV_BYTES || new TextEncoder().encode(text).length>MAX_CSV_BYTES) throw Error("CSV exceeds 5 MB");
+  if (text.length>MAX_CSV_BYTES || encoder.encode(text).length>MAX_CSV_BYTES) throw Error(t("CSV exceeds 5 MB"));
   const rows = [];
   let row = [], field = "", quoted = false, closed = false;
   for (let i=text.charCodeAt(0)===0xfeff ? 1 : 0;i<=text.length;i++) {
     const c = text[i];
     if (quoted) {
-      if (c===undefined) throw Error("Invalid CSV");
+      if (c===undefined) throw Error(t("Invalid CSV"));
       if (c!=='"') field+=c;
       else if (text[i+1]==='"') { field+='"'; i++; }
       else { quoted=false; closed=true; }
@@ -42,7 +78,7 @@ export function parseCsv(text) {
         row=[];
         if (c==="\r" && text[i+1]==="\n") i++;
       }
-    } else if (closed || c==='"' && field) throw Error("Invalid CSV");
+    } else if (closed || c==='"' && field) throw Error(t("Invalid CSV"));
     else if (c==='"') quoted=true;
     else field+=c;
   }
@@ -90,7 +126,13 @@ export function parseImportCsv(text,{existing=[],unit="kg"}={}) {
     has("date") && has("exercisename") ? "Strong" : has("date") && has("exercise") ?
       has("warmup") && has("unit") ? "GoodStretch" : "FitNotes" : "";
   if (!format || !["reps","time","seconds","durationseconds","distance","distancekm","distancemiles"].some(has))
-    throw Error("Unsupported CSV format");
+    throw Error(t("Unsupported CSV format"));
+  const seenHeaders = new Set();
+  for (const k of keys) {
+    if (!isRecognizedHeader(k)) continue;
+    if (seenHeaders.has(k)) throw Error(t("CSV contains duplicate column headers"));
+    seenHeaders.add(k);
+  }
   const counts = occurrences(existing), sets = [], names = new Set();
   let duplicates=0, invalid=0, first="", last="";
   for (const row of rows) {
@@ -113,12 +155,14 @@ export function parseImportCsv(text,{existing=[],unit="kg"}={}) {
     const warmup=/^(1|true|yes|w|warmup)$/i.test(get("warmup","settype")) || /^(w|warmup)$/i.test(get("setorder"));
     const tag=warmup || !kind || kind==="normal" ? undefined : kind;
     const rpe=number(get("rpe")) ?? undefined;
+    const weightKg = weight==null && !reps ? null : +((weight||0)*(u.startsWith("lb") ? .45359237 : 1)).toFixed(6);
     if (!date || !exercise || ["__proto__","constructor","prototype"].includes(exercise) ||
         !/^(kgs?|lbs?)$/.test(u) || [weight,distance,calories].some(Number.isNaN) ||
+        weightKg!=null && weightKg>10000 ||
         !Number.isSafeInteger(seconds) || reps!=null && !Number.isSafeInteger(reps) || !(reps || distance || seconds) ||
         rpe!=null && !validRpe(rpe) || tag && !Object.hasOwn(setTags,tag)) { invalid++; continue; }
     const s = {date,exercise,category:get("category") || (reps ? "Strength" : "Cardio"),
-      weightKg:weight==null && !reps ? null : +((weight||0)*(u.startsWith("lb") ? .45359237 : 1)).toFixed(6),
+      weightKg,
       reps:reps||null,seconds,distance,distanceUnit,calories,notes:values.notes || values.exercisenotes || values.comment || "",
       warmup,rpe,tag,setOrder:Number.isSafeInteger(setOrder) ? setOrder+(format==="Hevy" ? 1 : 0) : undefined};
     if (consumeOccurrence(counts,s)) { duplicates++; continue; }

@@ -7,7 +7,7 @@ import { DATA } from "../core/data.js";
 import { context, editPref } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
 import { cleanMove, generateRoutine, parseAgentRoutine, parseYoutube, routineLimit, stretchBounds, stretchSeconds, timedMove } from "../core/stretch-builder.js";
-import { sheetActions } from "../ui/sheets.js";
+import { closeSheet, sheetActions } from "../ui/sheets.js";
 import { findMoves } from "./moves.js";
 import { compactRx, todayActions } from "./today.js";
 
@@ -109,9 +109,18 @@ async function persist(routine,open=false) {
   const id=draft.id;
   try {
     await editPref("stretchRoutines",(list=[])=>{
-      if (id && !list.some(r=>r.id===id)) throw Object.assign(Error("Routine removed"),{name:"AbortError"});
+      if (id && !list.some(r=>r.id===id)) throw Object.assign(Error(t("This routine is no longer available.")),{name:"AbortError",routineRemoved:true});
       return list.filter(r=>r.id!==id).concat(routine || []);
     });
+  } catch (error) {
+    if (error?.routineRemoved) {
+      effects.render();
+      if (canChooseSessions()) sheetActions.sessions();
+      else closeSheet();
+      effects.toast(t("This routine is no longer available."));
+      return;
+    }
+    throw error;
   } finally { saving=false; }
   if (open) return canChooseSessions() ? todayActions.choose("custom:"+routine.id) : effects.navigate("Today");
   if (routine && practice.selection==="custom:"+id) {

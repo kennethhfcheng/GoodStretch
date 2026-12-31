@@ -80,7 +80,7 @@ export function savePrefs(...keys) {
 }
 
 // Apply just the edited item against the latest durable preference. Publish only after commit.
-export const sharedPrefs = ["stretchRoutines","exerciseNotes","plateInventory"];
+export const sharedPrefs = ["stretchRoutines","exerciseNotes","plateInventory","custom","routines"];
 export function editPref(key,update,plate) {
   const gen=state.restoreGen;
   return enqueueWrite(async ()=>{
@@ -88,7 +88,8 @@ export function editPref(key,update,plate) {
     const edit=saved=>{ prefs[key]=update(saved[key]); };
     edit(state);
     const changes={prefs,edit,plate};
-    if (key==="stretchRoutines" && prefs[key].length>=state[key].length) {
+    if (["stretchRoutines","routines","custom"].includes(key) &&
+        (prefs[key]?.length || 0)>=(state[key]?.length || 0)) {
       // Recheck against the latest preferences and both history stores in
       // the write transaction. Deletion stays available to free space.
       changes.checkImport=(saved,events,sets)=>checkBackupSize(serializeBackup({...saved,...prefs,events,sets}));
@@ -151,7 +152,7 @@ export function record(events,sets = [],prefs,sourceId,training = !!sets.length 
         const counts=occurrences(activeRecords(history,rows).sets);
         for (const s of sets) {
           const key=signature(s);
-          if (counts.get(key)!==before.get(key)) throw Object.assign(Error("Import changed"),{name:"AbortError"});
+          if (counts.get(key)!==before.get(key)) throw Object.assign(Error(t("Import changed")),{name:"AbortError"});
         }
         const known=new Map((saved.custom || []).map(ex=>[ex.exercise,ex]));
         for (const ex of additions) if (!known.has(ex.exercise)) known.set(ex.exercise,ex);
@@ -183,7 +184,7 @@ export async function saveWelcome(score) {
     Object.assign(state,prefs);
     return;
   }
-  if (!Number.isInteger(score) || score<0 || score>5) throw RangeError("Invalid stiffness");
+  if (!Number.isInteger(score) || score<0 || score>5) throw RangeError(t("Invalid stiffness"));
   const a = withStiffness(context().latestAssessment,date,score);
   const existing = live.today.events.findLast(e=>e.k==="assess" && (e.meta?.id || e.ref)===a.id);
   a.id ??= uid();
@@ -201,7 +202,7 @@ export function logSets(sets,prefs,removed = [],importFrom) {
 }
 
 export function replaceSet(old,fields,prefs) {
-  if (!old?.id) throw Error("Missing original set.");
+  if (!old?.id) throw Error(t("Missing original set."));
   const set = {...old,...fields,id:uid(),replaces:old.id,date:old.date,exercise:old.exercise,category:old.category,
     order:old.order ?? old.ts,ts:old.ts};
   delete set.pr;

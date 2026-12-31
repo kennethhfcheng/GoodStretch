@@ -20,6 +20,7 @@ SRC = WEB / "src"
 DIST = ROOT / "dist"
 ICONS = ("icons/logo.svg", "icons/icon-192.png", "icons/icon-512.png")
 WEB_ASSETS = ("icons/social-preview.png",)
+TEXT_ASSETS = frozenset({"icons/logo.svg", "manifest.json", "audio/manifest.json"})
 EXERCISES = tuple(json.loads((WEB / "data/exercises.json").read_text("utf8"))["exercises"])
 AUDIO = ("audio/manifest.json", "audio/zen-loop.mp3", *(
     filename for voice in ("en-f", "en-m", "yue-f", "yue-m")
@@ -143,7 +144,10 @@ def render(target):
         if source.resolve() != source or source.is_symlink():
             raise ValueError(f"Unsafe asset {path}")
         (target / path).parent.mkdir(exist_ok=True)
-        shutil.copyfile(source, target / path)
+        if path in TEXT_ASSETS:
+            (target / path).write_bytes(source.read_text("utf8").replace("\r\n", "\n").replace("\r", "\n").encode("utf8"))
+        else:
+            shutil.copyfile(source, target / path)
 
     locales = compile_locales(target)
     scripts, _ = bundle_scripts()

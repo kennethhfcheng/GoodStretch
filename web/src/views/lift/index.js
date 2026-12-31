@@ -66,7 +66,7 @@ document.addEventListener("input",e => {
 });
 document.addEventListener("change",e => {
   const {id,value,dataset} = e.target;
-  if (id==="pinned") trackActions.pin().catch(error=>effects.toast(error.message));
+  if (id==="pinned") trackActions.pin().catch(error=>effects.toast(t(error.message)));
   if (id==="chartMetric") { lift.chartMetric=value; effects.render(); }
   if (id==="bodyMetric") { lift.chartMetric=value; bodySheet(); }
   if (id==="analysisFilter") { lift.analysisFilter=value; analysisSheet(); }

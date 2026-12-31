@@ -3,7 +3,7 @@ import { $, btn, dialog, esc, icon } from "../../core/dom.js";
 import { countLabel, liftExLabel, muscleLabel, routineNameLabel, t, tKey, unitLabel } from "../../core/i18n.js";
 import { uid } from "../../core/model.js";
 import { liftTags, localDay } from "../../core/rules.js";
-import { logSets, savePrefs } from "../../core/store.js";
+import { editPref, logSets } from "../../core/store.js";
 import { setLine } from "./log.js";
 import {
   arrange, currentExercise, dayNames, daySets, decimal, defaultRoutines, groupFor,
@@ -44,9 +44,9 @@ export const routineActions = {
     if (!Number.isInteger(rest) || rest<0 || rest>3600 || increment!=null && !(Number.isFinite(increment) && increment>0)) throw Error(t("Use 0–3600 seconds and a positive increment."));
     const tags = [...new Set([...liftTags(exercise),...Array.from(dialog.querySelectorAll("[name=tag]:checked"),x => x.value)])];
     const prior = name ? currentExercise() : {category:$("#customCategory").value,timed:$("#customType").value==="Cardio"};
-    state.custom = [...state.custom.filter(x => x.exercise!==exercise),{...prior,exercise,tags,rest,increment}];
-    savePrefs("custom");
-    return routineActions.addLift(exercise);
+    const entry = {...prior,exercise,tags,rest,increment};
+    return editPref("custom",(list = []) => [...list.filter(x => x.exercise!==exercise),entry])
+      .then(() => routineActions.addLift(exercise));
   },
   addLift(name) { guardLift(); return queueNames([name],name); },
   liftMenu() {
@@ -60,12 +60,14 @@ export const routineActions = {
   async saveRoutine() {
     const name = $("#routineName").value.trim();
     if (!name) throw Error(t("Enter a name"));
-    const list = state.routines || [];
-    const matches = r=>r.name.trim().toLowerCase()===name.toLowerCase();
-    const prior = list.find(matches);
-    const routine = {...prior,id:prior?.id ?? uid(),name,names:dayNames()};
-    state.routines = prior ? list.flatMap(r=>r===prior ? [routine] : matches(r) ? [] : [r]) : [...list,routine];
-    await savePrefs("routines"); routineActions.routines();
+    const names = dayNames();
+    await editPref("routines",(list = []) => {
+      const matches = r => r.name.trim().toLowerCase() === name.toLowerCase();
+      const prior = list.find(matches);
+      const routine = {...prior,id:prior?.id ?? uid(),name,names};
+      return prior ? list.flatMap(r => r===prior ? [routine] : matches(r) ? [] : [r]) : [...list,routine];
+    });
+    routineActions.routines();
   },
   template(i) {
     guardLift();

@@ -58,6 +58,7 @@ export function strengthFields(d) {
   const weightKg = d.originalKg ?? +(decimal(d.weight)*factor()).toFixed(6), reps = decimal(d.reps);
   if (!Number.isFinite(weightKg) || weightKg<0 || !Number.isSafeInteger(reps) || reps<1)
     throw Error(t("Enter a non-negative weight and whole reps."));
+  if (weightKg > 10000) throw Error(t("Use 0–10000 kg"));
   return {weightKg,reps,seconds:0};
 }
 
@@ -191,6 +192,7 @@ export const trackActions = {
   plates() {
     const d = liftDraft(currentExercise());
     const target = d.originalKg ?? decimal(d.weight)*factor();
+    if (!Number.isFinite(target) || target < 0 || target > 10000) throw Error(t("Use 0–10000 kg"));
     const best = solvePlates(target,{...barOptions(),nearest:true});
     effects.sheet(t("Plate Calculator"),`<p>${esc(t("Target {target} kg · {bar} kg bar",{target:+target.toFixed(3),bar:best.barKg}))}</p>
       <b>${esc(best.exact ? t("Load") : t("Closest loadable"))} · ${best.achievableKg} kg</b>
@@ -200,6 +202,7 @@ export const trackActions = {
   },
   ramp() {
     const f = strengthFields(liftDraft(currentExercise()));
+    if (!Number.isFinite(f.weightKg) || f.weightKg < 0 || f.weightKg > 10000) throw Error(t("Use 0–10000 kg"));
     const rows = buildWarmupRamp(f.weightKg,f.reps,barOptions());
     effects.sheet(t("Warmup Ramp"),rows.map(s=>btn(esc(t("Log {w} {unit} × {r}",{w:displayWeight(s.weightKg),unit:unitLabel(units()),r:s.reps})),"logWarmup",s.weightKg+":"+s.reps,"listRow")).join("") ||
       `<p>${esc(t("Enter a working weight above the bar."))}</p>`);

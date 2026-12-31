@@ -121,9 +121,11 @@ export function todayView() {
         `aria-label="${i+1}. ${esc(m.name || exName(m.id))}${checked[i] ? esc(t(", done")) : ""}"`)).join("")}</div>
       ${stage(move.id,variant,"motion",bilateral ? practice.activeSide : null,move.hold,!complete,move)}
       <div class="exercise"><h2>${esc(move.name || exName(move.id))}</h2><b class="rx">${compactRx(move)}</b></div>
-      ${ex ? `<div class="cueArea"><p class="cue">${copy(exField(ex,"cueShort"))}</p></div>` : ""}
+      ${ex ? `<div class="cueArea"><p class="cue">${copy(exField(ex,"cueShort"))}</p></div>` :
+        move.cue?.trim() ? `<div class="cueArea"><p class="cue">${esc(move.cue)}</p></div>` : ""}
       <div class="row spread wrap" style="margin:4px 0 4px">
-        <div class="row tools" style="margin:0">${ex ? ["How to","Make it easier"].map(k => btn(esc(t(k)),"help",k,"link")).join("") : ""}</div>
+        <div class="row tools" style="margin:0">${ex ? ["How to","Make it easier"].map(k => btn(esc(t(k)),"help",k,"link")).join("") :
+          move.cue?.trim() ? btn(esc(t("How to")),"help","How to","link") : ""}</div>
         ${sideBar}
       </div>
       <div class="row timers">
@@ -226,7 +228,7 @@ export const todayActions = {
       left===Math.floor(s.moves.length/2) ? t("Halfway there") : "";
     if (message) effects.toast(message,async () => {
       const restore = {positions:{...state.positions,[key]:index}};
-      if (!left && src === "lb") restore.currentDay = day;
+      if (!left && src === "lb" && !s.card.replayDay) restore.currentDay = day;
       await undoRecords(rows,restore);
       practice.completed = null;
       practice.selection = s.id;

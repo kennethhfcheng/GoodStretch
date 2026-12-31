@@ -1,6 +1,6 @@
 import { localState, migrateV2, validSafetyAck } from "./model.js";
 import { activeRecords, isWarmup, localDay, planToday } from "./rules.js";
-import { plateSizes, setTags, validRpe } from "./lift-tools.js";
+import { formatShortDate, plateSizes, setTags, validRpe } from "./lift-tools.js";
 import { cleanMove } from "./stretch-builder.js";
 import { t } from "./i18n.js";
 
@@ -25,6 +25,7 @@ const DURABLE_PREF_KEYS = [
   "stretchRoutines", "exerciseNotes", "plateInventory"
 ];
 const DATE_RE = /^\d{4}-\d\d-\d\d$/;
+const validDate = v => typeof v === "string" && DATE_RE.test(v) && !!formatShortDate(v);
 
 function hasForbiddenKey(value, depth = 0) {
   if (!value || typeof value !== "object") return false;
@@ -56,29 +57,30 @@ export function serializeBackup(currentState, appVersion = "5.0.0") {
 }
 
 export function backupFilename(day = localDay()) {
-  const safeDay = DATE_RE.test(String(day || "")) ? day : "export";
+  const safeDay = validDate(String(day || "")) ? day : "export";
   return `goodstretch-backup-${safeDay}.json`;
 }
 
 export function parseBackup(raw, fallbackDate = localDay()) {
-  if (typeof raw !== "string" || !raw.trim()) throw Error("Backup data is empty");
+  if (typeof raw !== "string" || !raw.trim()) throw Error(t("Backup data is empty"));
   checkBackupSize(raw);
   let parsed;
   try { parsed = JSON.parse(raw); }
-  catch { throw Error("Invalid JSON backup"); }
+  catch { throw Error(t("Invalid JSON backup")); }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || hasForbiddenKey(parsed))
-    throw Error("Unsupported backup format");
+    throw Error(t("Unsupported backup format"));
   if (parsed.schema !== BACKUP_SCHEMA || !parsed.state || typeof parsed.state !== "object" || Array.isArray(parsed.state))
-    throw Error("Not a GoodStretch backup file");
+    throw Error(t("Not a GoodStretch backup file"));
 
   const incoming = parsed.state;
   if (!Array.isArray(incoming.events) || !Array.isArray(incoming.sets))
-    throw Error("Backup is missing workout records");
+    throw Error(t("Backup is missing workout records"));
 
   const seen = new Set(), events = [];
   for (const ev of incoming.events) {
-    if (!ev || typeof ev.id !== "string" || !ev.id || seen.has(ev.id) || typeof ev.k !== "string" || typeof ev.date!=="string" || !DATE_RE.test(ev.date))
-      throw Error("Backup contains an invalid activity record");
+    if (!ev || typeof ev.id !== "string" || !ev.id || seen.has(ev.id) || typeof ev.k !== "string" || !validDate(ev.date) ||
+        ev.k === "assess" && ev.meta?.date !== undefined && !validDate(ev.meta.date))
+      throw Error(t("Backup contains an invalid activity record"));
     seen.add(ev.id);
     events.push(ev);
   }
@@ -86,11 +88,12 @@ export function parseBackup(raw, fallbackDate = localDay()) {
   const sets = [];
   for (const s of incoming.sets) {
     if (!s || typeof s.id !== "string" || !s.id || seen.has(s.id) || typeof s.exercise !== "string" || !s.exercise.trim() ||
-        typeof s.date!=="string" || !DATE_RE.test(s.date) ||
+        !validDate(s.date) ||
         s.tags!==undefined && (!Array.isArray(s.tags) || s.tags.some(x=>typeof x!=="string")) ||
         [s.weightKg,s.distance,s.calories].some(n=>n!=null && (!Number.isFinite(n) || n<0)) ||
+        s.weightKg!=null && s.weightKg>10000 ||
         [s.reps,s.seconds].some(n=>n!=null && (!Number.isSafeInteger(n) || n<0)))
-      throw Error("Backup contains an invalid lift set");
+      throw Error(t("Backup contains an invalid lift set"));
     seen.add(s.id);
     if (s.rpe != null && !validRpe(s.rpe) || s.tag != null &&
         (typeof s.tag!=="string" || !Object.hasOwn(setTags,s.tag) || isWarmup(s)))
@@ -103,6 +106,38 @@ export function parseBackup(raw, fallbackDate = localDay()) {
   for (const key of DURABLE_PREF_KEYS) {
     if (incoming[key] !== undefined) clean[key] = incoming[key];
   }
+  const map = v => v && typeof v==="object" && !Array.isArray(v);
+  if (incoming.currentDay !== undefined && (!Number.isInteger(clean.currentDay) || clean.currentDay < 1 || clean.currentDay > 30))
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.barKg !== undefined && (typeof clean.barKg !== "number" || !Number.isFinite(clean.barKg) || clean.barKg < 0 || clean.barKg > 10000))
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.weightStep !== undefined && (typeof clean.weightStep !== "number" || !Number.isFinite(clean.weightStep) || clean.weightStep <= 0 || clean.weightStep > 1000))
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.warmupRest !== undefined && (!Number.isInteger(clean.warmupRest) || clean.warmupRest < 0 || clean.warmupRest > 3600))
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.sportPacks !== undefined && (!map(clean.sportPacks) || Object.values(clean.sportPacks).some(v => typeof v !== "boolean")))
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.weightUnit !== undefined && !["kgs","lbs"].includes(clean.weightUnit))
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.sensitivity !== undefined && !["standard","flexion","extension"].includes(clean.sensitivity))
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.skiPhase !== undefined && !["phase1","phase2","apres"].includes(clean.skiPhase))
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.gentleMode !== undefined && typeof clean.gentleMode !== "boolean" ||
+      incoming.alarmClock !== undefined && typeof clean.alarmClock !== "boolean")
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.skiDate !== undefined && clean.skiDate !== "" && clean.skiDate !== null && !validDate(clean.skiDate))
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.lastWelcomeDate !== undefined && clean.lastWelcomeDate !== "" && clean.lastWelcomeDate !== null && !validDate(clean.lastWelcomeDate))
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.lastDate !== undefined && clean.lastDate !== "" && clean.lastDate !== null && !validDate(clean.lastDate))
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.limitDecision !== undefined && clean.limitDecision !== null &&
+      (!map(clean.limitDecision) || clean.limitDecision.date !== undefined && !validDate(clean.limitDecision.date)))
+    throw Error(t("Backup contains invalid settings"));
+  if (incoming.safetyReport !== undefined && clean.safetyReport !== null &&
+      (!map(clean.safetyReport) || clean.safetyReport.date !== undefined && !validDate(clean.safetyReport.date)))
+    throw Error(t("Backup contains invalid settings"));
   const {stretchRoutines,exerciseNotes,plateInventory} = clean;
   const ids = new Set();
   if (!Array.isArray(stretchRoutines)) throw Error(t("Invalid routines"));
@@ -116,7 +151,6 @@ export function parseBackup(raw, fallbackDate = localDay()) {
     if (r.useYoutubeInAuto!==undefined) routine.useYoutubeInAuto=r.useYoutubeInAuto;
     return routine;
   });
-  const map = v => v && typeof v==="object" && !Array.isArray(v);
   const {custom,liftQueue,routines} = clean;
   const names = a => Array.isArray(a) && a.every(n=>typeof n==="string" && n.trim());
   if (!Array.isArray(custom) || custom.some(x=>!map(x) || typeof x.exercise!=="string" || !x.exercise.trim() ||
@@ -124,7 +158,7 @@ export function parseBackup(raw, fallbackDate = localDay()) {
       x.category!==undefined && typeof x.category!=="string" || x.timed!==undefined && typeof x.timed!=="boolean" ||
       [x.rest,x.increment].some(n=>n!=null && !Number.isFinite(n))))
     throw Error(t("Invalid custom exercise"));
-  if (liftQueue!==undefined && (!map(liftQueue) || Object.entries(liftQueue).some(([k,a])=>!DATE_RE.test(k) || !names(a))))
+  if (liftQueue!==undefined && (!map(liftQueue) || Object.entries(liftQueue).some(([k,a])=>!validDate(k) || !names(a))))
     throw Error(t("Invalid exercise queue"));
   if (routines!==undefined && (!Array.isArray(routines) || routines.some(r=>!map(r) || typeof r.name!=="string" || !names(r.names))))
     throw Error(t("Invalid routines"));
@@ -142,7 +176,7 @@ export function parseBackup(raw, fallbackDate = localDay()) {
   normalized.drafts = {};
   normalized.workout = [];
   normalized.positions = {};
-  normalized.lastDate = DATE_RE.test(String(normalized.lastDate || "")) ? normalized.lastDate : fallbackDate;
+  normalized.lastDate = validDate(normalized.lastDate) ? normalized.lastDate : fallbackDate;
   planToday({...normalized,...activeRecords(events,sets),date:fallbackDate,latestAssessment:normalized.safetyReport});
 
   return {

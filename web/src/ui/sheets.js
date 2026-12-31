@@ -16,7 +16,8 @@ export function closeSheet(gen) {
   if ($(".stage",dialog)) clearVideo();
   dialog.classList.remove("dragging");
   dialog.style.transform = "";
-  document.body.append($("#toast"));
+  const toastEl = $("#toast");
+  if (toastEl) document.body.append(toastEl);
   dialog.close();
   dialog.innerHTML = "";
   if (!dialog.open) mountStages($("main"));
@@ -36,13 +37,15 @@ export function sheet(title,html,kind = "") {
   clearVideo();
   dialog.classList.remove("dragging");
   dialog.style.transform = "";
-  document.body.append($("#toast"));
+  const toastEl = $("#toast");
+  if (toastEl) document.body.append(toastEl);
   dialog.classList.toggle("welcome",!!kind);
   const grab = kind ? "" : '<div class="sheetGrab" aria-hidden="true"><span></span></div>';
   dialog.innerHTML = `${grab}<div class="row spread sheetHead"><h2 id="sheetTitle">${copy(title)}</h2>
     ${required || kind==="daily" ? "" : btn(icon("Close"),"close","","dismiss",`aria-label="${esc(t("Close"))}"`)}</div>${html}`;
   if (kind==="onboarding") $(".sheetHead",dialog).append($(".welcomeLang",dialog));
   if (!dialog.open) dialog.showModal();
+  if (toastEl && !toastEl.hidden) dialog.append(toastEl);
   dialog.scrollTop = 0;
   mountStages(dialog);
 }
@@ -119,7 +122,7 @@ export const sheetActions = {
   help(topic) {
     const {move,variant} = activeSession();
     const ex = DATA.exercises[move.id];
-    if (!ex) return effects.sheet(move.name,esc(move.cue));
+    if (!ex) return effects.sheet(move.name,move.cue ? `<p>${esc(move.cue)}</p>` : "");
     effects.sheet(exName(ex.id),`<p>${copy(rxLabel(move.rx))}</p>`+instructions(ex,topic,variant));
     $('details[open]',dialog)?.scrollIntoView({block:"nearest"});
   },

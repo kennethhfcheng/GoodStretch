@@ -225,7 +225,7 @@ document.addEventListener("click",async e => {
   if (!validSafetyAck(state?.safetyAck) && !["setMode","welcomeLang","dismissBrowserHint","dismissInstallHint","installPwa"].includes(b?.dataset.action)) return;
   if (!b || b.disabled || !Object.hasOwn(actions,b.dataset.action)) return;
   try { await actions[b.dataset.action](b.dataset.value,b); }
-  catch (err) { if (err.name !== "AbortError") toast(err.message); }
+  catch (err) { if (err.name !== "AbortError") toast(t(err.message)); }
 });
 document.addEventListener("keydown",e => {
   if (dialog.open || !validSafetyAck(state?.safetyAck) || e.target.matches("input,textarea,select")) return;
@@ -236,7 +236,7 @@ document.addEventListener("keydown",e => {
   const key = e.key.toLowerCase();
   if (key === "arrowright" || key === "arrowleft") jumpMove(key === "arrowright" ? 1 : -1);
   if (key === " " && !e.target.matches("button")) { e.preventDefault(); $("#timer").click(); }
-  if (key === "c" && !e.repeat) actions.done($('[data-action="done"]')?.dataset.value).catch(err => toast(err.message));
+  if (key === "c" && !e.repeat) actions.done($('[data-action="done"]')?.dataset.value).catch(err => toast(t(err.message)));
 });
 const tabKey = "goodstretch_v4";
 let channel;
@@ -287,6 +287,8 @@ export async function refreshDurable() {
       previous.voiceGender!==saved.voiceGender || previous.lang!==saved.lang) voice.stop();
   const prefsChanged = sharedPrefs.some(k=>JSON.stringify(previous[k])!==JSON.stringify(saved[k]));
   if (prefsChanged && dialog.open && $('[data-action="buildStretch"]',dialog)) sheetActions.sessions();
+  if (JSON.stringify(previous.routines)!==JSON.stringify(saved.routines) && dialog.open &&
+      $('[data-action="template"]',dialog) && !document.activeElement?.matches("input,textarea,select")) liftActions.routines();
   const changed = prefsChanged ||
     musicChanged || previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
     previous.sportPacks?.ski!==saved.sportPacks?.ski || previous.sportPacks?.racket!==saved.sportPacks?.racket ||

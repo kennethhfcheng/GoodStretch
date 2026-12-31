@@ -13,6 +13,7 @@ function offlinePlateEdits(saved) {
   if (saved.plateEdits!==undefined) return saved.plateEdits;
   return Object.fromEntries(Object.entries(saved.plateInventory || {}).filter(([,pairs])=>pairs!==99));
 }
+const routineKey = r => r?.id || String(r?.name || "").trim().toLowerCase();
 
 export async function openDatabase() {
   const fallbackKey = "goodstretch_v4_fallback";
@@ -131,24 +132,48 @@ export async function openDatabase() {
       };
     };
     db = await new Promise((resolve,reject) => {
-      const timer = setTimeout(() => reject(Error("Database open timed out")), 4000);
-      const settle = fn => value => { clearTimeout(timer); fn(value); };
-      request.onsuccess = () => settle(resolve)(request.result);
+      let settled = false;
+      const closeLate = () => { try { request.result?.close?.(); } catch {} };
+      const settle = fn => value => {
+        if (settled) return false;
+        settled = true;
+        clearTimeout(timer);
+        fn(value);
+        return true;
+      };
+      const timer = setTimeout(() => {
+        request.onsuccess = closeLate;
+        settle(reject)(Error(t("Database open timed out")));
+      }, 4000);
+      request.onsuccess = () => {
+        if (!settle(resolve)(request.result)) closeLate();
+      };
       request.onblocked = () => {
-        request.onsuccess = () => request.result.close();
-        settle(reject)(Error("Database blocked"));
+        request.onsuccess = closeLate;
+        settle(reject)(Error(t("Database blocked")));
       };
       request.onerror = () => settle(reject)(request.error);
     });
     db.onversionchange = () => db.close();
     navigator.storage?.persist?.().catch(() => {});
   } catch { degraded(); }
-  function finished(tx) {
+  function finished(tx, onTimeout) {
     return new Promise((resolve,reject) => {
-      const timer = setTimeout(() => reject(Error("Storage transaction timed out")), 4000);
-      const settle = fn => value => { clearTimeout(timer); fn(value); };
+      let settled = false;
+      const settle = fn => value => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        fn(value);
+      };
+      const timer = setTimeout(() => {
+        onTimeout?.();
+        try { tx.abort?.(); } catch {}
+        settle(reject)(Error(t("Storage transaction timed out")));
+      }, 4000);
       tx.oncomplete = () => settle(resolve)();
-      tx.onabort = () => settle(reject)(tx.error || Error("Storage transaction aborted"));
+      tx.onabort = () => settle(reject)(tx.error || Error(t("Storage transaction aborted")));
+      tx.onerror = () => settle(reject)(tx.error || Error(t("Storage transaction aborted")));
     });
   }
   function read() { return locked(readLocked); }
@@ -216,6 +241,29 @@ export async function openDatabase() {
             ? {...merged.plateInventory,...edits} : fallback.plateInventory;
           changes.prefs.plateInventory=merged.plateInventory=inventory;
         }
+        const offlineCustom = fallback.customEdits !== undefined
+          ? (fallback.custom || []).filter(ex => fallback.customEdits.includes(ex.exercise))
+          : (fallback.custom || []);
+        if (offlineCustom.length) {
+          const custom = new Map((merged.custom || []).map(ex => [ex.exercise,ex]));
+          for (const ex of offlineCustom) custom.set(ex.exercise,ex);
+          changes.prefs.custom = merged.custom = [...custom.values()];
+        }
+        const offlineRoutines = fallback.routineEdits !== undefined
+          ? (fallback.routines || []).filter(r => fallback.routineEdits.includes(routineKey(r)))
+          : (fallback.routines || []);
+        const deletedRoutines = new Set(fallback.routineDeleted || []);
+        if (offlineRoutines.length || deletedRoutines.size) {
+          const list = (merged.routines || []).filter(r => !deletedRoutines.has(routineKey(r)));
+          for (const r of offlineRoutines) {
+            const byId = r.id ? list.findIndex(x => x.id === r.id) : -1;
+            const byName = list.findIndex(x => x.name.trim().toLowerCase() === r.name.trim().toLowerCase());
+            const idx = byId >= 0 ? byId : byName;
+            if (idx >= 0) list[idx] = {...r,id:list[idx].id ?? r.id};
+            else list.push(r);
+          }
+          changes.prefs.routines = merged.routines = list;
+        }
 
         // Shared IDs already match one-to-one. Only independent imports need
         // occurrence matching, since identical manual sets may be intentional.
@@ -271,9 +319,9 @@ export async function openDatabase() {
     // Recovery copies already committed history. Today's limit applies to new activity.
     const guided = !full && !mergingHistory && (changes.guided || changes.events?.some(e=>["move","session"].includes(e.k)));
     const guarded = training || guided || replace || flagReview !== undefined;
-    const conflict = () => Object.assign(Error("Set has changed. Reopen the day."),{name:"SetConflict"});
+    const conflict = () => Object.assign(Error(t("Set has changed. Reopen the day.")),{name:"SetConflict"});
     state.figure = state.figure === "female" ? "female" : "male";
-    const {events,sets,fallbackDirty,replacedGen,plateEdits,...prefs} = state;
+    const {events,sets,fallbackDirty,replacedGen,plateEdits,customEdits,routineEdits,routineDeleted,...prefs} = state;
     const mergePrefs = saved => {
       const next = {...(saved || prefs),...changes.prefs};
       if (changes.prefs?.safetyReport && saved?.safetyReport)
@@ -284,7 +332,7 @@ export async function openDatabase() {
       const gen = saved?.restoreGen ?? generation();
       if ((!replace || replacedGen) && (gen !== expectedRestoreGen ||
           saved?.restoreId && saved.restoreId !== (replacedGen && replace ? priorId : state.restoreId)))
-        throw Object.assign(Error("History restored"),{name:"AbortError"});
+        throw Object.assign(Error(t("History restored")),{name:"AbortError"});
       const m = guarded && marker();
       const fallback = db && guarded ? JSON.parse(localStorage.getItem(fallbackKey)) : null;
       const a = guarded && latestCheckIn(storedAssessment(saved,history),latestCheckIn(storedAssessment(fallback),m?.latestSafety));
@@ -300,22 +348,22 @@ export async function openDatabase() {
         const active = safetyAcknowledgment(a);
         if (!active || !flagReview || active.ackId !== flagReview.ackId || active.ackTs !== flagReview.ackTs ||
             JSON.stringify(active.ackFlags) !== JSON.stringify(flagReview.ackFlags))
-          throw Object.assign(Error("Review updated red flags"),{name:"SafetyChanged"});
+          throw Object.assign(Error(t("Review updated red flags")),{name:"SafetyChanged"});
       }
       const hold = m?.corrupt || saved?.storageSafetyHold || !saved && m?.initialized;
       if (changes.welcomeFrom !== undefined) {
         // A partial report must never overwrite a newer check-in from another tab.
         if (saved?.lastWelcomeDate === changes.prefs.lastWelcomeDate)
-          throw Object.assign(Error("Already welcomed"),{name:"AbortError"});
+          throw Object.assign(Error(t("Already welcomed")),{name:"AbortError"});
         if (hold || a?.id !== changes.welcomeFrom?.id || a?.ts !== changes.welcomeFrom?.ts)
-          throw Object.assign(Error("Check-in changed"),{name:"SafetyChanged"});
+          throw Object.assign(Error(t("Check-in changed")),{name:"SafetyChanged"});
       }
       const checkingIn = changes.prefs?.storageSafetyHold === false && !changes.sets?.length &&
         changes.events?.length === 1 && changes.events[0].k === "assess" && changes.events[0].meta?.date;
       // Resolve against durable data inside the transaction. An old tab cannot
       // apply a choice to a newer report or supply its own clearance with a move.
       if (training && changes.prefs?.limitDecision && !checkInLimit(a,changes.prefs.limitDecision)?.choice)
-        throw Object.assign(Error("Check-in changed"),{name:"SafetyChanged"});
+        throw Object.assign(Error(t("Check-in changed")),{name:"SafetyChanged"});
       const decision = fallback?.limitDecision?.decidedAt > (saved?.limitDecision?.decidedAt || 0)
         ? fallback.limitDecision : saved?.limitDecision;
       const limit = guided && checkInLimit(a,decision);
@@ -323,16 +371,16 @@ export async function openDatabase() {
         changes.events?.every(e=>e.src === "lb" && e.meta?.key?.startsWith("g-"));
       if (guided && (saved?.safetyAck?.mode === "tracking_only" ||
           limit && limit.choice !== "ignore" && (limit.kind === "pause" || !shorter)))
-        throw Object.assign(Error("Guided exercise paused"),{name:"SafetyAlert"});
+        throw Object.assign(Error(t("Guided exercise paused")),{name:"SafetyAlert"});
       if ((training || guided) && (hold && !checkingIn || flagged(a)))
-        throw Object.assign(Error("Safety alert active"),{name:"SafetyAlert"});
+        throw Object.assign(Error(t("Safety alert active")),{name:"SafetyAlert"});
       // A second tab may finish the same move while this tab is counting down.
       const move = guided && changes.events?.find(e=>e.k==="move" && e.meta?.key);
       if (move?.meta?.routineId && !saved?.stretchRoutines?.some(r=>r.id===move.meta.routineId))
-        throw Object.assign(Error("Routine removed"),{name:"AbortError"});
+        throw Object.assign(Error(t("Routine removed")),{name:"AbortError"});
       if (move && activeRecords(history || [],[]).events.some(e=>e.k==="move" && e.date===move.date &&
           e.src===move.src && e.meta?.key===move.meta.key && e.meta.index===move.meta.index && e.ref===move.ref))
-        throw Object.assign(Error("Move already recorded"),{name:"AbortError"});
+        throw Object.assign(Error(t("Move already recorded")),{name:"AbortError"});
       if (sourceId != null && (!original || history.some(e => e.k==="delete" && e.ref===sourceId))) throw conflict();
       if (saved) changes.edit?.(saved);
       changes.checkImport?.(saved || prefs,history,storedSets);
@@ -357,6 +405,19 @@ export async function openDatabase() {
       if (!full && changes.prefs?.plateInventory!==undefined)
         next.plateEdits=changes.plate && saved.plateEdits!==null
           ? {...offlinePlateEdits(saved),[changes.plate]:next.plateInventory[changes.plate]} : null;
+      if (!full && changes.prefs?.custom!==undefined) {
+        const prev = new Map((saved.custom || []).map(x => [x.exercise,JSON.stringify(x)]));
+        const edited = (next.custom || []).filter(x => prev.get(x.exercise) !== JSON.stringify(x)).map(x => x.exercise);
+        next.customEdits = [...new Set([...(saved.customEdits || []),...edited])];
+      }
+      if (!full && changes.prefs?.routines!==undefined) {
+        const prev = new Map((saved.routines || []).map(r => [routineKey(r),JSON.stringify(r)]));
+        const nextKeys = new Set((next.routines || []).map(routineKey));
+        const edited = (next.routines || []).filter(r => prev.get(routineKey(r)) !== JSON.stringify(r)).map(routineKey);
+        const removed = [...prev.keys()].filter(k => !nextKeys.has(k));
+        next.routineEdits = [...new Set([...(saved.routineEdits || []),...edited])].filter(k => nextKeys.has(k));
+        next.routineDeleted = [...new Set([...(saved.routineDeleted || []).filter(k => !nextKeys.has(k)),...removed])];
+      }
       if (replace) next.replacedGen = next.restoreGen;
       if (!replace) reconcile(next,storedAssessment(durable));
       localStorage.setItem(fallbackKey,JSON.stringify({...next,fallbackDirty:true}));
@@ -373,13 +434,19 @@ export async function openDatabase() {
     const original = sourceId != null && tx.objectStore("sets").get(sourceId);
     const storedSets = changes.checkImport && tx.objectStore("sets").getAll();
     const kv = tx.objectStore("kv"), prior = kv.get("state");
-    let failure;
+    let failure, aborted = false;
     prior.onsuccess = () => {
+      if (aborted) return;
       try {
         const saved = prior.result?.value;
         check(saved,history?.result,original?.result,storedSets?.result);
+        if (aborted) return;
         write(saved);
-      } catch (error) { failure = error; tx.abort(); }
+      } catch (error) {
+        failure = error;
+        aborted = true;
+        try { tx.abort(); } catch {}
+      }
     };
     function write(saved) {
       for (const name of ["events","sets"]) {
@@ -390,7 +457,7 @@ export async function openDatabase() {
       if (full) kv.put({id:"state",value:prefs});
       else if (!saved || changes.prefs) kv.put({id:"state",value:mergePrefs(saved)});
     }
-    try { await finished(tx); }
+    try { await finished(tx,() => { aborted = true; }); }
     catch (error) { throw failure || error; }
     if (full || changes.events?.length || changes.sets?.length || changes.prefs?.safetyReport)
       rememberSafety(full ? state : mergePrefs(prior.result?.value),full ? null : changes);

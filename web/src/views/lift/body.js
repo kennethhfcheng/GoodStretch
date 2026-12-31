@@ -47,7 +47,7 @@ export const bodyActions = {
       bodySheet();
       effects.toast(t("Measurement saved"),async () => {
         await undoRecords(rows);
-        if (dialog.open && $("#bodyweight")) bodySheet();
+        if (dialog.open && $('[data-action="bodyTab"]',dialog)) bodySheet();
       });
     } finally { button.disabled=false; }
   }
