@@ -115,7 +115,7 @@ export function todayView() {
     ${card.caution ? "" : `<div class="quickCheck row spread">${btn(esc(routine)+icon("ChevronRight"),"sessions","","routinePicker link")}
       ${btn(esc(check),"checkIn","","chip")}</div>`}
     <section class="player">
-      <div class="row spread"><span class="muted">${esc(t("Day {n} of 30",{n:s.dayNum}))} · ${index+1} / ${moves.length}</span></div>
+      <div class="row spread"><span class="muted">${esc(s.src==="custom" ? t("Custom routine") : t("Day {n} of 30",{n:s.dayNum}))} · ${index+1} / ${moves.length}</span></div>
       <div class="segments">${moves.map((m,i) => btn("","move",i,(checked[i] ? "checked " : "")+(i === index ? "current" : ""),
         `aria-label="${i+1}. ${esc(exName(m.id))}${checked[i] ? esc(t(", done")) : ""}"`)).join("")}</div>
       ${stage(move.id,variant,"motion",bilateral ? practice.activeSide : null,move.hold,!complete)}

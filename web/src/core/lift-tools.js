@@ -1,6 +1,10 @@
+export const plateSizes = [25,20,15,10,5,2.5,1.25,.5];
+export const setTags = {dropset:"Drop",failure:"Fail",amrap:"AMRAP"};
+export const validRpe = n => Number.isFinite(n) && n>=6 && n<=10 && Number.isInteger(n*2);
+
 // All loads are kilograms. Quantize once to grams, then count complete pairs.
 export function solvePlates(targetKg, opts = {}) {
-  const standard = [25,20,15,10,5,2.5,1.25];
+  const standard = plateSizes.slice(0,-1);
   const colors = ["#dc2626","#2563eb","#eab308","#16a34a","#f4f4f5","#52525b","#9ca3af"];
   const barKg = Number(opts.barKg ?? 20);
   targetKg = Number(targetKg);

@@ -1,5 +1,8 @@
 import { localState, migrateV2, validSafetyAck } from "./model.js";
-import { localDay } from "./rules.js";
+import { isWarmup, localDay } from "./rules.js";
+import { plateSizes, setTags, validRpe } from "./lift-tools.js";
+import { validMove } from "./stretch-builder.js";
+import { t } from "./i18n.js";
 
 export const BACKUP_SCHEMA = "goodstretch.backup.v1";
 export const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
@@ -10,12 +13,14 @@ const DURABLE_PREF_KEYS = [
   "weightUnit", "weightStep", "barKg", "warmupRest", "alarmClock",
   "sportPacks", "skiDate", "skiPhase", "safetyAck", "safetyReport",
   "limitDecision", "lastDate", "lastWelcomeDate", "legacyCompleted",
-  "completedDays", "custom", "routines", "body", "bodyUnit", "liftQueue"
+  "completedDays", "custom", "routines", "body", "bodyUnit", "liftQueue",
+  "stretchRoutines", "exerciseNotes", "plateInventory"
 ];
 const DATE_RE = /^\d{4}-\d\d-\d\d$/;
 
 function hasForbiddenKey(value, depth = 0) {
-  if (!value || typeof value !== "object" || depth > 12) return false;
+  if (!value || typeof value !== "object") return false;
+  if (depth > 12) return true;
   if (Array.isArray(value)) return value.some(item => hasForbiddenKey(item, depth + 1));
   for (const key of Object.keys(value)) {
     if (FORBIDDEN_KEYS.has(key) || hasForbiddenKey(value[key], depth + 1)) return true;
@@ -72,6 +77,9 @@ export function parseBackup(raw, fallbackDate = localDay()) {
   for (const s of incoming.sets) {
     if (!s || typeof s !== "object" || Array.isArray(s) || typeof s.id !== "string" || typeof s.exercise !== "string" || !DATE_RE.test(String(s.date || "")))
       throw Error("Backup contains an invalid lift set");
+    if (s.rpe != null && !validRpe(s.rpe) || s.tag != null &&
+        (typeof s.tag!=="string" || !Object.hasOwn(setTags,s.tag) || isWarmup(s)))
+      throw Error(t("Invalid set effort"));
     sets.push(s);
   }
 
@@ -80,6 +88,22 @@ export function parseBackup(raw, fallbackDate = localDay()) {
   for (const key of DURABLE_PREF_KEYS) {
     if (incoming[key] !== undefined) clean[key] = incoming[key];
   }
+  const {stretchRoutines,exerciseNotes,plateInventory} = clean;
+  const ids = new Set();
+  if (!Array.isArray(stretchRoutines)) throw Error(t("Invalid routines"));
+  clean.stretchRoutines = stretchRoutines.map(r=>{
+    if (typeof r?.id!=="string" || !/^[\w-]{1,80}$/.test(r.id) || ids.has(r.id) || FORBIDDEN_KEYS.has(r.id) ||
+        typeof r.name!=="string" || !r.name.trim() || r.name.length>80 ||
+        !Array.isArray(r.moves) || !r.moves.length || !r.moves.every(validMove)) throw Error(t("Invalid routine"));
+    ids.add(r.id);
+    return {id:r.id,name:r.name.trim(),moves:r.moves.map(({id,hold,rest,sets})=>({id,hold,rest,sets}))};
+  });
+  const map = v => v && typeof v==="object" && !Array.isArray(v);
+  if (!map(exerciseNotes) || Object.entries(exerciseNotes).some(([name,n])=>!name.trim() || typeof n!=="string" || n.length>500))
+    throw Error(t("Invalid exercise notes"));
+  if (plateInventory!==null && (!map(plateInventory) || Object.entries(plateInventory).some(([kg,n])=>
+      !plateSizes.includes(+kg) || kg!==String(+kg) || !Number.isInteger(n) || n<0 || n>99)))
+    throw Error(t("Invalid plate inventory"));
   const normalized = localState(clean);
   if (!["en", "zh-Hant"].includes(normalized.lang)) normalized.lang = "en";
   if (!validSafetyAck(normalized.safetyAck)) normalized.safetyAck = null;

@@ -3,6 +3,7 @@ import { DATA } from "./data.js";
 import { validSafetyAck } from "./model.js";
 import { checkInLimit, dailyCard, localDay, planToday, quickCard, quickRoutines, racketCard, skiCard } from "./rules.js";
 import { prescribedSeconds } from "./prescription.js";
+import { stretchSeconds, timedMove } from "./stretch-builder.js";
 import { context, newEvent, record } from "./store.js";
 
 export const motion = window.StretchMotion;
@@ -46,7 +47,9 @@ export function activeSession() {
     tennis:ctx.sportPacks?.racket && racketCard(),
     gentle:{src:"lb",title:"Gentle Day · ~8 min",gentle:true}
   };
-  const card = (id==="lb-done" && presets[id]) || cards.find(c => c.id === id) || presets[id] ||
+  const custom = chosen && [practice.generated,...state.stretchRoutines].find(r=>r && "custom:"+r.id===chosen);
+  const card = custom ? {id,src:"custom",title:custom.name,moves:custom.moves} :
+    (id==="lb-done" && presets[id]) || cards.find(c => c.id === id) || presets[id] ||
     (quickRoutines.some(r=>r.id===id) ? quickCard(id,ctx) : cards[0]);
   const src = card.src;
   const gentle = !!card.gentle;
@@ -55,6 +58,7 @@ export function activeSession() {
   const key = round ? `${baseKey}-r${round}` : baseKey;
   const flexion = state.sensitivity === "flexion" || ctx.latestAssessment?.trigger === "flexion";
   const moves = (card.moves || (gentle ? DATA.gentleDay : week).moves).map(m => {
+    if (custom) return timedMove(m.id==="E03" && flexion ? {...m,id:"E01"} : m);
     if (typeof m !== "string" && !(m.id === "E03" && flexion)) return m;
     const code = typeof m === "string" ? m : "E01";
     const ex = DATA.exercises[code];
@@ -86,7 +90,8 @@ export async function finishMove(s) {
   const left = s.checked.filter(done=>!done).length-1;
   const day = state.currentDay, prefs = {};
   if (!left) {
-    const seconds = s.moves.reduce((sum,m) => sum + prescribedSeconds(m),15*(s.moves.length-1));
+    const seconds = src==="custom" ? stretchSeconds(s.moves) :
+      s.moves.reduce((sum,m) => sum + prescribedSeconds(m),15*(s.moves.length-1));
     rows.push(newEvent("session",src,s.id,{key,title:s.card.title,gentle,seconds,day:src==="lb" ? s.dayNum : undefined}));
     if (src==="lb" && !s.card.replayDay) prefs.currentDay = Math.min(30,day+1);
   } else {

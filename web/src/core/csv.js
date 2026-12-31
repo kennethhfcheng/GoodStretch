@@ -1,0 +1,118 @@
+import { formatShortDate, setTags, validRpe } from "./lift-tools.js";
+import { elapsedSeconds } from "./time.js";
+
+export const MAX_CSV_BYTES = 5*1024*1024;
+const header = "date,exercise,category,set_order,weight,unit,reps,warmup,rpe,tag,seconds,distance,distance_unit,calories,notes";
+const formula = /^(?:[\t\r\n']|\s*[=+@-])/;
+const warm = s=>!!s.warmup || s.type==="warmup" || s.type==="W";
+
+export function serializeCsv(rows) {
+  return rows.map(row=>row.map(value=>{
+    const s = String(value ?? "");
+    return formula.test(s) || /[",\r\n]/.test(s) ? '"'+(formula.test(s) ? "'" : "")+s.replaceAll('"','""')+'"' : s;
+  }).join(",")).join("\r\n");
+}
+
+export function exportLiftCsv(sets) {
+  const counts = new Map();
+  return serializeCsv([header.split(","),...sets.map(s=>{
+    const key = JSON.stringify([s.date,s.exercise]);
+    const n = (counts.get(key)||0)+1;
+    counts.set(key,n);
+    return [s.date,s.exercise,s.category,s.setOrder ?? n,s.weightKg,"kg",s.reps,+warm(s),s.rpe,s.tag,s.seconds,s.distance,s.distanceUnit,s.calories,s.notes];
+  })]);
+}
+
+export function parseCsv(text) {
+  if (text.length>MAX_CSV_BYTES || new TextEncoder().encode(text).length>MAX_CSV_BYTES) throw Error("CSV exceeds 5 MB");
+  const rows = [];
+  let row = [], field = "", quoted = false, closed = false;
+  for (let i=text.charCodeAt(0)===0xfeff ? 1 : 0;i<=text.length;i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c===undefined) throw Error("Invalid CSV");
+      if (c!=='"') field+=c;
+      else if (text[i+1]==='"') { field+='"'; i++; }
+      else { quoted=false; closed=true; }
+    } else if (c==="," || c==="\r" || c==="\n" || c===undefined) {
+      row.push(field);
+      field=""; closed=false;
+      if (c!==",") {
+        if (row.length>1 || row[0].trim()) rows.push(row);
+        row=[];
+        if (c==="\r" && text[i+1]==="\n") i++;
+      }
+    } else if (closed || c==='"' && field) throw Error("Invalid CSV");
+    else if (c==='"') quoted=true;
+    else field+=c;
+  }
+  return rows;
+}
+
+// Compare civil dates without shifting a workout across midnight.
+function csvDate(value) {
+  const iso = value.match(/^(\d{4})[-/](\d\d?)[-/](\d\d?)(?=T|\s|$)/);
+  const words = value.replace(/^([a-z]+) (\d\d?), /i,"$2 $1 ").match(/^(\d\d?) ([a-z]{3,9}) (\d{4})\b/i);
+  if (!iso && !words) return "";
+  const months = "jan feb mar apr may jun jul aug sep oct nov dec";
+  const [y,m,d] = iso ? iso.slice(1) : [words[3],1+months.split(" ").indexOf(words[2].slice(0,3).toLowerCase()),words[1]];
+  const day = [y,m,d].map(s=>String(s).padStart(2,"0")).join("-");
+  return formatShortDate(day) ? day : "";
+}
+
+const number = value=>!value ? null : /^(?:\d+\.?\d*|\.\d+)$/.test(value) && Number.isFinite(+value) ? +value : NaN;
+const signature = s=>JSON.stringify([s.date,s.exercise,Math.round((s.weightKg||0)*1000),s.reps||0,warm(s),s.seconds||0,s.notes||""]);
+
+export function parseImportCsv(text,{existing=[],unit="kg"}={}) {
+  const [columns=[],...rows] = parseCsv(text);
+  const keys = columns.map(s=>s.toLowerCase().replace(/[^a-z]/g,""));
+  const has = key=>keys.includes(key);
+  const format = has("exercisetitle") && has("starttime") ? "Hevy" :
+    has("date") && has("exercisename") ? "Strong" : has("date") && has("exercise") ?
+      has("warmup") && has("unit") ? "GoodStretch" : "FitNotes" : "";
+  if (!format || !["reps","time","seconds","durationseconds","distance","distancekm","distancemiles"].some(has))
+    throw Error("Unsupported CSV format");
+  const counts = new Map(), sets = [], names = new Set();
+  for (const s of existing) {
+    const key=signature(s);
+    counts.set(key,(counts.get(key)||0)+1);
+  }
+  let duplicates=0, invalid=0, first="", last="";
+  for (const row of rows) {
+    if (row.length!==keys.length) { invalid++; continue; }
+    const values = Object.create(null);
+    keys.forEach((k,i)=>{
+      const v=row[i];
+      values[k]=format==="GoodStretch" && v.startsWith("'") && formula.test(v.slice(1)) ? v.slice(1) : v;
+    });
+    const get = (...args)=>args.map(k=>values[k]?.trim()).find(Boolean)||"";
+    const date=csvDate(get("date","starttime")), exercise=get("exercise","exercisename","exercisetitle");
+    const weightKey=keys.find(k=>/^weight(kgs?|lbs?)?$/.test(k) && get(k));
+    const weight=weightKey ? number(get(weightKey)) : null, reps=number(get("reps"));
+    const u=(get("unit","weightunit") || weightKey?.slice(6) || unit).toLowerCase();
+    const seconds=elapsedSeconds(get("seconds","durationseconds","time"));
+    const distance=number(get("distancekm","distancemiles","distance")), calories=number(get("calories"));
+    const distanceUnit=get("distancekm") ? "km" : get("distancemiles") ? "mi" : get("distanceunit").toLowerCase();
+    const kind=get("settype","tag").toLowerCase();
+    const setOrder = number(get("setorder","setindex"));
+    const warmup=/^(1|true|yes|w|warmup)$/i.test(get("warmup","settype")) || /^(w|warmup)$/i.test(get("setorder"));
+    const tag=warmup || !kind || kind==="normal" ? undefined : kind;
+    const rpe=number(get("rpe")) ?? undefined;
+    if (!date || !exercise || ["__proto__","constructor","prototype"].includes(exercise) ||
+        !/^(kgs?|lbs?)$/.test(u) || [weight,distance,calories].some(Number.isNaN) ||
+        !Number.isSafeInteger(seconds) || reps!=null && !Number.isSafeInteger(reps) || !(reps || distance || seconds) ||
+        rpe!=null && !validRpe(rpe) || tag && !Object.hasOwn(setTags,tag)) { invalid++; continue; }
+    const s = {date,exercise,category:get("category") || (reps ? "Strength" : "Cardio"),
+      weightKg:weight==null && !reps ? null : +((weight||0)*(u.startsWith("lb") ? .45359237 : 1)).toFixed(6),
+      reps:reps||null,seconds,distance,distanceUnit,calories,notes:values.notes || values.exercisenotes || values.comment || "",
+      warmup,rpe,tag,setOrder:Number.isSafeInteger(setOrder) ? setOrder+(format==="Hevy" ? 1 : 0) : undefined};
+    // Each existing occurrence can cancel only one identical incoming set.
+    const key=signature(s), n=counts.get(key);
+    if (n) { counts.set(key,n-1); duplicates++; continue; }
+    sets.push(s);
+    names.add(exercise);
+    if (!first || date<first) first=date;
+    if (date>last) last=date;
+  }
+  return {format,sets,duplicates,invalid,exercises:names.size,first,last};
+}

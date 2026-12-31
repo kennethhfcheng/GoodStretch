@@ -1,7 +1,7 @@
 import { effects, live, state } from "../../core/context.js";
 import { $, btn, esc, icon } from "../../core/dom.js";
 import { countLabel, liftExLabel, metricName, t, unitLabel } from "../../core/i18n.js";
-import { buildRepMaxTable, buildWarmupRamp, solvePlates } from "../../core/lift-tools.js";
+import { buildRepMaxTable, buildWarmupRamp, setTags, solvePlates } from "../../core/lift-tools.js";
 import { isWarmup, localDay } from "../../core/rules.js";
 import { savePrefs } from "../../core/store.js";
 import { elapsedSeconds } from "../../core/time.js";
@@ -26,7 +26,8 @@ export function liftDraft(ex) {
     state.drafts[key] = {prefill:true,sourceId:s.id,weight:s.weightKg == null ? "" : displayWeight(s.weightKg),originalKg:s.weightKg,
       unit:units(),reps:s.reps ?? "",time:s.seconds ? formatTime(s.seconds) : "",distance:s.distance ?? "",
       distanceUnit:s.distance ? s.distanceUnit || "" : (/row|erg/i.test(ex.exercise) ? "m" : "km"),calories:lift.editingSet ? s.calories ?? "" : "",
-      warmup:!!lift.editingSet && !!isWarmup(s),notes:lift.editingSet ? s.notes || "" : ""};
+      warmup:!!lift.editingSet && !!isWarmup(s),notes:lift.editingSet ? s.notes || "" : "",
+      rpe:lift.editingSet ? s.rpe : null,tag:lift.editingSet ? s.tag : null};
   }
   const d = state.drafts[key];
   if (d.unit && d.unit !== units() && String(d.weight ?? "").trim()) {
@@ -98,12 +99,19 @@ function trackForm(ex,rows) {
       `aria-label="${esc((dir<0 ? t("Decrease ") : t("Increase "))+label)}"`);
     return `<div class="stepper"><b>${esc(label)}</b><div>${control(-1)+input(key,label,mode)+control(1)}</div></div>`;
   };
-  return `<section class="trackForm">${ex.timed ?
+  const note = Object.hasOwn(state.exerciseNotes,ex.exercise) ? state.exerciseNotes[ex.exercise] : "";
+  return `<section class="trackForm">
+    <details><summary>${esc(t("Pinned note"))} · ${esc(note || t("Edit"))}</summary>
+      <div class="row"><input id="pinned" maxlength="500" aria-label="${esc(t("Pinned note"))}" value="${esc(note)}">${btn(esc(t("Save")),"pin","","chip")}</div></details>
+    ${ex.timed ?
     `<div class="two"><label>${esc(t("Time"))} ${input("time",t("Time"),"text",t("mm:ss or hh:mm:ss"))}</label><label>${esc(t("Calories (kcal)"))} ${input("calories",t("Calories"),"decimal",t("Optional"))}</label></div>
     <div class="two"><label>${esc(t("Distance"))} ${input("distance",t("Distance"))}</label><label>${esc(t("Unit"))}<select data-lift="distanceUnit">${distanceKm(d)==null ? `<option value="">${esc(t("Unknown"))}</option>` : ""}${options(["km","m","mi","yd"],d.distanceUnit)}</select></label></div>
     <div class="row spread">${esc(t("Pace"))} <b id="pace">${paceLabel(d)}</b></div>` :
     stepper("weight",t("WEIGHT ({unit})",{unit:unitLabel(units())}),"decimal")+(meter ? `<div class="rmMeter" aria-live="polite">${meter}</div>` : "")+stepper("reps",t("REPS"),"numeric")+powerTools(ex)}
-    <div class="row">${ex.timed ? "" : btn("W","warmup","","chip",`aria-label="${esc(t("Warmup"))}" aria-pressed="${!!d.warmup}"`)}${input("notes",t("Comment"),"text",t("Comment"))}</div>
+    <div class="row wrap effort">${btn("W","warmup","","chip",`aria-label="${esc(t("Warmup"))}" aria-pressed="${!!d.warmup}"`)}
+      ${Object.entries(setTags).map(([tag,label])=>btn(esc(t(label)),"warmup",tag,"chip",`aria-pressed="${d.tag===tag}"`)).join("")}
+      <select data-lift="rpe" aria-label="RPE"><option value="">RPE</option>${options(Array.from({length:9},(_,i)=>6+i/2),+d.rpe,n=>n+" (RIR "+(10-n)+")")}</select>
+    </div>${input("notes",t("Comment"),"text",t("Comment"))}
     <div class="saveActions">${btn(esc(lift.editingSet ? t("UPDATE") : t("SAVE")),"commitSet","","saveSet")+
       (lift.editingSet ? btn(esc(t("DELETE")),"deleteSet","","deleteSet") : "")+btn(esc(t("CLEAR")),"clearSet","","clearSet")}</div></section>
     ${workoutLink()}<section class="trackList"><b>${esc(dateTitle())} · ${esc(countLabel(rows.length,"set"))}</b>${rows.map((s,i) => setLine(s,i,true,prior)).join("")}</section>`;
@@ -151,6 +159,14 @@ export function readLiftField(input) {
 }
 
 export const trackActions = {
+  async pin() {
+    const name = lift.exercise, note = $("#pinned").value.trim().slice(0,500);
+    if (["__proto__","prototype","constructor"].includes(name)) throw Error(t("Invalid name"));
+    if (note) state.exerciseNotes[name]=note;
+    else delete state.exerciseNotes[name];
+    await savePrefs("exerciseNotes");
+    effects.render();
+  },
   moreHistory() { lift.historyLimit+=25; effects.render(); },
   lastSet(id) {
     const last = live.sets.find(s=>s.id===id);

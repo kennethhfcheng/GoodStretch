@@ -22,6 +22,7 @@ import { progressActions, progressView, scrollGrid } from "./views/progress.js";
 import { autoActions, pauseAuto, reconcileAuto, stopAuto, syncAuto, syncMusic } from "./ui/auto-session.js";
 import { safetySheet, settingsActions, settingsView } from "./views/settings.js";
 import { jumpMove, todayActions, todayView } from "./views/today.js";
+import { stretchActions } from "./views/stretch.js";
 
 let toastTimer, undo, browserHintDismissed = false, installHintDismissed = false, deferredInstallPrompt = null;
 const browserHintKey = "goodstretch_hide_browser_hint";
@@ -81,6 +82,7 @@ window.addEventListener("appinstalled",() => {
 });
 const views = {Today:todayView,Lift:liftView,Progress:progressView,Moves:movesView,Settings:settingsView};
 const actions = {
+  ...stretchActions,
   ...autoActions,...stageActions,...sheetActions,...welcomeActions,...todayActions,...liftActions,...progressActions,...movesActions,...settingsActions,
   close:closeSheet,
   dismissBrowserHint() {

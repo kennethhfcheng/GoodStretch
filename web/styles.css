@@ -1750,6 +1750,34 @@ body.resting .fabAdd {
 .trackForm .chip {
   min-width: 44px;
 }
+.trackForm .effort select {
+  flex: 1;
+  min-width: 122px;
+  padding-inline: 6px;
+  font-size: 14px;
+}
+.effort .chip {
+  padding-inline: 8px;
+}
+.trackForm summary {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 13px;
+}
+.routinePicker, [data-action="choose"] {
+  overflow-wrap: anywhere;
+}
+.trackForm details {
+  padding: 0 10px;
+  margin: 0 0 6px;
+}
+#stretchRows label, #area {
+  min-width: 0;
+}
+#stretchRows label {
+  flex: 1;
+}
 .stepper {
   text-align: center;
   font-size: 11.5px;

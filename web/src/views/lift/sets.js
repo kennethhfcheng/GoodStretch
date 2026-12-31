@@ -24,9 +24,10 @@ async function saveTrack(remove=false,warmup) {
   const ex = currentExercise(), key = draftKey(), d = liftDraft(ex);
   const old = lift.editingSet && daySets().find(s => s.id===lift.editingSet && s.exercise===ex.exercise);
   if ((lift.editingSet || remove) && !old) throw Error(t("Set has changed. Reopen the day."));
-  const fields = remove ? null : warmup || {...(ex.timed ? cardioFields(d) : strengthFields(d)),notes:d.notes || "",warmup:!!d.warmup,type:d.warmup ? "W" : "working"};
+  const fields = remove ? null : warmup || {...(ex.timed ? cardioFields(d) : strengthFields(d)),notes:d.notes || "",
+    warmup:!!d.warmup,type:d.warmup ? "W" : "working",rpe:+d.rpe || undefined,tag:d.tag || undefined};
   const prefs = {drafts:{...state.drafts}};
-  if (!old && fields?.warmup) prefs.drafts[key] = {...d,prefill:false,warmup:false};
+  if (!old && fields?.warmup) prefs.drafts[key] = {...d,prefill:false,warmup:false,rpe:null};
   else delete prefs.drafts[key]; // Edits have their own key, separate from the working draft.
   const fresh = !old && nextSet(fields,ex);
   const group = groupFor(ex.exercise), today = lift.date===localDay();
@@ -76,14 +77,16 @@ export const setActions = {
     if (input) input.value = d[key];
     nativeBridge.haptic("tick");
   },
-  warmup() {
+  warmup(tag) {
     const d = liftDraft(currentExercise());
     d.prefill = false;
-    d.warmup=!d.warmup; savePrefs("drafts"); effects.render();
+    d.warmup=!tag && !d.warmup;
+    d.tag=tag && tag!==d.tag ? tag : null;
+    savePrefs("drafts"); effects.render();
   },
   clearSet() {
     const d = liftDraft(currentExercise());
-    Object.assign(d,{prefill:false,weight:"",originalKg:null,reps:"",time:"",distance:"",calories:"",warmup:false,notes:""});
+    Object.assign(d,{prefill:false,weight:"",originalKg:null,reps:"",time:"",distance:"",calories:"",warmup:false,notes:"",rpe:null,tag:null});
     savePrefs("drafts"); effects.render();
   },
   editSet(id) {

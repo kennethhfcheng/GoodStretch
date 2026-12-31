@@ -131,7 +131,10 @@ export const sheetActions = {
     const packs = [];
     if (state.sportPacks?.ski) packs.push({id:"ski",title:t("Ski Prep")});
     if (state.sportPacks?.racket) packs.push({id:"tennis",title:t("Racket Sports Recovery")});
-    effects.sheet(t("Quick Routines"),quickRoutines.map(r => row({id:r.id,title:routineField(r,"title"),summary:routineField(r,"summary")})).join("")+
+    effects.sheet(t("Quick Routines"),`<div class="row wrap">${btn(esc(t("Build by Time & Area")),"buildStretch","","primary")+
+      btn(esc(t("Create routine")),"editStretch")}</div>`+
+      state.stretchRoutines.map(r=>`<div class="row">${row({id:"custom:"+r.id,title:r.name})+btn(esc(t("Edit")),"editStretch",r.id,"chip")}</div>`).join("")+
+      quickRoutines.map(r => row({id:r.id,title:routineField(r,"title"),summary:routineField(r,"summary")})).join("")+
       `<h3>${esc(t("Daily Mobility · 30 days"))}</h3>`+row({id:"lb",title:t("Day {n}",{n:state.currentDay})})+row({id:"gentle",title:t("Gentle Day")})+
       (packs.length ? `<h3>${esc(t("Sport Packs"))}</h3>`+packs.map(row).join("") : ""));
   },

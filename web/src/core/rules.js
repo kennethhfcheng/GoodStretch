@@ -191,7 +191,7 @@ export function aggregateDays(events = [], sets = [], filter = "All") {
   // Imported set log events and dated v2 marks do not establish native v3 use.
   let debtFrom = offsetDay(localDay(),-13);
   for (const r of [...live.events,...live.sets]) {
-    if (activityDate(r.date,ceiling) && r.date < debtFrom && !/^(v2:|fit:|log:fit:)/.test(r.id)) debtFrom = r.date;
+    if (activityDate(r.date,ceiling) && r.date < debtFrom && !/^(v2:|(?:log:)?(?:fit|csv):)/.test(r.id)) debtFrom = r.date;
   }
   const categories = {lb:"Back",mobility:"Back",posture:"Desk",ski:"Ski",lift:"Lift",recovery:"Back"};
   for (const e of live.events) {

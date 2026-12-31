@@ -26,6 +26,7 @@ import {
   changeSetting, compareSemver, safetySheet, settingsActions, settingsView
 } from "../../web/src/views/settings.js";
 import { compactRx, todayActions, todayView } from "../../web/src/views/today.js";
+import { stretchActions } from "../../web/src/views/stretch.js";
 
 // Test-only entry point. Importing the shell wires real actions without starting boot().
 export function initializeClient({commit,initial,realSheets,deferLive}) {
@@ -42,7 +43,7 @@ export function initializeClient({commit,initial,realSheets,deferLive}) {
     audio, navigation, playCompletion, syncAuto, playChime, playPrChime,
     autoActions, get auto(){return practice.auto;}, nextPhase, compactRx, copy, get state(){return state;}, ui, save, savePrefs, record, logSets,
     openDatabase, checkIn, progressView, movesView, moveRows, showWelcome, saveWelcome,
-    useDb:useDatabase, loadStore, refreshDurable, canChooseSessions, todayActions, context,
+    useDb:useDatabase, loadStore, refreshDurable, canChooseSessions, todayActions, stretchActions, activeSession, context,
     document, readLiftField, benchmark, backLedger, pillars, phaseRail, trend,
     graph(points,range){lift.chartRange=range;return liftChart(points,"Max Weight","range");},
     saveRoutine(name){document.value=name;return liftActions.saveRoutine();},

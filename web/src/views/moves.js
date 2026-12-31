@@ -3,18 +3,20 @@ import { DATA } from "../core/data.js";
 import { $, btn, copy, esc } from "../core/dom.js";
 import { exField, exName, t, tKey } from "../core/i18n.js";
 import { planToday } from "../core/rules.js";
+import { matchesExercise } from "../core/search.js";
 import { context } from "../core/store.js";
 import { instructions } from "../ui/sheets.js";
 import { stage } from "../ui/stage.js";
 import { categoryPill, pauseCard, safetyCard, trackingCard } from "./today.js";
 
 let moveFilter = "All";
-export function moveRows(term = "") {
-  const q = term.toLowerCase();
+export function findMoves(term,filter="All") {
   return Object.values(DATA.exercises).filter(ex =>
-    (moveFilter === "All" || moveFilter === ex.id[0]) &&
-    [ex.name,ex.shortName,exName(ex.id),ex.category,ex.target,exField(ex,"name"),exField(ex,"category"),exField(ex,"target")].join(" ").toLowerCase().includes(q)
-  ).map(ex => btn(`<span style="min-width:0">${categoryPill(ex)}<b>${copy(exName(ex.id))}</b>
+    (filter === "All" || filter === ex.id[0]) &&
+    matchesExercise(term,ex.name,ex.shortName,exName(ex.id),ex.category,ex.target,exField(ex,"name"),exField(ex,"category"),exField(ex,"target")));
+}
+export function moveRows(term = "") {
+  return findMoves(term,moveFilter).map(ex => btn(`<span style="min-width:0">${categoryPill(ex)}<b>${copy(exName(ex.id))}</b>
     <small>${copy(exField(ex,"cueShort"))}</small></span>
     <span class="mono">${ex.defaultHold}${tKey("s_unit","s")}</span>`,"detail",ex.id,"listRow moveCard")).join("")
     || `<p>${esc(t("No matches"))}</p>`;

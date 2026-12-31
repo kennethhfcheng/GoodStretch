@@ -15,6 +15,9 @@ export function localState(value) {
   if (!["auto","en","yue"].includes(local.voiceLang)) local.voiceLang = "auto";
   if (!["female","male"].includes(local.voiceGender)) local.voiceGender = "female";
   if (!["auto","light","dark"].includes(local.theme)) local.theme = "auto";
+  local.stretchRoutines ??= [];
+  local.exerciseNotes ??= {};
+  local.plateInventory ??= null;
   return local;
 }
 

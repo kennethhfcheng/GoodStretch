@@ -112,7 +112,7 @@ export function options(list,selected,label = x => x) {
 export function subTabs(active,action,tabs=["TRACK","HISTORY","GRAPH"]) {
   return '<div class="liftTabs">'+tabs.map(k => btn(esc(t(k)),action,k,"",'aria-pressed="'+(active===k)+'"')).join("")+"</div>";
 }
-export const barOptions = () => ({barKg:state.barKg ?? 20});
+export const barOptions = () => ({barKg:state.barKg ?? 20,available:state.plateInventory});
 export function groupedDays(rows) {
   const result = new Map();
   for (const s of rows) {

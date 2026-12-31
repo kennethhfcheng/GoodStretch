@@ -19,7 +19,7 @@ export function nextPhase({phase,set,side},p) {
   if (phase==="switch") return active(set,"R");
   if (phase==="rest") return active(set+1);
   if (p.bilateral && side==="L") return {phase:"switch",set,side:"R",seconds:7};
-  if (set<p.sets) return {phase:"rest",set,side:"L",seconds:p.restSec};
+  if (set<p.sets) return p.restSec ? {phase:"rest",set,side:"L",seconds:p.restSec} : active(set+1);
   return {phase:"log"};
 }
 
@@ -157,7 +157,7 @@ async function advance(a) {
       prevPhase==="switch" ? "switch_right" :
       next.phase==="rest" ? restCueKey(next.seconds) :
       prevPhase==="ready" ? activeKeys(a) :
-      prevPhase==="rest" ? setCueKeys(next.set,p.sets,p.bilateral,s.move.id) : null;
+      next.set>a.set ? setCueKeys(next.set,p.sets,p.bilateral,s.move.id) : null;
     enter(a,next,keys,.35);
     return;
   }
