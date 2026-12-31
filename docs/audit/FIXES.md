@@ -42,7 +42,14 @@ Summary of all 16 fixes applied on `feat/community-2-4`, mapped to changed files
 |---|---|---|---|---|
 | `R3-1` | P1 (`A-5` + P2 order) | `web/src/core/csv.js` | Split `exportLiftCsvParts()` strictly in chronological order (preserving `set_order` `1..N` and exact set sequence like `100, 90, 100 kg`) and make `occurrences()` / `consumeOccurrence()` match `(signature, setOrder)` first before unordered legacy sets so 5,500 identical 1,000-char sets restore losslessly across split parts and remain 100% idempotent on re-import. | `A-5 multipart CSV preserves 5,500 identical 1000-char sets and exact chronological set order` |
 | `R3-2` | P1 (`A-8`) | `web/src/core/db.js` | Seed `customEdits` / `routineEdits` from existing legacy dirty fallback records when a user performs another offline edit after upgrading so pre-fix offline additions survive recovery alongside new offline and primary rows. | `A-8 legacy pre-fix dirty fallback additions survive a subsequent post-upgrade offline edit and recovery` |
-| `R3-3` | P1 (`A-9`) | `web/src/core/backup.js`, `web/src/views/lift/body.js` | Validate `ev.meta` object structure and Body `metric` payloads (`meta.value`, `meta.unit`, bounds) before replacing history in `parseBackup()`, and guard `bodySheet()` against malformed legacy metric rows. | `A-9 malformed Body metric events are rejected before replacing history` |
+| `R3-3` | P1 (`A-9`) | `web/src/core/backup.js`, `web/src/core/rules.js`, `web/src/views/lift/body.js` | Validate `ev.meta` object structure and Body `metric` payloads (`meta.value`, `meta.unit`, bounds) before replacing history in `parseBackup()`, and filter malformed legacy metric rows inside `bodyHistory()` before delta math so `Body` (`TRACK`/`HISTORY`/`GRAPH`) and `Analysis -> LIFTS` never crash. | `A-9 malformed Body metric events are rejected before replacing history` |
+
+## Council Round 3 Findings Resolved (Round 4)
+
+| ID | Council Ref | Files Changed | Fix Summary | Regression Test (`tests/unit/audit-fixes.test.mjs`) |
+|---|---|---|---|---|
+| `R4-1` | P1 (`A-5` residual) | `web/src/core/csv.js` | Always export monotonic 1-based `set_order` (`n`) per `(date, exercise)` in `csvRows()` instead of `s.setOrder ?? n` so same-day Strong sessions resetting `Set Order = 1` never collide across a 5 MiB multipart split. | `A-5 R4 Strong same-day sessions resetting Set Order to 1 preserve all 4,998 rows across multipart split` |
+| `R4-2` | P1 (`A-9` residual) | `web/src/core/rules.js` | Filter malformed `metric` events (`!e.meta \|\| !Number.isFinite(e.meta.value)`) inside `bodyHistory()` before computing deltas so pre-existing corrupt IndexedDB records cannot crash `bodySheet()` or `analytics.js` (`Analysis -> LIFTS`). | `A-9 malformed Body metric events are rejected before replacing history` |
 
 ## Verification
 
@@ -50,8 +57,8 @@ All verification suites executed inside the `feat/community-2-4` worktree:
 
 | Command | Result | Details |
 |---|---|---|
-| `npm run build` | PASS | `dist/index.html` = 268,917 bytes (< 300,000 byte budget) |
-| `npm test` | PASS (264/264) | 237 baseline unit tests + 16 Round 1 `ISS-*` tests + 8 Round 2 `R2-*` tests + 3 Round 3 `A-5`/`A-8`/`A-9` tests in `tests/unit/audit-fixes.test.mjs` |
+| `npm run build` | PASS | `dist/index.html` = 268,993 bytes (< 300,000 byte budget) |
+| `npm test` | PASS (265/265) | 237 baseline unit tests + 16 Round 1 `ISS-*` tests + 8 Round 2 `R2-*` tests + 3 Round 3 `A-5`/`A-8`/`A-9` tests + 1 Round 4 `A-5` Strong regression test in `tests/unit/audit-fixes.test.mjs` |
 | `npm run verify` | PASS (8/8) | `test_assets`, `test_audio`, `test_audio_mutations`, `test_bright_media`, `test_distribution`, `test_pwa`, `test_release`, `test_security` |
 | `npm run test:e2e` | PASS (13/13) | Playwright end-to-end flows (`tests/e2e/lift.spec.cjs`) |
 | `npm run test:motion` | PASS (13/13) | Playwright motion, audio, locale & theme flows (`tests/e2e/motion.spec.cjs`) |

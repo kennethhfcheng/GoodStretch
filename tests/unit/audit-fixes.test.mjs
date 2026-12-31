@@ -940,4 +940,55 @@ test("A-9 malformed Body metric events are rejected before replacing history", a
     {id:"ok2",k:"metric",src:"body",ref:"bodyfat",date,meta:{value:18,unit:"%"}}
   ],sets:[]}), date);
   assert.equal(valid.counts.events, 2);
+
+  // R4 (A-9 residual): Pre-existing malformed metric rows cannot crash Body (TRACK/HISTORY/GRAPH) or Analysis -> LIFTS
+  const goodBw = {id:"bw1",k:"metric",src:"body",ref:"bodyweight",date,ts:date+"T08:00:00Z",meta:{value:75,unit:"kg"}};
+  const badEarly = {id:"bad1",k:"metric",src:"body",ref:"bodyweight",date,ts:date+"T07:00:00Z"};
+  const badLate = {id:"bad2",k:"metric",src:"body",ref:"bodyweight",date,ts:date+"T09:00:00Z",meta:null};
+  for (const evs of [[badEarly,goodBw],[goodBw,badLate],[badLate]]) {
+    const legacy = client({initial:{events:evs,sets:[existing]}});
+    for (const tab of ["TRACK","HISTORY","GRAPH"]) {
+      legacy.liftActions.bodyTab(tab);
+      assert.doesNotThrow(()=>legacy.liftActions.body());
+    }
+    legacy.liftActions.analysis();
+    assert.doesNotThrow(()=>legacy.liftActions.analysisTab("LIFTS"));
+  }
+});
+
+// R4 (A-5 residual): Strong same-day sessions with repeated Set Order=1 survive 5 MiB multipart CSV export/import
+test("A-5 R4 Strong same-day sessions resetting Set Order to 1 preserve all 4,998 rows across multipart split", () => {
+  const enc = new TextEncoder();
+  const note = "s".repeat(996);
+  const strongRows = ["Date,Workout Name,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,RPE"];
+  // Morning session: Set Order 1 repeated across same day, padded to 4,997 rows + evening session resetting Set Order=1
+  strongRows.push(`${date} 08:00:00,AM,Back Squat,1,100,5,0,0,${note},8`);
+  for (let i = 2; i <= 4997; i++) {
+    strongRows.push(`${date} 08:00:00,AM,Back Squat,${i},100,5,0,0,${note},8`);
+  }
+  // Identical evening session on same day restarting Set Order at 1
+  strongRows.push(`${date} 19:00:00,PM,Back Squat,1,100,5,0,0,${note},8`);
+  const parsedStrong = parseImportCsv(strongRows.join("\n"));
+  assert.equal(parsedStrong.format, "Strong");
+  assert.equal(parsedStrong.sets.length, 4998);
+  assert.equal(parsedStrong.sets[0].setOrder, 1);
+  assert.equal(parsedStrong.sets[4997].setOrder, 1);
+
+  const parts = exportLiftCsvParts(parsedStrong.sets);
+  assert.equal(parts.length, 2);
+  const restored = [];
+  for (const part of parts) {
+    assert.ok(enc.encode(part).length <= MAX_CSV_BYTES);
+    const res = parseImportCsv(part, {existing:restored});
+    assert.equal(res.invalid, 0);
+    restored.push(...res.sets);
+  }
+  assert.equal(restored.length, 4998);
+  assert.equal(restored[0].setOrder, 1);
+  assert.equal(restored[4997].setOrder, 4998);
+  for (const part of parts) {
+    const again = parseImportCsv(part, {existing:restored});
+    assert.equal(again.sets.length, 0);
+    assert.ok(again.duplicates > 0);
+  }
 });

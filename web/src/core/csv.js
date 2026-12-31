@@ -28,7 +28,7 @@ function csvRows(sets) {
     const key = JSON.stringify([s.date,s.exercise]);
     const n = (counts.get(key)||0)+1;
     counts.set(key,n);
-    return [s.date,s.exercise,s.category,s.setOrder ?? n,s.weightKg,"kg",s.reps,+warm(s),s.rpe,s.tag,s.seconds,s.distance,s.distanceUnit,s.calories,s.notes];
+    return [s.date,s.exercise,s.category,n,s.weightKg,"kg",s.reps,+warm(s),s.rpe,s.tag,s.seconds,s.distance,s.distanceUnit,s.calories,s.notes];
   });
 }
 
