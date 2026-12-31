@@ -10,8 +10,9 @@ import tempfile
 from pathlib import Path
 
 if __package__:
-    from . import motion_assets
+    from . import build_discovery, motion_assets
 else:
+    import build_discovery
     import motion_assets
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +21,7 @@ SRC = WEB / "src"
 DIST = ROOT / "dist"
 ICONS = ("icons/logo.svg", "icons/icon-192.png", "icons/icon-512.png")
 WEB_ASSETS = ("icons/social-preview.png",)
+DISCOVERY_FILES = build_discovery.DISCOVERY_FILES
 EXERCISES = tuple(json.loads((WEB / "data/exercises.json").read_text("utf8"))["exercises"])
 AUDIO = ("audio/manifest.json", "audio/zen-loop.mp3", *(
     filename for voice in ("en-f", "en-m", "yue-f", "yue-m")
@@ -149,14 +151,20 @@ def render(target):
     scripts, _ = bundle_scripts()
     styles, _ = esbuild("web/styles.css")
     check_bundle(scripts, styles, (target / "motion/player.js").read_text("utf8"))
-    site_url = os.environ.get("GOODSTRETCH_SITE_URL", "").strip().rstrip("/")
-    og_image = f"{site_url}/icons/social-preview.png" if site_url else "icons/social-preview.png"
-    og_url_tag = f'<meta property="og:url" content="{site_url}/">\n' if site_url else ""
+    site_url = build_discovery.site_url()
+    zh_locale = json.loads((WEB / "data/locales/zh-Hant.json").read_text("utf8"))
+    build_discovery.render_discovery(target, data, zh_locale, site_url)
+    og_image = f"{site_url}/icons/social-preview.png"
+    og_url_tag = f'<meta property="og:url" content="{site_url}/">\n'
+    canonical_url = f"{site_url}/"
+    zh_url = f"{site_url}/zh-hant/"
+    ld_json = build_discovery.json_ld_text(build_discovery.software_json_ld(site_url, data))
     html = (WEB / "index.template.html").read_text("utf8").format(
         styles=styles, scripts=scripts, data_json=inline_json(data), policy="{policy}",
         locale_tags="\n".join(f'<script src="{path}"></script>' for path in locales),
         logo=(target / "icons/logo.svg").read_text("utf8"),
-        og_image=og_image, og_url_tag=og_url_tag)
+        og_image=og_image, og_url_tag=og_url_tag, canonical_url=canonical_url,
+        zh_url=zh_url, ld_json=ld_json)
     html = html.replace("{policy}", content_policy(html), 1).encode("utf8")
     if len(html) >= 300_000:
         raise ValueError(f"HTML budget exceeded ({len(html):,} bytes)")
@@ -173,6 +181,7 @@ def render(target):
         audio_digest.update(hashlib.sha256((target / path).read_bytes()).digest())
     values = dict(CACHE_NAME="goodstretch-v" + data["appVersion"], SHELL_HASH=digest.hexdigest()[:12],
                   LOCALE_ASSETS=locales, MOTION_ASSETS=media, AUDIO_ASSETS=AUDIO[1:],
+                  DISCOVERY_PATHS=build_discovery.discovery_sw_paths(),
                   AUDIO_CACHE="goodstretch-audio-v" + audio_digest.hexdigest()[:16],
                   MOTION_CACHE="goodstretch-motion-v" + version)
     worker = re.sub(r"{{(\w+)}}", lambda m: json.dumps(values[m[1]]), template)

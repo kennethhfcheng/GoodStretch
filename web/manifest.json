@@ -1,7 +1,8 @@
 {
   "name": "GoodStretch - Stretching & Mobility",
   "short_name": "GoodStretch",
-  "description": "A local-first, ad-free, open-source stretching, mobility, and lifting tracker for desk workers and lifters.",
+  "description": "Free, offline-first stretching, lower-back & hip-flexor mobility, desk posture, and lifting tracker with 3D demos, hands-free EN/Cantonese voice coaching, and built-in safety check-ins.",
+  "categories": ["health", "fitness", "lifestyle"],
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

@@ -406,5 +406,6 @@ export const settingsActions = {
     practice.selection = practice.completed = null;
     cancelTimer("timer");
     effects.navigate("Today");
+    effects.applyPendingDeepLink?.();
   }
 };

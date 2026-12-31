@@ -1,5 +1,6 @@
 import { detectInstallHint } from "./core/browser.js";
 import { db, effects, navigation, practice, replaceState, state } from "./core/context.js";
+import { parseDeepLink } from "./core/deeplink.js";
 import { $, btn, dialog, esc, icon } from "./core/dom.js";
 import { applyLang, t } from "./core/i18n.js";
 import { uid, validSafetyAck } from "./core/model.js";
@@ -335,6 +336,54 @@ document.addEventListener("focusout",() => setTimeout(syncKbOpen,40));
 window.addEventListener("resize",syncKbOpen);
 window.visualViewport?.addEventListener("resize",syncKbOpen);
 export let bootStage = "init";
+let pendingDeepLink = null;
+
+export function prepareDeepLink(search = location?.search || "", hash = location?.hash || "") {
+  const intent = parseDeepLink(search, hash);
+  if (!intent) {
+    pendingDeepLink = null;
+    return null;
+  }
+  if (intent.lang && state.lang !== intent.lang) {
+    state.lang = intent.lang;
+    savePrefs("lang");
+    applyLang();
+  }
+  pendingDeepLink = (intent.routine || intent.move || intent.tab)
+    ? { routine: intent.routine, move: intent.move, tab: intent.tab }
+    : null;
+  return intent;
+}
+
+export function applyPendingDeepLink() {
+  if (!pendingDeepLink || !validSafetyAck(state.safetyAck)) return false;
+  const intent = pendingDeepLink;
+  pendingDeepLink = null;
+  const guidedAllowed = state.safetyAck.mode !== "tracking_only" && canChooseSessions();
+  if (intent.move) {
+    if (!guidedAllowed) return false;
+    navigation.page = "Moves";
+    effects.render();
+    movesActions.detail(intent.move);
+    return true;
+  }
+  if (intent.routine) {
+    if (!guidedAllowed) return false;
+    practice.completed = null;
+    practice.selection = intent.routine === "lb" ? null : intent.routine;
+    practice.activeSide = "L";
+    cancelTimer("timer");
+    navigation.page = "Today";
+    effects.render();
+    return true;
+  }
+  if (intent.tab) {
+    actions.nav(intent.tab);
+    return true;
+  }
+  return false;
+}
+
 export async function boot() {
   bootStage = "loadStore";
   await loadStore();
@@ -343,10 +392,12 @@ export async function boot() {
   else reconcileTimerSession();
   watchTabs();
   rollover();
+  const linkIntent = prepareDeepLink();
   bootStage = "render";
-  effects.render();
+  const deepLinkApplied = applyPendingDeepLink();
+  if (!deepLinkApplied) effects.render();
   bootStage = "welcome";
-  showWelcome();
+  if (!(deepLinkApplied && (linkIntent?.routine || linkIntent?.move))) showWelcome();
   bootStage = "ready";
   nativeBridge.confirmAppReady();
   matchMedia("(prefers-color-scheme:dark)").addEventListener("change",applyTheme);
@@ -369,5 +420,5 @@ window.__goodstretchHandleBack = () => {
 
 Object.assign(effects, {
   render, toast, showStorageWarning, sheet, pauseAuto, navigate: actions.nav,
-  refreshDurable, notifyTabs, rollover
+  refreshDurable, notifyTabs, rollover, applyPendingDeepLink
 });

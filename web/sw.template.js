@@ -6,6 +6,7 @@ const AUDIO_ASSETS = {{AUDIO_ASSETS}};
 const AUDIO_CACHE = {{AUDIO_CACHE}};
 const MOTION_ASSETS = {{MOTION_ASSETS}};
 const MOTION_CACHE = {{MOTION_CACHE}};
+const DISCOVERY_PATHS = {{DISCOVERY_PATHS}};
 const ASSETS = [
   "audio/manifest.json",
   "notices.js", "motion/player.js", "motion/manifest.json", "motion/LICENSES.txt",
@@ -115,6 +116,7 @@ self.addEventListener("fetch", (event) => {
     })());
     return;
   }
+  if (DISCOVERY_PATHS.includes(path)) return;
   if (![...ASSETS, ...LOCALE_ASSETS].some(asset => new URL(asset, self.registration.scope).href === url.href)) {
     event.respondWith(new Response(null, {status:404}));
     return;

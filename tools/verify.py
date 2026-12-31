@@ -276,7 +276,9 @@ def verify_pwa_and_js():
     html_sz = os.path.getsize(html_path)
     assert html_sz < 300_000, f"index.html bloated: {html_sz} bytes"
     html = open(html_path, encoding="utf-8").read()
-    assert "<title>GoodStretch \u00b7 Stretching &amp; Mobility</title>" in html
+    assert "<title>GoodStretch \u00b7 Lower-Back, Hip &amp; Desk Mobility App</title>" in html
+    assert 'rel="canonical"' in html and 'href="llms.txt"' in html and 'hreflang="zh-Hant"' in html
+    assert '<script type="application/ld+json">' in html
     assert 'property="og:image"' in html and 'name="twitter:card" content="summary_large_image"' in html
     root = build_web.DIST
     policy = build_web.content_policy(html)
@@ -381,7 +383,7 @@ def verify_distribution():
     assert "sw.js" not in files and not any("prescriptions" in path for path in files)
     assert sum(path.endswith(".mp4") for path in files) == 92
     assert sum(path.endswith("-poster.webp") for path in files) == 92
-    web_only = {"sw.js", *build_web.WEB_ASSETS}
+    web_only = {"sw.js", *build_web.WEB_ASSETS, *build_web.DISCOVERY_FILES}
     assert {p.relative_to(dist).as_posix() for p in dist.rglob("*") if p.is_file()} == files | web_only
     with tempfile.TemporaryDirectory() as directory:
         temp = Path(directory)
@@ -507,12 +509,42 @@ def verify_release_packager():
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def verify_discovery():
+    import xml.etree.ElementTree as ET
+    dist = build_web.DIST
+    robots = (dist / "robots.txt").read_text("utf-8")
+    for bot in ("OAI-SearchBot", "Claude-SearchBot", "PerplexityBot", "Googlebot", "Bingbot"):
+        assert f"User-agent: {bot}" in robots, f"Missing crawler rule for {bot}"
+    assert "Sitemap:" in robots
+    sitemap = ET.fromstring((dist / "sitemap.xml").read_text("utf-8"))
+    locs = [el.text for el in sitemap.iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+    assert len(locs) == 5 and any(loc.endswith("/lower-back-hip-unwind/") for loc in locs)
+    llms = (dist / "llms.txt").read_text("utf-8")
+    llms_full = (dist / "llms-full.txt").read_text("utf-8")
+    assert "Not a medical device" in llms and "?routine=unwind" in llms
+    assert len(llms_full) > len(llms) and "?move=E01" in llms_full and "?move=S06" in llms_full
+    catalog = json.loads((dist / "catalog.json").read_text("utf-8"))
+    assert catalog["schema"] == "goodstretch.catalog.v1"
+    assert catalog["safetyPolicy"]["medicalDevice"] is False
+    assert len(catalog["quickRoutines"]) == 5 and len(catalog["moves"]) == 22
+    for rel in ("lower-back-hip-unwind/index.html", "desk-shoulder-reset/index.html", "moves/index.html", "zh-hant/index.html"):
+        page = (dist / rel).read_text("utf-8")
+        assert 'rel="canonical"' in page and "<script>" not in page
+        ld_blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)
+        assert ld_blocks, f"Missing JSON-LD in {rel}"
+        for raw in ld_blocks:
+            parsed = json.loads(raw)
+            assert parsed.get("@context") == "https://schema.org"
+    print(f"[PASS] Discovery pages, JSON-LD, sitemap.xml, robots.txt, llms.txt and catalog.json verified ({len(build_web.DISCOVERY_FILES)} files).")
+
+
 class Verification(unittest.TestCase):
     test_audio = staticmethod(verify_audio)
     test_audio_mutations = staticmethod(verify_audio_mutations)
     test_security = staticmethod(verify_security)
     test_bright_media = staticmethod(verify_bright_media)
     test_assets = staticmethod(verify_icons)
+    test_discovery = staticmethod(verify_discovery)
     test_distribution = staticmethod(verify_distribution)
     test_pwa = staticmethod(verify_pwa_and_js)
     test_release = staticmethod(verify_release_packager)
