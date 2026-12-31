@@ -5,6 +5,7 @@ import { uid, usesYoutube } from "../core/model.js";
 import { canChooseSessions } from "../core/session.js";
 import { DATA } from "../core/data.js";
 import { context, editPref } from "../core/store.js";
+import { nativeBridge } from "../io/native.js";
 import { cleanMove, generateRoutine, parseAgentRoutine, parseYoutube, routineLimit, stretchBounds, stretchSeconds, timedMove } from "../core/stretch-builder.js";
 import { sheetActions } from "../ui/sheets.js";
 import { findMoves } from "./moves.js";
@@ -19,9 +20,10 @@ let draft, saving;
 const optIn=(on=false)=>`<label class="row"><input type="checkbox" id="youtubeAuto" ${on ? "checked" : ""}>${label("Use YouTube video & audio in Auto mode")}</label>`;
 const enabled=()=>$("#youtubeAuto")?.checked===true;
 
-function preview(raw) {
+function preview(raw,fromLink=false) {
   if (!canChooseSessions()) return effects.navigate("Today");
   draft=parseAgentRoutine(raw);
+  if (fromLink) effects.pauseAuto();
   effects.sheet(t("Import Routine Preview"),`<div class="routinePreview"><h3>${esc(draft.name)}</h3>${summary(draft.moves)}
     <ol>${draft.moves.map(m=>{
       const type=DATA.exercises[m.id] ? "3D motion" : m.video ? "YouTube" : "Timer only";
@@ -40,26 +42,22 @@ export function routineLink() {
   try {
     if (token.length>Math.ceil(routineLimit*4/3) || !/^[\w-]+$/.test(token)) throw Error();
     const data=atob(token.replaceAll("-","+").replaceAll("_","/"));
-    effects.pauseAuto();
-    preview(new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(data,c=>c.charCodeAt(0))));
+    preview(new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(data,c=>c.charCodeAt(0))),true);
   } catch { effects.toast(t("Invalid routine")); }
 }
 
 function editedMove(m) {
-  const {link,start,end,...move}=m;
-  if (link!==undefined) {
-    delete move.video;
-    if (link.trim()) move.video=parseYoutube(link);
-  }
-  if (start!==undefined || end!==undefined) {
-    if (!move.video && (start || end)) throw Error(t("Invalid routine"));
-    if (move.video) {
-      move.video={...move.video};
-      for (const [k,n] of Object.entries({start,end})) {
-        if (n==="") delete move.video[k];
-        else if (n!==undefined) move.video[k]=+n;
-      }
+  const {link="",start="",end="",video,...move}=m;
+  if (link.trim()) {
+    const parsed=move.video=parseYoutube(link);
+    if (parsed.id===video?.id) {
+      parsed.title=video.title;
+      parsed.channel=video.channel;
     }
+    // An explicit URL timestamp wins. Otherwise keep the visible field,
+    // including zero, and omit a field the user cleared.
+    if (start!=="") parsed.start ??= +start;
+    if (end!=="") parsed.end ??= +end;
   }
   return cleanMove(move);
 }
@@ -91,8 +89,8 @@ function editor() {
       <div class="row">${Object.entries(stretchBounds).map(([key,[min,max]])=>
         `<label>${label(fields[key])}<input type="number" inputmode="numeric" data-step="${i}" data-field="${key}" required min="${min}" max="${max}" value="${m[key] ?? ""}"></label>`).join("")}</div>
       <details ${m.video || m.link || !DATA.exercises[m.id] ? "open" : ""}><summary>YouTube</summary>
-      ${input("link","YouTube URL or ID",m.link ?? m.video?.id,'maxlength="2048"')}
-      <div class="row">${input("start","Start (s)",m.start ?? m.video?.start,time)+input("end","End (s)",m.end ?? m.video?.end,time)}</div></details>
+      ${input("link","YouTube URL or ID",m.link,'maxlength="2048"')}
+      <div class="row">${input("start","Start (s)",m.start,time)+input("end","End (s)",m.end,time)}</div></details>
       <div class="row">${tool("Up","Move Up",-1,!i)+tool("Down","Move Down",1,i===draft.moves.length-1)+tool("Close","Remove",0)}</div></fieldset>`;
   }).join("");
 }
@@ -128,8 +126,9 @@ async function persist(routine,open=false) {
 
 export const stretchActions = {
   importRoutine() {
+    const picker=nativeBridge.isAndroid() ? "" : btn(label("Choose .json file"),"pickRoutine");
     effects.sheet(t("Import JSON"),`<label>${label("Paste routine JSON")}<textarea id="routineJson" maxlength="${routineLimit}" rows="6"></textarea></label>
-      <div class="row wrap">${btn(label("Choose .json file"),"pickRoutine")+btn(label("Preview import"),"previewRoutine","","primary")}</div>`);
+      <div class="row wrap">${picker+btn(label("Preview import"),"previewRoutine","","primary")}</div>`);
   },
   pickRoutine() {
     const input=document.createElement("input"), box=$("#routineJson");
@@ -160,8 +159,13 @@ export const stretchActions = {
     const json=JSON.stringify({schema:"goodstretch.routine.v1",name,moves});
     const bytes=new TextEncoder().encode(json);
     if (bytes.length>routineLimit) throw Error(t("Routine exceeds 32 KB"));
-    const token=btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
-    const text=location.protocol==="file:" ? json : location.origin+location.pathname+"#routine="+token;
+    const android=nativeBridge.isAndroid();
+    if (android && nativeBridge.shareText(name+".json",json)) return;
+    let text=json;
+    if (!android && location.protocol!=="file:" && location.hostname!=="appassets.androidplatform.net") {
+      const token=btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+      text=location.origin+location.pathname+"#routine="+token;
+    }
     try { await navigator.clipboard.writeText(text); effects.toast(t("Routine copied")); }
     catch { effects.sheet(t("Share / Copy link"),`<textarea readonly rows="6">${esc(text)}</textarea>`); }
   },
@@ -179,7 +183,8 @@ export const stretchActions = {
   },
   editStretch(id) {
     const r = state.stretchRoutines.find(r=>r.id===id);
-    draft = r ? {...r,moves:r.moves.map(m=>({...m}))} : {moves:[],name:""};
+    draft = r ? {...r,moves:r.moves.map(m=>({...m,link:m.video?.id ?? "",
+      start:String(m.video?.start ?? ""),end:String(m.video?.end ?? "")}))} : {moves:[],name:""};
     effects.sheet(t("Custom routine"),title(draft.name)+optIn(usesYoutube(draft))+`<div id="stretchRows"></div>
       ${btn(label("+ Add custom / YouTube move"),"addStretch","","wide")}
       <div class="row wrap">${btn(label("Save"),"saveStretch","","primary")+

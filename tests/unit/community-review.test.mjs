@@ -39,6 +39,25 @@ test("Offline plate edits only replace explicitly edited denominations across tw
   }
 });
 
+test("Legacy offline inventories retain non-default edits before and after a new offline save",async()=>{
+  for (const editAgain of [false,true]) {
+    const storage=recoveryStorage(),indexedDB=memoryIDB(migrateV2());
+    const {app:primary}=await openTab({storage,indexedDB});
+    await plate(primary,10,"4");
+    await plate(primary,25,"0");
+    const legacy={...migrateV2(),plateInventory:{25:99,20:2,15:99,10:99,5:99,2.5:99,1.25:99,0.5:99}};
+    storage.setItem("goodstretch_v4_fallback",JSON.stringify(legacy));
+    if (editAgain) {
+      const {app}=await openTab({storage});
+      await plate(app,15,"1");
+    }
+    for (let i=0;i<2;i++) {
+      const {app}=await openTab({storage,indexedDB});
+      assert.deepEqual(app.state.plateInventory,{...primary.state.plateInventory,20:2,15:editAgain ? 1 : 99});
+    }
+  }
+});
+
 test("Custom exercise names cannot create an unrestorable prototype key",()=>{
   const app=client();
   for (const name of ["constructor"," prototype ","__proto__"]) {

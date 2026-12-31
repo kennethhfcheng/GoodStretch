@@ -87,7 +87,14 @@ export function editPref(key,update,plate) {
     const prefs={};
     const edit=saved=>{ prefs[key]=update(saved[key]); };
     edit(state);
-    await commitState(state,{prefs,edit,plate},false,gen);
+    const changes={prefs,edit,plate};
+    if (key==="stretchRoutines" && prefs[key].length>=state[key].length) {
+      // Recheck against the latest preferences and both history stores in
+      // the write transaction. Deletion stays available to free space.
+      changes.checkImport=(saved,events,sets)=>checkBackupSize(serializeBackup({...saved,...prefs,events,sets}));
+      changes.checkImport(state,state.events,state.sets);
+    }
+    await commitState(state,changes,false,gen);
     Object.assign(state,prefs);
   });
 }

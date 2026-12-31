@@ -50,6 +50,9 @@ module.exports=async function agentRoutines(browser) {
     await page.waitForSelector(".cueCard");
     await action("startAuto");
     await page.waitForSelector(".autoView .cueCard");
+    await page.evaluate(()=>location.hash="#routine="+btoa("{}").replace(/=+$/,""));
+    await page.waitForSelector("#toast:has-text('Invalid routine')");
+    assert.equal(await page.getAttribute(".autoView","data-paused"),"false");
     await action("skipAuto");
     await page.waitForSelector('.autoView[data-phase="active"]');
     assert.equal(videos.length,0);

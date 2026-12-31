@@ -7,6 +7,13 @@ import {
 } from "./model.js";
 import { activeRecords, checkInLimit } from "./rules.js";
 
+function offlinePlateEdits(saved) {
+  // Legacy fallback snapshots expanded untouched denominations to 99.
+  // A recorded reset (null) or explicit edit to 99 still takes precedence.
+  if (saved.plateEdits!==undefined) return saved.plateEdits;
+  return Object.fromEntries(Object.entries(saved.plateInventory || {}).filter(([,pairs])=>pairs!==99));
+}
+
 export async function openDatabase() {
   const fallbackKey = "goodstretch_v4_fallback";
   const genKey = fallbackKey+"_gen";
@@ -204,8 +211,9 @@ export async function openDatabase() {
         changes.prefs.stretchRoutines=merged.stretchRoutines=[...routines.values()];
         changes.prefs.exerciseNotes=merged.exerciseNotes={...merged.exerciseNotes,...fallback.exerciseNotes};
         if (fallback.plateInventory || fallback.plateEdits===null) {
-          const inventory=fallback.plateEdits && merged.plateInventory
-            ? {...merged.plateInventory,...fallback.plateEdits} : fallback.plateInventory;
+          const edits=offlinePlateEdits(fallback);
+          const inventory=edits && merged.plateInventory
+            ? {...merged.plateInventory,...edits} : fallback.plateInventory;
           changes.prefs.plateInventory=merged.plateInventory=inventory;
         }
 
@@ -348,7 +356,7 @@ export async function openDatabase() {
       // inventory. Only an explicit reset (null) replaces the entire map.
       if (!full && changes.prefs?.plateInventory!==undefined)
         next.plateEdits=changes.plate && saved.plateEdits!==null
-          ? {...saved.plateEdits,[changes.plate]:next.plateInventory[changes.plate]} : null;
+          ? {...offlinePlateEdits(saved),[changes.plate]:next.plateInventory[changes.plate]} : null;
       if (replace) next.replacedGen = next.restoreGen;
       if (!replace) reconcile(next,storedAssessment(durable));
       localStorage.setItem(fallbackKey,JSON.stringify({...next,fallbackDirty:true}));
@@ -361,7 +369,7 @@ export async function openDatabase() {
     }
     const tx = db.transaction(stores,"readwrite");
     // IDB executes these reads in order, under the same lock as the writes below.
-    const history = (guarded || sourceId != null) && tx.objectStore("events").getAll();
+    const history = (guarded || sourceId != null || changes.checkImport) && tx.objectStore("events").getAll();
     const original = sourceId != null && tx.objectStore("sets").get(sourceId);
     const storedSets = changes.checkImport && tx.objectStore("sets").getAll();
     const kv = tx.objectStore("kv"), prior = kv.get("state");

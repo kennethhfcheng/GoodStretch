@@ -356,8 +356,8 @@ export async function boot() {
   bootStage = "welcome";
   window.addEventListener("hashchange",routineLink);
   dialog.addEventListener("close",routineLink);
-  routineLink();
   showWelcome();
+  routineLink();
   bootStage = "ready";
   nativeBridge.confirmAppReady();
   matchMedia("(prefers-color-scheme:dark)").addEventListener("change",applyTheme);

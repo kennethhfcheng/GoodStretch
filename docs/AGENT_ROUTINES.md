@@ -47,7 +47,7 @@ function routineLink(appUrl, routine) {
 }
 ```
 
-The fragment encodes readable data. Avoid sensitive information. If a messaging app truncates a long link, send the JSON file. **Share / Copy link** in a saved routine's editor copies the link on hosted builds and the JSON on local file builds.
+The fragment encodes readable data. Avoid sensitive information. If a messaging app truncates a long link, send the JSON file. **Share / Copy link** in a saved routine's editor copies the link on hosted builds. Local file builds copy the JSON. The Android app shares the JSON through the system share sheet and falls back to copying or displaying the JSON. On Android, paste the JSON into **Import JSON** to preview it.
 
 Manual mode loads a video only after the user selects **Video**. With Auto playback enabled, a move uses its video override or the catalog video, which replaces coaching and ambient music. The user can switch back to local guidance for the rest of the session. Video timestamps control the clip independently of the exercise timer. Offline and local file sessions use local motion or a cue card.
 

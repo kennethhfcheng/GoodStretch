@@ -43,7 +43,8 @@ export function parseYoutube(input) {
   let url;
   try { url=new URL(/^https?:\/\//i.test(text) ? text : "https://"+text); }
   catch { check(false); }
-  const host=url.hostname.replace(/^www\./,""), q=url.searchParams, path=url.pathname;
+  const host=url.hostname.replace(/^www\./,""), q=url.searchParams;
+  const path=url.pathname.replace(/^(\/(?:shorts|embed)\/[\w-]{11})\/$/,"$1");
   check(["v","start","end","t"].every(k=>q.getAll(k).length<=1) && !(q.has("start") && q.has("t")));
   check(!url.username && !url.password && !url.port && !/[\\\s]/.test(text));
   const youtube=host==="youtube.com" || host==="m.youtube.com";

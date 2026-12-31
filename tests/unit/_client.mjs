@@ -9,7 +9,7 @@ import {
   undoRecords
 } from "../../web/src/core/store.js";
 import { buildLive, persist } from "../../web/src/core/store.js";
-import { refreshDurable } from "../../web/src/shell.js";
+import { boot, refreshDurable } from "../../web/src/shell.js";
 import { autoActions, nextPhase, playCompletion, syncAuto } from "../../web/src/ui/auto-session.js";
 import { audio } from "../../web/src/io/audio.js";
 import { closeSheet, sheetActions } from "../../web/src/ui/sheets.js";
@@ -43,7 +43,7 @@ export function initializeClient({commit,initial,realSheets,deferLive}) {
   return {
     audio, navigation, playCompletion, syncAuto, playChime, playPrChime, finishMove, rxLabel, practice,
     autoActions, get auto(){return practice.auto;}, nextPhase, compactRx, copy, get state(){return state;}, ui, save, savePrefs, record, logSets,
-    openDatabase, checkIn, progressView, movesView, moveRows, showWelcome, saveWelcome,
+    boot, openDatabase, checkIn, progressView, movesView, moveRows, showWelcome, saveWelcome,
     useDb:useDatabase, loadStore, refreshDurable, canChooseSessions, todayActions, stretchActions, activeSession, context,
     document, readLiftField, benchmark, backLedger, pillars, phaseRail, trend,
     graph(points,range){lift.chartRange=range;return liftChart(points,"Max Weight","range");},

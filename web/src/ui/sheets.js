@@ -5,7 +5,7 @@ import { exField, exName, exSwap, routineField, rxLabel, t } from "../core/i18n.
 import { validSafetyAck } from "../core/model.js";
 import { quickRoutines } from "../core/rules.js";
 import { activeSession, canChooseSessions } from "../core/session.js";
-import { clearVideo, externalVideo, mountMotion, mountStages, videoSpec } from "./stage.js";
+import { clearVideo, externalVideo, mountStages, videoSpec } from "./stage.js";
 
 let sheetDismissTimer;
 export let sheetGen = 0;
@@ -19,10 +19,7 @@ export function closeSheet(gen) {
   document.body.append($("#toast"));
   dialog.close();
   dialog.innerHTML = "";
-  if (!dialog.open) {
-    const prior = $("main .stageWrap");
-    if (prior) mountMotion(prior);
-  }
+  if (!dialog.open) mountStages($("main"));
 }
 
 export function dismissSheet() {

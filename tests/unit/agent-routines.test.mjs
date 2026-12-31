@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {client,alertEvent} from "./_harness.mjs";
+import {client,alertEvent,lift,memoryIDB,recoveryStorage,tabs} from "./_harness.mjs";
+import {migrateV2} from "../../web/src/core/model.js";
 import {parseAgentRoutine,parseYoutube,timedMove,validMove} from "../../web/src/core/stretch-builder.js";
-import {parseBackup,serializeBackup} from "../../web/src/core/backup.js";
+import {MAX_BACKUP_BYTES,parseBackup,serializeBackup} from "../../web/src/core/backup.js";
 import {prescription} from "../../web/src/core/prescription.js";
 
 const id="Abc-def_109";
@@ -12,11 +13,163 @@ const raw={schema:"goodstretch.routine.v1",name:"辦公室",useYoutubeInAuto:tru
 ]};
 const restored=r=>parseBackup(serializeBackup({stretchRoutines:[r]})).state.stretchRoutines[0];
 
+test("Android shares portable routine JSON, with paste-only import and JSON fallback",async()=>{
+  const location=new URL("https://appassets.androidplatform.net/assets/index.html");
+  const initial={stretchRoutines:[{...parseAgentRoutine(raw),id:"r",useYoutubeInAuto:true}]};
+  for (const result of [true,false,undefined]) {
+    const shares=[];
+    const native=result===undefined ? undefined : {shareText:(name,body)=>{shares.push([name,body]);return result;}};
+    const app=client({native,location,initial});
+    app.stretchActions.importRoutine();
+    if (native) assert.doesNotMatch(app.ui.sheet.html,/pickRoutine/);
+    assert.match(app.ui.sheet.html,/routineJson/);
+    await app.stretchActions.shareRoutine("r");
+    if (native) {
+      assert.equal(shares[0][0],raw.name+".json");
+      assert.deepEqual(parseAgentRoutine(shares[0][1]),parseAgentRoutine(raw));
+      assert.doesNotMatch(shares[0][1],/appassets.androidplatform.net|#routine=|useYoutubeInAuto/);
+    }
+    if (!result) {
+      assert.match(app.ui.sheet.html,/goodstretch.routine.v1/);
+      assert.doesNotMatch(app.ui.sheet.html,/appassets.androidplatform.net|#routine=/);
+    }
+  }
+});
+
+test("Editing video links preserves visible times, respects URL overrides, and permits removal",async()=>{
+  const video={id,start:5,end:25,title:"Demo",channel:"Coach"};
+  const routine={id:"r",name:"Desk",moves:[{id:"E01",hold:15,rest:0,sets:1,video}]};
+  const other="QdkE6Tdgpvk";
+  for (const [changes,expected] of [
+    [{link:"https://youtu.be/"+id},video],
+    [{link:other},{id:other,start:5,end:25}],
+    [{link:"https://youtu.be/"+id+"?t=7&end=20"},{...video,start:7,end:20}],
+    [{start:"0",end:"",link:other},{id:other,start:0}],
+    [{start:"0",link:""},undefined]
+  ]) {
+    const app=client({initial:{stretchRoutines:[routine]}});
+    const nodes={"input:invalid":null,"#stretchName":{value:"Desk"},"#stretchRows":{}};
+    app.document.querySelector=selector=>Object.hasOwn(nodes,selector) ? nodes[selector] : app.document;
+    app.stretchActions.editStretch("r");
+    assert.match(nodes["#stretchRows"].innerHTML,/data-field="start" value="5".*data-field="end" value="25"/s);
+    for (const [field,value] of Object.entries(changes))
+      app.document.dispatchEvent({type:"input",target:{dataset:{step:"0",field},value,matches:()=>false}});
+    await app.stretchActions.saveStretch();
+    assert.deepEqual(app.state.stretchRoutines[0].moves[0].video,expected);
+  }
+});
+
+test("Cold links wait for the daily stiffness check and honor a resulting pause",async()=>{
+  for (const score of [0,5]) {
+    const token=Buffer.from(JSON.stringify(raw)).toString("base64url");
+    const location=new URL("https://example.org/#routine="+token);
+    const win={addEventListener(){},matchMedia:()=>({addEventListener(){}}),
+      history:{replaceState:()=>{location.hash="";}}};
+    const indexedDB=memoryIDB({...migrateV2(),safetyAck:{version:1,mode:"full",ts:1},lastWelcomeDate:"2000-01-01"});
+    const app=client({location,win,indexedDB,storage:recoveryStorage()});
+    Object.defineProperty(app.document,"open",{get:()=>!!app.ui.sheet});
+    await app.boot();
+    assert.match(app.ui.sheet.html,/dailyWelcome/);
+    assert.ok(location.hash);
+    await app.saveWelcome(score);
+    app.ui.sheet=null;
+    app.document.dispatchEvent({type:"close"});
+    if (score===5) {
+      assert.equal(app.canChooseSessions(),false);
+      assert.equal(app.ui.sheet,null);
+    } else {
+      assert.equal(app.ui.sheet.title,"Import Routine Preview");
+      assert.equal(location.hash,"");
+    }
+  }
+});
+
+test("The routine size guard rechecks a stale preview against durable sets and events",async()=>{
+  const {a,b,db}=await tabs();
+  b.state.safetyAck={version:1,mode:"full",ts:1};
+  await b.savePrefs("safetyAck");
+  b.document.value=JSON.stringify({...raw,moves:Array(10).fill({...custom,cue:"字".repeat(450)})});
+  b.stretchActions.previewRoutine();
+  assert.equal(b.ui.sheet.title,"Import Routine Preview");
+  // Neither store alone reaches the limit. The combined durable snapshot
+  // still fits until the other tab tries to save its imported routine.
+  const padding="a".repeat(MAX_BACKUP_BYTES/2-4000);
+  await a.record([{id:"event",date:a.day,k:"habit",meta:{padding}}],[{...lift("Press"),notes:padding}]);
+  assert.equal(b.state.sets.length,0);
+  assert.ok(Buffer.byteLength(serializeBackup(await db.read()))<MAX_BACKUP_BYTES);
+  await assert.rejects(b.stretchActions.acceptRoutine("save"),{name:"BackupSize"});
+  assert.deepEqual(b.state.stretchRoutines,[]);
+  const saved=await db.read();
+  assert.equal(saved.sets.length,1);
+  assert.equal(saved.events.length,1);
+  assert.deepEqual(saved.stretchRoutines,[]);
+  assert.equal(b.ui.warnings.length,0);
+});
+
+test("Auto prepares the first unchecked move, even when a checked move is being viewed",async()=>{
+  for(const [moves,useYoutubeInAuto,wantVoice,wantMusic] of [
+    [[{id:"E01"},{id:"E06"}],false,"E06",true],
+    [[{name:"Timer"},{id:"E06"}],true,undefined,false],
+    [[{id:"E01"},{name:"Timer"}],true,undefined,true]
+  ]) {
+    const routine={...parseAgentRoutine({name:"Desk",moves}),id:"r",useYoutubeInAuto};
+    const app=client({initial:{stretchRoutines:[routine]}});
+    app.todayActions.choose("custom:r");
+    await app.todayActions.done();
+    app.state.positions["custom:r"]=0;
+    assert.deepEqual(app.activeSession().checked,[true,false]);
+    assert.equal(app.activeSession().index,0);
+    const voices=[],music=[];
+    app.audio.prepare=(_,code)=>voices.push(code);
+    app.audio.prepareMusic=()=>music.push(true);
+    app.document.hidden=false;
+    await app.autoActions.startAuto();
+    assert.equal(app.auto.index,1);
+    assert.equal(voices[0],wantVoice);
+    assert.equal(!!music.length,wantMusic);
+    app.autoActions.exitAuto();
+  }
+});
+
+test("Custom moves use shared cues for breathing, sides, rest and sets without requesting exercise audio",async()=>{
+  const r={...parseAgentRoutine({name:"Desk",moves:[{...custom,sets:2}]}),id:"r"};
+  const app=client({initial:{stretchRoutines:[r],zenMusic:false}});
+  const cues=[],prepared=[];
+  app.audio.prepare=(_,code)=>prepared.push(code);
+  app.audio.pack=async (_,keys=[])=>{cues.push(...keys);return null;};
+  app.todayActions.choose("custom:r");
+  app.document.hidden=false;
+  await app.autoActions.startAuto();
+  assert.equal(app.auto.opening,null);
+  const advance=async()=>{
+    app.auto.deadline=Date.now();
+    app.syncAuto();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(app.auto.setupFailed,false);
+    assert.equal(app.auto.paused,false);
+  };
+  await advance();
+  assert.equal(app.auto.opening,"begin_left");
+  app.auto.deadline=Date.now()+15000;
+  app.syncAuto();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(cues.some(k=>k.startsWith("halfway_")));
+  for (const key of ["switch_sides","switch_right","rest_15",["set_2_2","begin_left"]]) {
+    await advance();
+    assert.deepEqual(app.auto.opening,key);
+  }
+  assert.deepEqual(prepared,[]);
+  assert.ok(!cues.some(k=>/^(setup|form)_/.test(k)));
+  app.autoActions.exitAuto();
+});
+
 test("Only recognized YouTube hosts, paths, IDs and bounded timestamps become canonical video fields",()=>{
   assert.deepEqual(parseYoutube(id),{id});
   for (const prefix of ["https://youtu.be/","https://youtube.com/shorts/","https://www.youtube.com/embed/",
     "https://www.youtube-nocookie.com/embed/","youtube.com/embed/"]) {
     assert.deepEqual(parseYoutube(prefix+id+"?t=1m30s&end=120"),{id,start:90,end:120});
+    if (prefix.endsWith("/embed/") || prefix.endsWith("/shorts/"))
+      assert.deepEqual(parseYoutube(prefix+id+"/?t=45"),{id,start:45});
   }
   assert.deepEqual(parseYoutube("https://m.youtube.com/watch?v="+id+"&start=45&end=43200"),{id,start:45,end:43200});
   for (const value of ["https://youtube.com.evil.com/watch?v="+id,"https://youtube.com@evil.com/"+id,
@@ -104,12 +257,15 @@ test("Custom Auto never waits for a missing voice shard, video pauses on hide an
     assert.deepEqual(commands,useYoutubeInAuto ? ["pauseVideo","playVideo"] : []);
     app.autoActions.skipAuto();
     assert.equal(app.auto.phase,"active");
+    assert.equal(app.auto.opening,useYoutubeInAuto ? null : "begin_left");
     assert.equal(app.auto.setupFailed,false);
     app.autoActions.skipAuto();
     app.syncAuto();
     assert.equal(app.auto.index,1);
     assert.equal(music.at(-1),true);
     assert.equal(app.auto.awaitingSetup,false);
+    app.autoActions.skipAuto();
+    assert.equal(app.auto.opening,"begin");
     app.autoActions.exitAuto();
   }
 });

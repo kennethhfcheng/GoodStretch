@@ -61,7 +61,7 @@ export function playCompletion() {
 function enter(a,step,keys,delay) {
   const now = Date.now();
   voice.stop();
-  if (a.youtube || !DATA.exercises[a.code]) keys=null;
+  if (a.youtube) keys=null;
   const form = step.phase==="active" && [keys].flat().find(key => key?.startsWith("form_"));
   const text = form ? voicePhrase(form) : "";
   if (a.rotation) a.rotation.direction = undefined;
@@ -104,16 +104,17 @@ function pauseForSetup(a) {
 }
 
 function activeKeys(a) {
+  if (!DATA.exercises[a.code]) return a.bilateral ? "begin_left" : "begin";
   return autoMoveCueKeys({phase:"active",moveId:a.code,variant:a.variant,bilateral:a.bilateral});
 }
 
-function youtube(s) {
+function youtube(s,move=s.move) {
   // The offline fallback must also keep counting without waiting for voice.
-  return s.card.useYoutubeInAuto===true && !!(s.move.video || videoSpec(s.move.id,s.variant));
+  return s.card.useYoutubeInAuto===true && !!(move.video || videoSpec(move.id,move===s.move ? s.variant : move.variant));
 }
 function prepare(s,order,cursor) {
-  const next=s.moves[order[cursor+1]]?.id;
-  if (DATA.exercises[s.move.id]) return voice.prepare(s.move.id,DATA.exercises[next] ? next : undefined);
+  const move=s.moves[order[cursor]], next=s.moves[order[cursor+1]]?.id;
+  if (DATA.exercises[move.id]) return voice.prepare(move.id,DATA.exercises[next] ? next : undefined);
 }
 
 function moveTo(a,cursor,preview=true,delay=0) {
@@ -134,11 +135,11 @@ function moveTo(a,cursor,preview=true,delay=0) {
   a.bilateral = p.bilateral;
   a.youtube = !a.local && youtube(s);
   if (!a.youtube) prepare(s,a.order,cursor);
-  const keys = a.youtube || !DATA.exercises[a.code] ? [] : preview ? autoMoveCueKeys({
+  const keys = a.youtube || preview && !DATA.exercises[a.code] ? null : preview ? autoMoveCueKeys({
     phase, moveId:a.code, variant:a.variant, cursor, total:a.order.length
   }) : activeKeys(a);
   let seconds = preview ? 15 : p.activeSec;
-  if (preview && keys.length >= 2 && state.voiceGuidance !== false) {
+  if (preview && keys?.length >= 2 && state.voiceGuidance !== false) {
     const duration = voice.cueDuration(keys[0]) + .46 + voice.cueDuration(keys[1]);
     // Some Cantonese pairs exceed even 17 s. Include the chime and the
     // same setup margin that the decoder checks before admitting a prefix.
@@ -214,7 +215,7 @@ function tick() {
   const breath = a.paused ? t("Paused") : a.phase==="active" ? (elapsed%10<4 ? t("Inhale") : t("Exhale")) : "";
   const caption = $("#autoBreath");
   if (caption.textContent!==breath) caption.textContent=breath;
-  if (!a.paused && !a.youtube && DATA.exercises[a.code] && a.phase==="active") {
+  if (!a.paused && !a.youtube && a.phase==="active") {
     guideBreath(a,a.seconds,a.deadline,elapsed,now);
   }
   if (!a.paused) pulse=setTimeout(tick,Math.min(ms,100));
@@ -275,8 +276,9 @@ export const autoActions = {
     cancelTimer("timer");
     const order = s.moves.map((_,i)=>(i+s.index)%s.moves.length).filter(i=>!s.checked[i]);
     if (!order.length) return;
-    const prepared = youtube(s) ? undefined : prepare(s,order,0);
-    if (!youtube(s) && state.zenMusic !== false) audio.prepareMusic();
+    const video = youtube(s,s.moves[order[0]]);
+    const prepared = video ? undefined : prepare(s,order,0);
+    if (!video && state.zenMusic !== false) audio.prepareMusic();
     const selection = [state.voiceLang,state.voiceGender,state.lang,state.figure].join();
     await save({training:true,guided:s.gentle ? "shorter" : "standard"});
     let timeout;
