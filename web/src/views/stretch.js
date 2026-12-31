@@ -58,6 +58,12 @@ async function persist(routine) {
       return list.filter(r=>r.id!==id).concat(routine || []);
     });
   } finally { saving=false; }
+  if (routine && practice.selection==="custom:"+id) {
+    practice.selection="custom:"+routine.id;
+    practice.completed=null;
+    practice.activeSide="L";
+    effects.cancelGuidance();
+  }
   effects.render();
   sheetActions.sessions();
 }

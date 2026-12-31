@@ -1,4 +1,5 @@
 import { effects } from "./context.js";
+import { consumeOccurrence, occurrences } from "./csv.js";
 import { t } from "./i18n.js";
 import {
   latestCheckIn, localState, migrateV2, safetyAcknowledgment, storedAssessment, uid,
@@ -178,7 +179,7 @@ export async function openDatabase() {
       return current;
     }
 
-    // Keep primary preferences when merging offline history.
+    // Keep primary preferences except for the explicit merges below.
     let merged = current || (m?.restoreId && fallback.replacedGen ? fallbackState() :
       reconcile({...fallback,events:[],sets:[]},m?.latestSafety));
     delete merged.fallbackDirty;
@@ -198,10 +199,24 @@ export async function openDatabase() {
         changes.prefs.lastWelcomeDate = merged.lastWelcomeDate = fallback.lastWelcomeDate;
       if (!safetyOnly && fallback.limitDecision?.decidedAt > (merged.limitDecision?.decidedAt || 0))
         changes.prefs.limitDecision = merged.limitDecision = fallback.limitDecision;
-      if (!safetyOnly) for (const key of ["events","sets"]) {
-        const have = new Set(merged[key].map(r => r.id));
-        changes[key] = fallback[key].filter(r => !have.has(r.id));
-        merged[key] = merged[key].concat(changes[key]);
+      if (!safetyOnly) {
+        const routines=new Map([...merged.stretchRoutines,...fallback.stretchRoutines].map(r=>[r.id,r]));
+        changes.prefs.stretchRoutines=merged.stretchRoutines=[...routines.values()];
+        changes.prefs.exerciseNotes=merged.exerciseNotes={...merged.exerciseNotes,...fallback.exerciseNotes};
+        if (fallback.plateInventory) changes.prefs.plateInventory=merged.plateInventory=fallback.plateInventory;
+
+        // Shared IDs already match one-to-one. Only independent imports need
+        // occurrence matching, since identical manual sets may be intentional.
+        const shared=new Set(fallback.sets.map(s=>s.id)), skip=new Set();
+        const counts=occurrences(activeRecords(merged.events,merged.sets).sets.filter(s=>!shared.has(s.id)));
+        const have=new Set(merged.sets.map(s=>s.id));
+        for (const s of activeRecords(fallback.events,fallback.sets).sets)
+          if (!have.has(s.id) && (s.importKey || s.id.startsWith("csv:")) && consumeOccurrence(counts,s)) skip.add(s.id);
+        changes.sets=fallback.sets.filter(s=>!have.has(s.id) && !skip.has(s.id));
+        const logged=new Set(merged.events.map(e=>e.id));
+        changes.events=fallback.events.filter(e=>!logged.has(e.id) && !(e.k==="set" && skip.has(e.ref)));
+        merged.sets=merged.sets.concat(changes.sets);
+        merged.events=merged.events.concat(changes.events);
       }
       await commitLocked(merged,changes,false,gen,{mergingHistory:true});
     }

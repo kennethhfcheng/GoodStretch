@@ -151,7 +151,7 @@ export function record(events,sets = [],prefs,sourceId,training = !!sets.length 
         prefs.custom=[...known.values()];
         next.events=history.concat(events);
         next.sets=rows.concat(sets);
-        checkBackupSize(serializeBackup({...saved,...prefs,events:next.events,sets:next.sets}));
+        checkBackupSize(serializeBackup({...saved,...prefs,events:next.events,sets:next.sets}),512*1024);
       };
       changes.checkImport(state,state.events,state.sets);
     }

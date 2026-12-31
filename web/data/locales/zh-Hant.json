@@ -1,7 +1,10 @@
 {
   "strings": {
     "This routine is no longer available.": "此伸展流程已無法使用。",
-    "Backup file is too large (max 16 MB)": "備份檔案過大（上限 16 MB）",
+    "Backup file is too large (max 16 MB). Try exporting Lift CSV.": "備份檔案過大（上限 16 MB）。請嘗試匯出重訓 CSV。",
+    "Import too large. Leave room for edits by importing fewer sets.": "匯入資料過多。請減少匯入的組數，預留編輯空間。",
+    "Invalid custom exercise": "自訂動作無效",
+    "Invalid exercise queue": "動作佇列無效",
     "Sharing failed. Copy the text below.": "分享失敗。請複製以下文字。",
     "Exercise count": "動作數",
     "{sets} × {n}s": "{sets} 組 × {n} 秒",

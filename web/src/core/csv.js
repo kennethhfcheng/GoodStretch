@@ -63,7 +63,7 @@ function csvDate(value) {
 const number = value=>!value ? null : /^(?:\d+\.?\d*|\.\d+)$/.test(value) && Number.isFinite(+value) ? +value : NaN;
 const milli = n=>Math.round((n||0)*1000);
 export const signature = s=>JSON.stringify([s.date,s.exercise,milli(s.weightKg),s.reps||0,warm(s),s.seconds||0,s.notes||"",
-  milli(s.distance),s.distanceUnit||"",milli(s.calories),s.rpe??null,s.tag||""]);
+  s.distance??null,s.distanceUnit||"",s.calories??null,s.rpe??null,s.tag||""]);
 
 export function occurrences(sets) {
   const counts = new Map();
@@ -72,6 +72,14 @@ export function occurrences(sets) {
     counts.set(key,(counts.get(key)||0)+1);
   }
   return counts;
+}
+
+// Each existing occurrence can cancel only one identical incoming set.
+export function consumeOccurrence(counts,s) {
+  const key=signature(s), n=counts.get(key);
+  if (!n) return false;
+  counts.set(key,n-1);
+  return true;
 }
 
 export function parseImportCsv(text,{existing=[],unit="kg"}={}) {
@@ -113,9 +121,7 @@ export function parseImportCsv(text,{existing=[],unit="kg"}={}) {
       weightKg:weight==null && !reps ? null : +((weight||0)*(u.startsWith("lb") ? .45359237 : 1)).toFixed(6),
       reps:reps||null,seconds,distance,distanceUnit,calories,notes:values.notes || values.exercisenotes || values.comment || "",
       warmup,rpe,tag,setOrder:Number.isSafeInteger(setOrder) ? setOrder+(format==="Hevy" ? 1 : 0) : undefined};
-    // Each existing occurrence can cancel only one identical incoming set.
-    const key=signature(s), n=counts.get(key);
-    if (n) { counts.set(key,n-1); duplicates++; continue; }
+    if (consumeOccurrence(counts,s)) { duplicates++; continue; }
     sets.push(s);
     names.add(exercise);
     if (!first || date<first) first=date;

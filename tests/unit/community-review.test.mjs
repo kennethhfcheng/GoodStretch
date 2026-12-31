@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {client,date,lift,tabs} from "./_harness.mjs";
+import {alertEvent,client,date,lift,memoryIDB,openTab,recoveryStorage,tabs} from "./_harness.mjs";
+import {migrateV2} from "../../web/src/core/model.js";
 import {MAX_BACKUP_BYTES,parseBackup,serializeBackup} from "../../web/src/core/backup.js";
 import {exportLiftCsv,parseImportCsv} from "../../web/src/core/csv.js";
 import {aggregateDays,localDay} from "../../web/src/core/rules.js";
@@ -23,6 +24,23 @@ async function preview(app,csv=raw) {
   return ()=>app.settingsActions.previewCsv("yes",{});
 }
 const plate=(app,kg,value)=>app.changeSetting({target:{dataset:{plate:String(kg)},value,checkValidity:()=>true}});
+
+test("Editing the selected routine follows the new ID and resets guidance in this tab",async()=>{
+  const app=client({initial:{stretchRoutines:[routine]}});
+  app.todayActions.choose("custom:r1");
+  app.state.timer={gen:1,meta:{key:app.activeSession().key}};
+  Object.assign(app.practice,{activeSide:"R",completed:"custom:r1"});
+  fields(app,{"#stretchRows":{},"input:invalid":null,"#stretchName":{value:"Edited"}});
+  app.stretchActions.editStretch("r1");
+  await app.stretchActions.saveStretch();
+  const [saved]=app.state.stretchRoutines;
+  assert.notEqual(saved.id,routine.id);
+  assert.equal(app.practice.selection,"custom:"+saved.id);
+  assert.equal(app.practice.activeSide,"L");
+  assert.equal(app.practice.completed,null);
+  assert.equal(app.state.timer,null);
+  assert.match(app.todayView(),/Edited/);
+});
 
 test("Removing a selected custom routine cancels guidance without crediting the last daily move",async()=>{
   const {a,b,db}=await tabs();
@@ -79,6 +97,52 @@ test("CSV occurrence counts distinguish timed, distance-only, calories, RPE and 
   assert.equal(parseImportCsv(csv,{existing:[...existing,...result.sets]}).duplicates,10);
 });
 
+test("CSV signatures preserve sub-millidistances and distinguish absent calories from zero",()=>{
+  const run={date,exercise:"Run",distanceUnit:"mi",distance:0.1000,calories:null};
+  const csv=exportLiftCsv([run,{...run,distance:0.1004},{...run,calories:0}]);
+  const {sets,duplicates}=parseImportCsv(csv,{existing:[run]});
+  assert.equal(duplicates,1);
+  assert.deepEqual(sets.map(s=>[s.distance,s.calories]),[[0.1004,null],[0.1,0]]);
+  assert.equal(parseImportCsv(csv,{existing:[run,...sets]}).duplicates,3);
+});
+
+test("Same-generation recovery preserves offline edits and reconciles independent CSV imports across reopen",async()=>{
+  const storage=recoveryStorage(), indexedDB=memoryIDB({...migrateV2(),safetyAck:ack,
+    exerciseNotes:{Press:"keep",Deadlift:"old"},stretchRoutines:[routine,{...routine,id:"r2"}]});
+  const {app:primary}=await openTab({storage,indexedDB});
+  await (await preview(primary))();
+  const {app:offline}=await openTab({storage});
+  await offline.record([{...alertEvent,id:"clear",meta:{id:"clear",date:localDay(),ts:100,redFlags:[]}}]);
+  await (await preview(offline))();
+  assert.notEqual(primary.live.sets[0].id,offline.live.sets[0].id);
+  const updated={...routine,name:"Changed"}, added={...routine,id:"r3"};
+  offline.state.stretchRoutines=[updated,added];
+  await offline.savePrefs("stretchRoutines");
+  offline.liftActions.openExercise("Deadlift");
+  offline.document.value="seat 5";
+  await offline.liftActions.pin();
+  await plate(offline,20,"2");
+  const key="goodstretch_v4_fallback", pending=storage.getItem(key);
+  for(let pass=0;pass<2;pass++) {
+    const {app}=await openTab({storage,indexedDB});
+    assert.deepEqual(app.live.sets,primary.live.sets);
+    assert.equal(app.state.events.filter(e=>e.k==="set").length,1);
+    assert.deepEqual(app.state.stretchRoutines,[updated,{...routine,id:"r2"},added]);
+    assert.deepEqual(app.state.exerciseNotes,{Press:"keep",Deadlift:"seat 5"});
+    assert.equal(app.state.plateInventory[20],2);
+    assert.equal(storage.getItem(key),null);
+  }
+  // Replaying a snapshot with one extra occurrence and an independent
+  // manual set should keep both additions exactly once.
+  const snapshot=JSON.parse(pending);
+  for(const id of ["csv:second","manual"]) snapshot.sets.push({...snapshot.sets[0],id});
+  for(let pass=0;pass<2;pass++) {
+    storage.setItem(key,JSON.stringify(snapshot));
+    const {app}=await openTab({storage,indexedDB});
+    assert.deepEqual(app.live.sets.map(s=>s.id),[primary.live.sets[0].id,"csv:second","manual"]);
+  }
+});
+
 test("One confirm in flight and two stale tabs import precisely one durable occurrence",async()=>{
   const {a,b,db}=await tabs();
   const submitA=await preview(a), submitB=await preview(b);
@@ -110,6 +174,26 @@ test("12,000 sets round-trip through CSV, durable storage and JSON, oversized pr
   assert.equal(writes,0);
   assert.equal(nearLimit.state.sets.length,1);
   assert.equal(nearLimit.state.custom.length,0);
+});
+
+test("CSV imports leave 512 KiB for edits and oversized backups cannot be shared or copied",async()=>{
+  let shares=0;
+  const app=client({native:{shareText:()=>++shares},initial:{sets:[
+    {...lift("Press"),notes:"a".repeat(MAX_BACKUP_BYTES-512*1024-4096)}
+  ]}});
+  await (await preview(app))();
+  assert.ok(Buffer.byteLength(serializeBackup(app.state))<=MAX_BACKUP_BYTES-512*1024);
+  await app.replaceSet(app.live.sets.find(s=>s.exercise==="New curl"),{notes:"x".repeat(800)});
+  assert.equal(parseBackup(serializeBackup(app.state)).counts.sets,3);
+  app.state.sets[0].notes+="a".repeat(4096);
+  assert.ok(Buffer.byteLength(serializeBackup(app.state))<MAX_BACKUP_BYTES);
+  const confirm=await preview(app,raw.replace("New curl","More"));
+  await assert.rejects(confirm(),{name:"BackupSize"});
+  app.state.sets[0].notes+="a".repeat(512*1024);
+  for(const action of ["exportBackup","copyBackup"])
+    await assert.rejects(app.settingsActions[action](),/too large.*CSV/);
+  assert.equal(shares,0);
+  assert.ok(!app.ui.toasts.some(s=>/Backup (exported|copied)/.test(s)));
 });
 
 test("Comment edits preserve all measurements on Plank, weighted carries and combined timed exercises",async()=>{
@@ -144,7 +228,11 @@ test("Invalid tags, malformed measurements and duplicate record IDs cannot repla
   await a.logSets([lift("Original")]);
   const prior=await db.read();
   const set=lift("Other"), event={id:"x",k:"habit",date};
-  const invalid=[{sets:[set,set]},{events:[event,event]},...[{tags:"squat"},{tags:[42]},{tags:null},{weightKg:-1},{distance:"3"},
+  const invalid=[{sets:[set,set]},{events:[event,event]},{custom:[null]},{custom:42},
+    ...[{tags:42},{tags:[1]},{timed:0},{category:null},{rest:"10"},{increment:false},{exercise:"constructor"},{exercise:" "}].map(x=>({custom:[{exercise:"Squat",...x}]})),
+    ...[[],null,{wrong:[]},{[date]:123},{[date]:[1]},{[date]:[" "]}].map(liftQueue=>({liftQueue})),
+    ...[{},[null],[{name:"A",names:[null]}],[{name:5,names:[]}]].map(routines=>({routines})),
+    ...[{tags:"squat"},{tags:[42]},{tags:null},{weightKg:-1},{distance:"3"},
     {reps:1.5},{seconds:-1},{calories:false},{tag:"constructor"},{rpe:7.2}].map(extra=>({sets:[{...set,...extra}]}))];
   for (const bad of invalid) {
     a.document.value=serializeBackup(bad);

@@ -7,9 +7,12 @@ import { t } from "./i18n.js";
 export const BACKUP_SCHEMA = "goodstretch.backup.v1";
 export const MAX_BACKUP_BYTES = 16 * 1024 * 1024;
 
-export function checkBackupSize(raw) {
-  if (raw.length>MAX_BACKUP_BYTES || new TextEncoder().encode(raw).length>MAX_BACKUP_BYTES)
-    throw Object.assign(Error(t("Backup file is too large (max 16 MB)")),{name:"BackupSize"});
+export function checkBackupSize(raw, reserve = 0) {
+  const limit = MAX_BACKUP_BYTES - reserve;
+  if (raw.length>limit || new TextEncoder().encode(raw).length>limit)
+    throw Object.assign(Error(reserve ? t("Import too large. Leave room for edits by importing fewer sets.") :
+      t("Backup file is too large (max 16 MB). Try exporting Lift CSV.")),{name:"BackupSize"});
+  return raw;
 }
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -111,6 +114,17 @@ export function parseBackup(raw, fallbackDate = localDay()) {
     return {id:r.id,name:r.name.trim(),moves:r.moves.map(({id,hold,rest,sets})=>({id,hold,rest,sets}))};
   });
   const map = v => v && typeof v==="object" && !Array.isArray(v);
+  const {custom,liftQueue,routines} = clean;
+  const names = a => Array.isArray(a) && a.every(n=>typeof n==="string" && n.trim());
+  if (!Array.isArray(custom) || custom.some(x=>!map(x) || typeof x.exercise!=="string" || !x.exercise.trim() ||
+      FORBIDDEN_KEYS.has(x.exercise.trim()) || x.tags!==undefined && (!Array.isArray(x.tags) || x.tags.some(t=>typeof t!=="string")) ||
+      x.category!==undefined && typeof x.category!=="string" || x.timed!==undefined && typeof x.timed!=="boolean" ||
+      [x.rest,x.increment].some(n=>n!=null && !Number.isFinite(n))))
+    throw Error(t("Invalid custom exercise"));
+  if (liftQueue!==undefined && (!map(liftQueue) || Object.entries(liftQueue).some(([k,a])=>!DATE_RE.test(k) || !names(a))))
+    throw Error(t("Invalid exercise queue"));
+  if (routines!==undefined && (!Array.isArray(routines) || routines.some(r=>!map(r) || typeof r.name!=="string" || !names(r.names))))
+    throw Error(t("Invalid routines"));
   if (!map(exerciseNotes) || Object.entries(exerciseNotes).some(([name,n])=>!name.trim() || typeof n!=="string" || n.length>500))
     throw Error(t("Invalid exercise notes"));
   if (plateInventory!==null && (!map(plateInventory) || Object.entries(plateInventory).some(([kg,n])=>
@@ -119,7 +133,6 @@ export function parseBackup(raw, fallbackDate = localDay()) {
   const normalized = localState(clean);
   if (!["en", "zh-Hant"].includes(normalized.lang)) normalized.lang = "en";
   if (!validSafetyAck(normalized.safetyAck)) normalized.safetyAck = null;
-  if (!Array.isArray(normalized.custom)) normalized.custom = [];
   normalized.events = events;
   normalized.sets = sets;
   normalized.assessments = [];

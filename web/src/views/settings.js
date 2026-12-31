@@ -1,4 +1,4 @@
-import { backupFilename, parseBackup, serializeBackup } from "../core/backup.js";
+import { backupFilename, checkBackupSize, parseBackup, serializeBackup } from "../core/backup.js";
 import { effects, live, navigation, practice, replaceState, state } from "../core/context.js";
 import { exportLiftCsv, MAX_CSV_BYTES, parseImportCsv } from "../core/csv.js";
 import { plateSizes } from "../core/lift-tools.js";
@@ -404,7 +404,7 @@ export const settingsActions = {
   },
   async exportBackup(kind) {
     const csv = kind==="csv", type=csv ? "text/csv" : "application/json";
-    const content = csv ? exportLiftCsv(live.sets) : serializeBackup(state, DATA.appVersion);
+    const content = csv ? exportLiftCsv(live.sets) : checkBackupSize(serializeBackup(state, DATA.appVersion));
     const filename = csv ? "goodstretch-lift-"+localDay()+".csv" : backupFilename(localDay());
     const message=t(csv ? "CSV exported" : "Backup exported");
     if (nativeBridge.isAndroid()) {
@@ -433,7 +433,7 @@ export const settingsActions = {
     effects.toast(message);
   },
   async copyBackup() {
-    const json = serializeBackup(state, DATA.appVersion);
+    const json = checkBackupSize(serializeBackup(state, DATA.appVersion));
     try {
       await navigator.clipboard.writeText(json);
       effects.toast(t("Backup copied"));
