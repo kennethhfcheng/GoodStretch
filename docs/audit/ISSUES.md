@@ -1,6 +1,6 @@
 # GoodStretch Audit Issues (`feat/community-2-4`)
 
-Canonical issue ledger (`ISS-01`–`ISS-25`) audited for `feat/community-2-4`, noting branch applicability and severity. Issues marked **N/A on `feat/community-2-4`** were either already resolved by prior commits on `feat/community-2-4` or apply exclusively to `main`.
+Canonical issue ledger (`ISS-01`–`ISS-25`) audited for `feat/community-2-4`, noting branch applicability and severity. Issues marked **N/A on `feat/community-2-4`** were either already resolved by prior commits on `feat/community-2-4` or apply exclusively to `main` / `local/studio-coaches-apk`.
 
 ## Summary Table
 
@@ -13,7 +13,7 @@ Canonical issue ledger (`ISS-01`–`ISS-25`) audited for `feat/community-2-4`, n
 | `ISS-05` | P1 | State/Safety | Applicable (Fixed) | Replay after 3/5 stiffness `caution` shorter routine ignores `lb-done` and advances `currentDay` twice |
 | `ISS-06` | P1 | Validation/State | Applicable (Fixed) | Unvalidated backup prefs (`barKg`, `currentDay`, `weightStep`, `warmupRest`, `sportPacks`) crash `liftView()` on restore |
 | `ISS-07` | P1 | UX/UI/State | Applicable (Fixed) | Re-rendering an open sheet traps `#toast` behind `<dialog>`, and Body Undo skips refresh on HISTORY/GRAPH |
-| `ISS-08` | P1 | Validation | N/A on `feat/community-2-4` | Already addressed on `feat/community-2-4` / `main`-specific |
+| `ISS-08` | P2 | Validation | N/A on `feat/community-2-4` | Already addressed on `feat/community-2-4` / `main`-specific |
 | `ISS-09` | P2 | Validation | Applicable (Fixed) | Impossible calendar dates (e.g. `2026-02-29`) accepted in JSON backups |
 | `ISS-10` | P2 | Feature/State | N/A on `feat/community-2-4` | Already addressed on `feat/community-2-4` / `main`-specific |
 | `ISS-11` | P2 | Feature | Applicable (Fixed) | Lift CSV export can exceed `parseImportCsv()`'s 5 MB (`MAX_CSV_BYTES`) round-trip import limit |
@@ -21,7 +21,7 @@ Canonical issue ledger (`ISS-01`–`ISS-25`) audited for `feat/community-2-4`, n
 | `ISS-13` | P2 | Storage/State | N/A on `feat/community-2-4` | Already addressed on `feat/community-2-4` / `main`-specific |
 | `ISS-14` | P2 | Storage | Applicable (Fixed) | Late `indexedDB.open()` after timeout leaks unmanaged `IDBDatabase` connection |
 | `ISS-15` | P2 | Build | Applicable (Fixed) | CRLF vs LF line endings on packaged text assets change OTA/APK release bundle hashes |
-| `ISS-16` | P2 | Feature/UI | N/A on `feat/community-2-4` | Already addressed on `feat/community-2-4` / `main`-specific |
+| `ISS-16` | P2 | Feature/UI | N/A on `feat/community-2-4` | `local/studio-coaches-apk`-only |
 | `ISS-17` | P2 | Feature/UI | N/A on `feat/community-2-4` | Already addressed on `feat/community-2-4` / `main`-specific |
 | `ISS-18` | P2 | Feature/UI | N/A on `feat/community-2-4` | Already addressed on `feat/community-2-4` / `main`-specific |
 | `ISS-19` | P2 | UX/UI/Feature | Applicable (Fixed) | Custom stretch move `cue` disappears in Video view and `How to` help sheet is unreachable |
@@ -29,8 +29,8 @@ Canonical issue ledger (`ISS-01`–`ISS-25`) audited for `feat/community-2-4`, n
 | `ISS-21` | P2 | i18n | Applicable (Fixed) | Untranslated English error toasts shown in `zh-Hant` mode across core modules and shell |
 | `ISS-22` | P2 | Feature/UX | Applicable (Fixed) | Lift & CSV accept weights `> 10000 kg`, then Warmup Ramp & Plate Calculator throw `RangeError` |
 | `ISS-23` | P2 | A11y/UX | Applicable (Fixed) | Bright-mode `--teal` (`#0D8A72`) and `--action` (`#087966`) fail WCAG AA 4.5:1 small-text contrast |
-| `ISS-24` | P2 | Platform/Other | N/A on `feat/community-2-4` | Already addressed on `feat/community-2-4` / `main`-specific |
-| `ISS-25` | P2 | Platform/Other | N/A on `feat/community-2-4` | Already addressed on `feat/community-2-4` / `main`-specific |
+| `ISS-24` | P3 | Platform/Other | N/A on `feat/community-2-4` | Already addressed on `feat/community-2-4` / `main`-specific |
+| `ISS-25` | P3 | Platform/Other | N/A on `feat/community-2-4` | `local/studio-coaches-apk`-only |
 
 ---
 

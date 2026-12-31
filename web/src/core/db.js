@@ -14,6 +14,7 @@ function offlinePlateEdits(saved) {
   return Object.fromEntries(Object.entries(saved.plateInventory || {}).filter(([,pairs])=>pairs!==99));
 }
 const routineKey = r => r?.id || String(r?.name || "").trim().toLowerCase();
+const customKey = x => String(typeof x === "string" ? x : x?.exercise || "").toLowerCase();
 
 export async function openDatabase() {
   const fallbackKey = "goodstretch_v4_fallback";
@@ -159,7 +160,7 @@ export async function openDatabase() {
   } catch { degraded(); }
   function finished(tx, onTimeout) {
     return new Promise((resolve,reject) => {
-      let settled = false;
+      let settled = false, timedOut = false;
       const settle = fn => value => {
         if (settled) return;
         settled = true;
@@ -167,13 +168,21 @@ export async function openDatabase() {
         fn(value);
       };
       const timer = setTimeout(() => {
+        if (settled) return;
+        if (typeof tx.abort === "function") {
+          timedOut = true;
+          try { tx.abort(); }
+          catch {
+            timedOut = false;
+            return;
+          }
+        }
         onTimeout?.();
-        try { tx.abort?.(); } catch {}
         settle(reject)(Error(t("Storage transaction timed out")));
       }, 4000);
       tx.oncomplete = () => settle(resolve)();
-      tx.onabort = () => settle(reject)(tx.error || Error(t("Storage transaction aborted")));
-      tx.onerror = () => settle(reject)(tx.error || Error(t("Storage transaction aborted")));
+      tx.onabort = () => settle(reject)(timedOut ? Error(t("Storage transaction timed out")) : (tx.error || Error(t("Storage transaction aborted"))));
+      tx.onerror = () => settle(reject)(timedOut ? Error(t("Storage transaction timed out")) : (tx.error || Error(t("Storage transaction aborted"))));
     });
   }
   function read() { return locked(readLocked); }
@@ -217,68 +226,77 @@ export async function openDatabase() {
     delete merged.fallbackDirty;
     // Older fallback snapshots have no dirty marker. Treat them as pending too.
     async function mergeHistory(safetyOnly) {
-      merged.restoreGen = safetyOnly ? gen : Math.max(gen,fallback.restoreGen || 0);
-      const changes = {prefs:{restoreGen:merged.restoreGen}};
-      const assessment = safetyOnly ? safety(storedAssessment(fallback)) : fallback.safetyReport;
-      if (assessment || merged.safetyReport) {
-        merged.safetyReport = latestCheckIn(merged.safetyReport,assessment);
-        changes.prefs.safetyReport = merged.safetyReport;
-      }
-      if (!safetyOnly && validSafetyAck(fallback.safetyAck) &&
-          (!merged.safetyAck || fallback.safetyAck.ts > merged.safetyAck.ts))
-        changes.prefs.safetyAck = merged.safetyAck = fallback.safetyAck;
-      if (!safetyOnly && fallback.lastWelcomeDate > (merged.lastWelcomeDate || ""))
-        changes.prefs.lastWelcomeDate = merged.lastWelcomeDate = fallback.lastWelcomeDate;
-      if (!safetyOnly && fallback.limitDecision?.decidedAt > (merged.limitDecision?.decidedAt || 0))
-        changes.prefs.limitDecision = merged.limitDecision = fallback.limitDecision;
-      if (!safetyOnly) {
-        const routines=new Map([...merged.stretchRoutines,...fallback.stretchRoutines].map(r=>[r.id,r]));
-        changes.prefs.stretchRoutines=merged.stretchRoutines=[...routines.values()];
-        changes.prefs.exerciseNotes=merged.exerciseNotes={...merged.exerciseNotes,...fallback.exerciseNotes};
-        if (fallback.plateInventory || fallback.plateEdits===null) {
-          const edits=offlinePlateEdits(fallback);
-          const inventory=edits && merged.plateInventory
-            ? {...merged.plateInventory,...edits} : fallback.plateInventory;
-          changes.prefs.plateInventory=merged.plateInventory=inventory;
+      const applyMerge = base => {
+        const next = {...base};
+        delete next.fallbackDirty;
+        const baseGen = base.restoreGen ?? gen;
+        next.restoreGen = safetyOnly ? baseGen : Math.max(baseGen,fallback.restoreGen || 0);
+        const prefs = {restoreGen:next.restoreGen};
+        const assessment = safetyOnly ? safety(storedAssessment(fallback)) : fallback.safetyReport;
+        if (assessment || next.safetyReport) {
+          next.safetyReport = latestCheckIn(next.safetyReport,assessment);
+          prefs.safetyReport = next.safetyReport;
         }
-        const offlineCustom = fallback.customEdits !== undefined
-          ? (fallback.custom || []).filter(ex => fallback.customEdits.includes(ex.exercise))
-          : (fallback.custom || []);
-        if (offlineCustom.length) {
-          const custom = new Map((merged.custom || []).map(ex => [ex.exercise,ex]));
-          for (const ex of offlineCustom) custom.set(ex.exercise,ex);
-          changes.prefs.custom = merged.custom = [...custom.values()];
-        }
-        const offlineRoutines = fallback.routineEdits !== undefined
-          ? (fallback.routines || []).filter(r => fallback.routineEdits.includes(routineKey(r)))
-          : (fallback.routines || []);
-        const deletedRoutines = new Set(fallback.routineDeleted || []);
-        if (offlineRoutines.length || deletedRoutines.size) {
-          const list = (merged.routines || []).filter(r => !deletedRoutines.has(routineKey(r)));
-          for (const r of offlineRoutines) {
-            const byId = r.id ? list.findIndex(x => x.id === r.id) : -1;
-            const byName = list.findIndex(x => x.name.trim().toLowerCase() === r.name.trim().toLowerCase());
-            const idx = byId >= 0 ? byId : byName;
-            if (idx >= 0) list[idx] = {...r,id:list[idx].id ?? r.id};
-            else list.push(r);
+        if (!safetyOnly && validSafetyAck(fallback.safetyAck) &&
+            (!next.safetyAck || fallback.safetyAck.ts > next.safetyAck.ts))
+          prefs.safetyAck = next.safetyAck = fallback.safetyAck;
+        if (!safetyOnly && fallback.lastWelcomeDate > (next.lastWelcomeDate || ""))
+          prefs.lastWelcomeDate = next.lastWelcomeDate = fallback.lastWelcomeDate;
+        if (!safetyOnly && fallback.limitDecision?.decidedAt > (next.limitDecision?.decidedAt || 0))
+          prefs.limitDecision = next.limitDecision = fallback.limitDecision;
+        let sets = [], events = [];
+        if (!safetyOnly) {
+          const routines=new Map([...(next.stretchRoutines || []),...(fallback.stretchRoutines || [])].map(r=>[r.id,r]));
+          prefs.stretchRoutines=next.stretchRoutines=[...routines.values()];
+          prefs.exerciseNotes=next.exerciseNotes={...next.exerciseNotes,...fallback.exerciseNotes};
+          if (fallback.plateInventory || fallback.plateEdits===null) {
+            const edits=offlinePlateEdits(fallback);
+            const inventory=edits && next.plateInventory
+              ? {...next.plateInventory,...edits} : fallback.plateInventory;
+            prefs.plateInventory=next.plateInventory=inventory;
           }
-          changes.prefs.routines = merged.routines = list;
-        }
+          const offlineCustomKeys = fallback.customEdits !== undefined
+            ? new Set(fallback.customEdits.map(customKey)) : null;
+          const offlineCustom = offlineCustomKeys !== null
+            ? (fallback.custom || []).filter(ex => offlineCustomKeys.has(customKey(ex)))
+            : (fallback.custom || []);
+          if (offlineCustom.length) {
+            const custom = new Map((next.custom || []).map(ex => [customKey(ex),ex]));
+            for (const ex of offlineCustom) custom.set(customKey(ex),ex);
+            prefs.custom = next.custom = [...custom.values()];
+          }
+          const offlineRoutines = fallback.routineEdits !== undefined
+            ? (fallback.routines || []).filter(r => fallback.routineEdits.includes(routineKey(r)))
+            : (fallback.routines || []);
+          const deletedRoutines = new Set(fallback.routineDeleted || []);
+          if (offlineRoutines.length || deletedRoutines.size) {
+            const list = (next.routines || []).filter(r => !deletedRoutines.has(routineKey(r)));
+            for (const r of offlineRoutines) {
+              const byId = r.id ? list.findIndex(x => x.id === r.id) : -1;
+              const byName = list.findIndex(x => x.name.trim().toLowerCase() === r.name.trim().toLowerCase());
+              const idx = byId >= 0 ? byId : byName;
+              if (idx >= 0) list[idx] = {...r,id:list[idx].id ?? r.id};
+              else list.push(r);
+            }
+            prefs.routines = next.routines = list;
+          }
 
-        // Shared IDs already match one-to-one. Only independent imports need
-        // occurrence matching, since identical manual sets may be intentional.
-        const shared=new Set(fallback.sets.map(s=>s.id)), skip=new Set();
-        const counts=occurrences(activeRecords(merged.events,merged.sets).sets.filter(s=>!shared.has(s.id)));
-        const have=new Set(merged.sets.map(s=>s.id));
-        for (const s of activeRecords(fallback.events,fallback.sets).sets)
-          if (!have.has(s.id) && (s.importKey || s.id.startsWith("csv:")) && consumeOccurrence(counts,s)) skip.add(s.id);
-        changes.sets=fallback.sets.filter(s=>!have.has(s.id) && !skip.has(s.id));
-        const logged=new Set(merged.events.map(e=>e.id));
-        changes.events=fallback.events.filter(e=>!logged.has(e.id) && !(e.k==="set" && skip.has(e.ref)));
-        merged.sets=merged.sets.concat(changes.sets);
-        merged.events=merged.events.concat(changes.events);
-      }
-      await commitLocked(merged,changes,false,gen,{mergingHistory:true});
+          // Shared IDs already match one-to-one. Only independent imports need
+          // occurrence matching, since identical manual sets may be intentional.
+          const shared=new Set(fallback.sets.map(s=>s.id)), skip=new Set();
+          const counts=occurrences(activeRecords(next.events,next.sets).sets.filter(s=>!shared.has(s.id)));
+          const have=new Set(next.sets.map(s=>s.id));
+          for (const s of activeRecords(fallback.events,fallback.sets).sets)
+            if (!have.has(s.id) && (s.importKey || s.id.startsWith("csv:")) && consumeOccurrence(counts,s)) skip.add(s.id);
+          sets=fallback.sets.filter(s=>!have.has(s.id) && !skip.has(s.id));
+          const logged=new Set(next.events.map(e=>e.id));
+          events=fallback.events.filter(e=>!logged.has(e.id) && !(e.k==="set" && skip.has(e.ref)));
+          next.sets=next.sets.concat(sets);
+          next.events=next.events.concat(events);
+        }
+        return {next,prefs,sets,events};
+      };
+      merged = await commitLocked(merged,{},false,gen,{mergingHistory:applyMerge});
     }
     for (let attempt = 0; attempt < 4; attempt++) {
       // A replacement is a complete history. Only deltas belonging to the
@@ -406,9 +424,9 @@ export async function openDatabase() {
         next.plateEdits=changes.plate && saved.plateEdits!==null
           ? {...offlinePlateEdits(saved),[changes.plate]:next.plateInventory[changes.plate]} : null;
       if (!full && changes.prefs?.custom!==undefined) {
-        const prev = new Map((saved.custom || []).map(x => [x.exercise,JSON.stringify(x)]));
-        const edited = (next.custom || []).filter(x => prev.get(x.exercise) !== JSON.stringify(x)).map(x => x.exercise);
-        next.customEdits = [...new Set([...(saved.customEdits || []),...edited])];
+        const prev = new Map((saved.custom || []).map(x => [customKey(x),JSON.stringify(x)]));
+        const edited = (next.custom || []).filter(x => prev.get(customKey(x)) !== JSON.stringify(x)).map(customKey);
+        next.customEdits = [...new Set([...(saved.customEdits || []).map(customKey),...edited])];
       }
       if (!full && changes.prefs?.routines!==undefined) {
         const prev = new Map((saved.routines || []).map(r => [routineKey(r),JSON.stringify(r)]));
@@ -430,17 +448,31 @@ export async function openDatabase() {
     }
     const tx = db.transaction(stores,"readwrite");
     // IDB executes these reads in order, under the same lock as the writes below.
-    const history = (guarded || sourceId != null || changes.checkImport) && tx.objectStore("events").getAll();
+    const history = (guarded || sourceId != null || changes.checkImport || mergingHistory) && tx.objectStore("events").getAll();
     const original = sourceId != null && tx.objectStore("sets").get(sourceId);
-    const storedSets = changes.checkImport && tx.objectStore("sets").getAll();
+    const storedSets = (changes.checkImport || mergingHistory) && tx.objectStore("sets").getAll();
     const kv = tx.objectStore("kv"), prior = kv.get("state");
-    let failure, aborted = false;
+    let failure, aborted = false, mergedResult, mergedPrefs;
     prior.onsuccess = () => {
       if (aborted) return;
       try {
         const saved = prior.result?.value;
         check(saved,history?.result,original?.result,storedSets?.result);
         if (aborted) return;
+        if (typeof mergingHistory === "function") {
+          const m = marker();
+          const latest = saved
+            ? reconcile({...localState(saved),events:history.result,sets:storedSets.result},m?.latestSafety)
+            : {...state,events:history.result,sets:storedSets.result};
+          if (m?.corrupt && saved) latest.storageSafetyHold = true;
+          const delta = mergingHistory(latest);
+          changes.prefs = delta.prefs;
+          changes.sets = delta.sets;
+          changes.events = delta.events;
+          mergedPrefs = mergePrefs(saved);
+          mergedResult = reconcile({...mergedPrefs,events:delta.next.events,sets:delta.next.sets},m?.latestSafety);
+          if (latest.storageSafetyHold) mergedResult.storageSafetyHold = true;
+        }
         write(saved);
       } catch (error) {
         failure = error;
@@ -455,13 +487,14 @@ export async function openDatabase() {
         for (const row of changes[name] || []) store.put(row);
       }
       if (full) kv.put({id:"state",value:prefs});
-      else if (!saved || changes.prefs) kv.put({id:"state",value:mergePrefs(saved)});
+      else if (!saved || changes.prefs) kv.put({id:"state",value:mergedPrefs || mergePrefs(saved)});
     }
     try { await finished(tx,() => { aborted = true; }); }
     catch (error) { throw failure || error; }
     if (full || changes.events?.length || changes.sets?.length || changes.prefs?.safetyReport)
-      rememberSafety(full ? state : mergePrefs(prior.result?.value),full ? null : changes);
+      rememberSafety(full ? state : (mergedPrefs || mergePrefs(prior.result?.value)),full ? null : changes);
     if (replace) remember(state.restoreGen);
+    return mergedResult;
   }
   return {read,commit};
 }

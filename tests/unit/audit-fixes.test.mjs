@@ -549,3 +549,291 @@ test("ISS-23 Bright-mode --teal, --action and --emerald meet WCAG AA 4.5:1 contr
     assert.ok(ratio(emerald,bgColor) >= 4.5, `--emerald vs ${bgColor} = ${ratio(emerald,bgColor).toFixed(2)}`);
   }
 });
+
+// R2-2: Offline recovery merges inside IDB write tx so concurrent tab saves survive
+test("R2-2 offline recovery merges inside IDB write tx without overwriting concurrent tab routine", async () => {
+  const storage = recoveryStorage();
+  const baseIDB = memoryIDB({...migrateV2(),safetyAck:ack,routines:[]});
+  await openTab({storage,indexedDB:baseIDB});
+
+  // Offline tab creates an offline routine while IDB is unavailable
+  const {app:offline} = await openTab({storage});
+  await offline.record([{...alertEvent,id:"clear",meta:{id:"clear",date:localDay(),ts:100,redFlags:[]}}]);
+  await offline.liftActions.addLift("Deadlift");
+  fields(offline,{"#routineName":{value:"Offline Pull"}});
+  await offline.liftActions.saveRoutine();
+
+  // Wrap IDB so a concurrent tab commits a routine between recovery's initial read and write tx
+  let injected = false;
+  const racingIDB = {
+    stores:baseIDB.stores,
+    open(name,version) {
+      const req = baseIDB.open(name,version);
+      const origTx = req.result.transaction.bind(req.result);
+      req.result.transaction = (names,mode) => {
+        if (mode === "readwrite" && !injected) {
+          injected = true;
+          const kv = baseIDB.stores.get("kv").get("state");
+          kv.value.routines = [...(kv.value.routines || []), {id:"conc-1",name:"Concurrent Push",names:["Flat Barbell Bench Press"]}];
+        }
+        return origTx(names,mode);
+      };
+      return req;
+    }
+  };
+
+  const {app:recovered} = await openTab({storage,indexedDB:racingIDB});
+  assert.equal(injected,true);
+  assert.deepEqual(recovered.state.routines.map(r => r.name).sort(),["Concurrent Push","Offline Pull"]);
+
+  // Second read from IDB must also contain both routines
+  const {app:second} = await openTab({storage,indexedDB:baseIDB});
+  assert.deepEqual(second.state.routines.map(r => r.name).sort(),["Concurrent Push","Offline Pull"]);
+});
+
+// R2-3: Timed-out IDB write whose abort() throws InvalidStateError waits for oncomplete
+test("R2-3 IDB write timeout after writes issued resolves cleanly when abort() throws and oncomplete fires", async () => {
+  const puts = [];
+  let activeTx;
+  const stores = new Map(["kv","sets","events"].map(n => [n,new Map()]));
+  stores.get("kv").set("state",{id:"state",value:migrateV2()});
+  const fakeIDB = {
+    open() {
+      const req = {
+        result:{
+          objectStoreNames:{contains:k => stores.has(k)},
+          createObjectStore:k => stores.set(k,new Map()),
+          deleteObjectStore:k => stores.delete(k),
+          close(){},
+          transaction(_names,mode) {
+            const tx = {
+              abortAttempts:0,
+              abort() {
+                this.abortAttempts++;
+                throw Object.assign(Error("Transaction already committing"),{name:"InvalidStateError"});
+              },
+              objectStore(name) {
+                const map = stores.get(name);
+                return {
+                  put:row => { puts.push([name,row]); map.set(row.id,row); },
+                  clear:() => map.clear(),
+                  getAll:() => ({result:[...map.values()]}),
+                  get:id => {
+                    const r = {result:map.get(id)};
+                    queueMicrotask(() => r.onsuccess?.());
+                    return r;
+                  }
+                };
+              }
+            };
+            if (mode !== "readwrite") setImmediate(() => tx.oncomplete?.());
+            else activeTx = tx;
+            return tx;
+          }
+        },
+        transaction:{objectStore:n => ({get:() => ({}),put(){}})}
+      };
+      queueMicrotask(() => req.onsuccess?.());
+      return req;
+    }
+  };
+
+  const origSetTimeout = globalThis.setTimeout;
+  const app = client({indexedDB:fakeIDB,storage:recoveryStorage()});
+  const db = await app.openDatabase();
+  const s = await db.read();
+
+  globalThis.setTimeout = (fn, ms, ...args) => origSetTimeout(fn, ms === 4000 ? 15 : ms, ...args);
+  try {
+    const pending = db.commit(s,{prefs:{theme:"dark"}});
+    // Wait past the 15ms timeout so abort() is attempted and throws InvalidStateError
+    await new Promise(resolve => origSetTimeout(resolve, 40));
+    assert.equal(activeTx.abortAttempts,1);
+    assert.ok(puts.length > 0);
+    // Now commit finishes cleanly
+    activeTx.oncomplete?.();
+    await pending;
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+  }
+  assert.equal(stores.get("kv").get("state").value.theme,"dark");
+});
+
+// R2-5: Multipart CSV export groups identical set signatures so sequential import preserves all repeated sets
+test("R2-5 multipart CSV export/import preserves repeated sets across split boundary and stays idempotent", () => {
+  const enc = new TextEncoder();
+  // Small low-maxBytes test with identical sets straddling the split boundary
+  const repeated = {date,exercise:"Back Squat",category:"Legs",weightKg:100,reps:5,seconds:0,notes:"same-set-note".repeat(4)};
+  const small = [
+    {date,exercise:"Bench Press",category:"Chest",weightKg:80,reps:5,seconds:0,notes:"n1".repeat(20)},
+    repeated,
+    {date,exercise:"Deadlift",category:"Back",weightKg:140,reps:3,seconds:0,notes:"n2".repeat(20)},
+    {...repeated},
+    {date,exercise:"Overhead Press",category:"Shoulders",weightKg:50,reps:8,seconds:0,notes:"n3".repeat(20)},
+    {...repeated}
+  ];
+  const smallParts = exportLiftCsvParts(small, 500);
+  assert.ok(smallParts.length >= 2);
+  const importedSmall = [];
+  for (const part of smallParts) {
+    assert.ok(enc.encode(part).length <= 500);
+    const res = parseImportCsv(part,{existing:importedSmall});
+    assert.equal(res.invalid,0);
+    importedSmall.push(...res.sets);
+  }
+  assert.equal(importedSmall.length,small.length);
+  for (const part of smallParts) {
+    const again = parseImportCsv(part,{existing:importedSmall});
+    assert.equal(again.sets.length,0);
+  }
+
+  // 5,500-set >5 MB export with identical repeated sets straddling the original 5 MB split boundary
+  const bigNote = "a".repeat(1000);
+  const sharedA = {date,exercise:"Back Squat",category:"Legs",weightKg:100,reps:5,seconds:0,notes:bigNote+"sharedA"};
+  const sharedB = {date,exercise:"Bench Press",category:"Chest",weightKg:80,reps:5,seconds:0,notes:bigNote+"sharedB"};
+  const large = Array.from({length:5500},(_,i) => {
+    if (i === 0 || i === 4700 || i === 5499) return {...sharedA};
+    if (i === 4750 || i === 4900 || i === 5100) return {...sharedB};
+    return {date,exercise:"Back Squat",category:"Legs",weightKg:100,reps:5,seconds:0,notes:bigNote+i};
+  });
+  const parts = exportLiftCsvParts(large);
+  assert.equal(parts.length,2);
+  const imported = [];
+  for (const p of parts) {
+    assert.ok(enc.encode(p).length <= MAX_CSV_BYTES);
+    const res = parseImportCsv(p,{existing:imported});
+    assert.equal(res.invalid,0);
+    imported.push(...res.sets);
+  }
+  assert.equal(imported.length,5500);
+  // Re-importing Part 1 and Part 2 adds 0 duplicates
+  for (const p of parts) {
+    const reimport = parseImportCsv(p,{existing:imported});
+    assert.equal(reimport.sets.length,0);
+    assert.ok(reimport.duplicates > 0);
+  }
+
+  // Pathological single signature group larger than maxBytes splits cleanly without throwing or looping
+  const identical = Array.from({length:10},() => ({...repeated}));
+  const pathParts = exportLiftCsvParts(identical, 350);
+  assert.ok(pathParts.length >= 2);
+  for (const p of pathParts) assert.ok(enc.encode(p).length <= 350);
+});
+
+// R2-7: Caution completion survives reload / fresh tab without double-advancing currentDay
+test("R2-7 caution completion persists across reload/second tab and Replay does not advance currentDay", async () => {
+  const today = localDay();
+  const storage = recoveryStorage();
+  const indexedDB = memoryIDB({...migrateV2(),safetyAck:ack,currentDay:1});
+  const {app:tab1} = await openTab({storage,indexedDB});
+  await tab1.record([{id:"c1",k:"assess",src:"lb",ref:"c1",date:today,ts:today+"T08:00:00Z",
+    meta:{id:"c1",date:today,ts:today+"T08:00:00Z",scale:5,backPain:0,morningStiffness:3,redFlags:[]}}]);
+  const s1 = tab1.activeSession();
+  assert.equal(s1.card.caution,true);
+  assert.equal(s1.dayNum,1);
+  for (let i = 0; i < s1.moves.length; i++) await tab1.todayActions.done();
+  assert.equal(tab1.state.currentDay,2);
+
+  // Open a fresh tab on the same DB (practice.completed is null)
+  const {app:tab2} = await openTab({storage,indexedDB});
+  const s2 = tab2.activeSession();
+  assert.equal(s2.completedDay,1);
+  assert.equal(s2.card?.caution,true);
+  const html = tab2.todayView();
+  assert.match(html,/Day 1 complete/);
+  assert.match(html,/Review check-in/);
+  assert.doesNotMatch(html,/data-action="sessions"/);
+
+  // Replaying on the fresh tab must NOT advance currentDay to 3
+  tab2.todayActions.replayDay();
+  const replay = tab2.activeSession();
+  assert.equal(replay.id,"lb-done");
+  assert.equal(replay.dayNum,1);
+  assert.equal(replay.card.replayDay,1);
+  for (let i = 0; i < replay.moves.length; i++) await tab2.todayActions.done();
+  assert.equal(tab2.state.currentDay,2);
+  const {app:tab3} = await openTab({storage,indexedDB});
+  assert.equal(tab3.state.currentDay,2);
+});
+
+// R2-8: Cross-store ID collision between events and sets is rejected in parseBackup
+test("R2-8 parseBackup rejects cross-store ID collision between events and sets", () => {
+  const payload = JSON.stringify({
+    schema:BACKUP_SCHEMA,
+    state:{
+      events:[{id:"shared-id",k:"habit",date}],
+      sets:[{id:"shared-id",exercise:"Back Squat",date,weightKg:100,reps:5}]
+    }
+  });
+  assert.throws(() => parseBackup(payload, date), /invalid lift set/i);
+});
+
+// R2-9: Settings rejects weightStep > 1000 and backup.js rejects blank routine names & invalid/duplicate/forbidden routine IDs
+test("R2-9 Settings caps weightStep at 1000 and parseBackup validates routine names and IDs", () => {
+  const app = client({initial:{weightStep:2.5}});
+  for (const bad of ["1001","2000","0","-5"]) {
+    const target = {id:"weightStep",value:bad};
+    app.changeSetting({target});
+    assert.equal(app.state.weightStep,2.5);
+    assert.equal(target.value,2.5);
+    assert.equal(app.ui.toasts.at(-1),"Enter a positive increment up to 1000");
+  }
+  const okTarget = {id:"weightStep",value:"1000"};
+  app.changeSetting({target:okTarget});
+  assert.equal(app.state.weightStep,1000);
+  const {strings} = JSON.parse(read("web/data/locales/zh-Hant.json"));
+  assert.ok(strings["Enter a positive increment up to 1000"]);
+
+  const make = routines => JSON.stringify({schema:BACKUP_SCHEMA,state:{events:[],sets:[],routines}});
+  for (const bad of [
+    [{id:"r1",name:"",names:["Back Squat"]}],
+    [{id:"r1",name:"   ",names:["Back Squat"]}],
+    [{id:"",name:"Push",names:["Back Squat"]}],
+    [{id:"  ",name:"Push",names:["Back Squat"]}],
+    [{id:123,name:"Push",names:["Back Squat"]}],
+    [{id:"__proto__",name:"Push",names:["Back Squat"]}],
+    [{id:"constructor",name:"Push",names:["Back Squat"]}],
+    [{id:"prototype",name:"Push",names:["Back Squat"]}],
+    [{id:"dup",name:"Push",names:["Back Squat"]},{id:"dup",name:"Pull",names:["Deadlift"]}]
+  ]) {
+    assert.throws(() => parseBackup(make(bad), date), /Invalid routines/i, JSON.stringify(bad));
+  }
+  const valid = parseBackup(make([
+    {id:"r1",name:"Push",names:["Flat Barbell Bench Press"]},
+    {name:"Legacy Pull",names:["Deadlift"]}
+  ]), date);
+  assert.equal(valid.state.routines.length,2);
+});
+
+// R2-10: Case-split custom exercises deduplicate cleanly on offline recovery and saveCustom
+test("R2-10 case-split custom exercise merges cleanly on offline recovery without duplicates", async () => {
+  const primaryCustom = {exercise:"Primary Curl",category:"Biceps",timed:false,rest:90,tags:[]};
+  const storage = recoveryStorage();
+  const indexedDB = memoryIDB({...migrateV2(),safetyAck:ack,custom:[primaryCustom]});
+  await openTab({storage,indexedDB});
+
+  const {app:offline} = await openTab({storage});
+  await offline.record([{...alertEvent,id:"clear",meta:{id:"clear",date:localDay(),ts:100,redFlags:[]}}]);
+  fields(offline,{
+    "#customName":{value:"primary curl"},
+    "#customRest":{value:"60"},
+    "#customStep":{value:"1.25"},
+    "#customCategory":{value:"Biceps"},
+    "#customType":{value:"Strength"}
+  });
+  await offline.liftActions.saveCustom();
+
+  for (let pass = 0; pass < 2; pass++) {
+    const {app} = await openTab({storage,indexedDB});
+    assert.equal(app.state.custom.length,1);
+    assert.equal(app.state.custom[0].exercise.toLowerCase(),"primary curl");
+    assert.equal(app.state.custom[0].rest,60);
+  }
+});
+
+// R2-12: Body toast CSS uses data-action="bodyTab" across TRACK, HISTORY, and GRAPH tabs
+test("R2-12 styles.css anchors body dialog toast via data-action=bodyTab", () => {
+  const css = read("web/styles.css");
+  assert.match(css,/dialog:has\(\[data-action="bodyTab"\]\) #toast/);
+  assert.doesNotMatch(css,/dialog:has\(#bodyweight\) #toast/);
+});

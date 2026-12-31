@@ -84,7 +84,6 @@ export function parseBackup(raw, fallbackDate = localDay()) {
     seen.add(ev.id);
     events.push(ev);
   }
-  seen.clear();
   const sets = [];
   for (const s of incoming.sets) {
     if (!s || typeof s.id !== "string" || !s.id || seen.has(s.id) || typeof s.exercise !== "string" || !s.exercise.trim() ||
@@ -160,8 +159,19 @@ export function parseBackup(raw, fallbackDate = localDay()) {
     throw Error(t("Invalid custom exercise"));
   if (liftQueue!==undefined && (!map(liftQueue) || Object.entries(liftQueue).some(([k,a])=>!validDate(k) || !names(a))))
     throw Error(t("Invalid exercise queue"));
-  if (routines!==undefined && (!Array.isArray(routines) || routines.some(r=>!map(r) || typeof r.name!=="string" || !names(r.names))))
-    throw Error(t("Invalid routines"));
+  if (routines!==undefined) {
+    if (!Array.isArray(routines)) throw Error(t("Invalid routines"));
+    const routineIds = new Set();
+    for (const r of routines) {
+      if (!map(r) || typeof r.name!=="string" || !r.name.trim() || !names(r.names))
+        throw Error(t("Invalid routines"));
+      if (r.id !== undefined) {
+        if (typeof r.id !== "string" || !r.id.trim() || FORBIDDEN_KEYS.has(r.id.trim()) || routineIds.has(r.id))
+          throw Error(t("Invalid routines"));
+        routineIds.add(r.id);
+      }
+    }
+  }
   if (!map(exerciseNotes) || Object.entries(exerciseNotes).some(([name,n])=>!name.trim() || typeof n!=="string" || n.length>500))
     throw Error(t("Invalid exercise notes"));
   if (plateInventory!==null && (!map(plateInventory) || Object.entries(plateInventory).some(([kg,n])=>

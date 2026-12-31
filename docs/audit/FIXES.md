@@ -23,14 +23,27 @@ Summary of all 16 fixes applied on `feat/community-2-4`, mapped to changed files
 | `ISS-22` | `web/src/views/lift/track.js`, `web/src/core/csv.js`, `web/src/core/backup.js`, `web/data/locales/zh-Hant.json` | Enforce `0..10000 kg` in `strengthFields()`, `plates()`, `ramp()`, `parseImportCsv()`, and `parseBackup()` with localized `t("Use 0–10000 kg")` errors instead of uncaught `RangeError`. | `ISS-22 weights over 10000 kg are rejected in strengthFields, plates, ramp and parseImportCsv` |
 | `ISS-23` | `web/styles.css` | Darken Bright-mode `--teal` (`#0D8A72` -> `#096E5B`), `--action` (`#087966` -> `#076958`), `--teal-soft`, and `--emerald` (`#096E5B`) so all small-text controls exceed 4.5:1 WCAG AA contrast across light surfaces. | `ISS-23 Bright-mode --teal, --action and --emerald meet WCAG AA 4.5:1 contrast` |
 
+## Council Round 1 Findings Resolved (Round 2)
+
+| ID | Council Ref | Files Changed | Fix Summary | Regression Test (`tests/unit/audit-fixes.test.mjs`) |
+|---|---|---|---|---|
+| `R2-2` | P1 (`A-2`) | `web/src/core/db.js` | Execute offline fallback recovery merging (`customEdits`, `routineEdits`, `routineDeleted`, `stretchRoutines`, `exerciseNotes`, `plateInventory`, events, sets, and legacy fallbacks) inside the IndexedDB `readwrite` transaction against the latest `prior.result.value` / `events` / `sets` and return the final merged durable snapshot so concurrent tab saves are never overwritten. | `R2-2 offline recovery merges inside IDB write tx without overwriting concurrent tab routine` |
+| `R2-3` | P1 (`A-3`) | `web/src/core/db.js` | In `finished(tx, onTimeout)`, call `tx.abort()` first; only mark aborted and reject with `Storage transaction timed out` when `tx.abort()` succeeds cleanly. If `tx.abort()` throws (e.g. `InvalidStateError` when committing/committed), wait for terminal `oncomplete` (resolve) or `onabort`/`onerror` (reject). | `R2-3 IDB write timeout after writes issued resolves cleanly when abort() throws and oncomplete fires` |
+| `R2-5` | P1 (`A-5`) | `web/src/core/csv.js` | Group rows sharing the same `signature(s)` (preserving first-seen group order and pre-computed `set_order`) inside `exportLiftCsvParts()` so identical repeated sets remain in the same CSV part whenever the group fits within `maxBytes` (with clean splitting fallback if a single group alone exceeds `maxBytes`). | `R2-5 multipart CSV export/import preserves repeated sets across split boundary and stays idempotent` |
+| `R2-7` | P1 (`N-2`) | `web/src/core/session.js`, `web/src/views/today.js` | Remove `!cards[0].caution` from `activeSession()`'s completion guard and return `{completedDay: done.meta.day, cards, card: cards[0]}` so Day N caution completion persists across reload / second tab with `Review check-in`, and Replay stays on `lb-done` without double-advancing `currentDay`. | `R2-7 caution completion persists across reload/second tab and Replay does not advance currentDay` |
+| `R2-8` | P2 (`A-6`) | `web/src/core/backup.js` | Keep a single shared `seen` Set across both `events` and `sets` in `parseBackup()` (removing `seen.clear()`) so cross-store ID collisions (`event.id === set.id`) are rejected before restore. | `R2-8 parseBackup rejects cross-store ID collision between events and sets` |
+| `R2-9` | P2 (`A-7`/`N-3`/`C-3`) | `web/src/views/settings.js`, `web/src/core/backup.js`, `web/data/locales/zh-Hant.json` | Cap Settings `weightStep` at `0 < n <= 1000` with localized `t("Enter a positive increment up to 1000")` (`zh-Hant.json`), and reject blank/whitespace-only routine names and blank/non-string/forbidden/duplicate routine IDs in `parseBackup()`. | `R2-9 Settings caps weightStep at 1000 and parseBackup validates routine names and IDs` |
+| `R2-10` | P2 (`C-2`) | `web/src/core/db.js`, `web/src/views/lift/routines.js` | Key custom exercise deduplication, `customEdits` tracking, offline recovery merging, and `saveCustom()` by `ex.exercise.toLowerCase()` so case-split duplicates merge cleanly. | `R2-10 case-split custom exercise merges cleanly on offline recovery without duplicates` |
+| `R2-12` | P3 (`N-6`/`C-5`) | `web/styles.css`, `docs/audit/ISSUES.md`, `docs/audit/FIXES.md` | Anchor body dialog toast CSS with `dialog:has([data-action="bodyTab"]) #toast` across `TRACK`/`HISTORY`/`GRAPH`; correct `ISS-08` (`P2`), `ISS-24`–`ISS-25` (`P3`), and `ISS-16`/`ISS-25` (`local/studio-coaches-apk`-only) in `ISSUES.md`; update `FIXES.md`. | `R2-12 styles.css anchors body dialog toast via data-action=bodyTab` |
+
 ## Verification
 
 All verification suites executed inside the `feat/community-2-4` worktree:
 
 | Command | Result | Details |
 |---|---|---|
-| `npm run build` | PASS | `dist/index.html` = 266,765 bytes (< 300,000 byte budget) |
-| `npm test` | PASS (253/253) | 237 existing unit tests + 16 new `ISS-*` regression tests in `tests/unit/audit-fixes.test.mjs` |
+| `npm run build` | PASS | `dist/index.html` = 268,115 bytes (< 300,000 byte budget) |
+| `npm test` | PASS (261/261) | 237 baseline unit tests + 16 Round 1 `ISS-*` tests + 8 Round 2 `R2-*` tests in `tests/unit/audit-fixes.test.mjs` |
 | `npm run verify` | PASS (8/8) | `test_assets`, `test_audio`, `test_audio_mutations`, `test_bright_media`, `test_distribution`, `test_pwa`, `test_release`, `test_security` |
 | `npm run test:e2e` | PASS (13/13) | Playwright end-to-end flows (`tests/e2e/lift.spec.cjs`) |
 | `npm run test:motion` | PASS (13/13) | Playwright motion, audio, locale & theme flows (`tests/e2e/motion.spec.cjs`) |

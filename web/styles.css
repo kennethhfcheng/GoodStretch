@@ -2086,7 +2086,7 @@ body.resting .fabAdd {
   padding: 4px;
   font-size: 20px;
 }
-dialog:has(#bodyweight) #toast {
+dialog:has([data-action="bodyTab"]) #toast {
   position: static;
   transform: none;
   margin: 12px auto 0;

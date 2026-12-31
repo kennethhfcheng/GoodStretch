@@ -314,6 +314,7 @@
     "Use 0–10000 kg": "請輸入 0–10000 公斤",
     "Use 0–3600 whole seconds": "請輸入 0–3600 整數秒數",
     "Enter a positive increment": "請輸入大於 0 的增減幅度",
+    "Enter a positive increment up to 1000": "請輸入大於 0 且不超過 1000 的增減幅度",
 
     "Avoid": "常見錯誤",
     "Video source": "影片來源",

@@ -41,21 +41,54 @@ export function exportLiftCsvParts(sets, maxBytes = MAX_CSV_BYTES) {
   if (headerBytes > maxBytes) throw Error(t("CSV exceeds 5 MB"));
   const rows = csvRows(sets);
   if (!rows.length) return [header];
-  const parts = [];
-  let chunk = [header], bytes = headerBytes;
-  for (const row of rows) {
-    const line = serializeCsv([row]);
+  const entries = [];
+  let totalBytes = headerBytes;
+  for (let i = 0; i < rows.length; i++) {
+    const line = serializeCsv([rows[i]]);
     const lineBytes = encoder.encode(line).length + 2;
     if (headerBytes + lineBytes > maxBytes) throw Error(t("CSV exceeds 5 MB"));
-    if (bytes + lineBytes > maxBytes && chunk.length > 1) {
+    entries.push({ line, lineBytes, key: signature(sets[i]) });
+    totalBytes += lineBytes;
+  }
+  if (totalBytes <= maxBytes) return [[header, ...entries.map(e => e.line)].join("\r\n")];
+  // Group identical set signatures together (in first-seen order) so repeated
+  // sets stay in the same CSV part and sequential import never drops them.
+  const groups = new Map();
+  for (const entry of entries) {
+    let group = groups.get(entry.key);
+    if (!group) {
+      group = { lines: [], bytes: 0 };
+      groups.set(entry.key, group);
+    }
+    group.lines.push(entry);
+    group.bytes += entry.lineBytes;
+  }
+  const parts = [];
+  let chunk = [header], bytes = headerBytes;
+  const flush = () => {
+    if (chunk.length > 1) {
       parts.push(chunk.join("\r\n"));
       chunk = [header];
       bytes = headerBytes;
     }
-    chunk.push(line);
-    bytes += lineBytes;
+  };
+  for (const group of groups.values()) {
+    if (headerBytes + group.bytes <= maxBytes) {
+      if (bytes + group.bytes > maxBytes && chunk.length > 1) flush();
+      for (const { line, lineBytes } of group.lines) {
+        chunk.push(line);
+        bytes += lineBytes;
+      }
+    } else {
+      flush();
+      for (const { line, lineBytes } of group.lines) {
+        if (bytes + lineBytes > maxBytes && chunk.length > 1) flush();
+        chunk.push(line);
+        bytes += lineBytes;
+      }
+    }
   }
-  parts.push(chunk.join("\r\n"));
+  flush();
   return parts;
 }
 

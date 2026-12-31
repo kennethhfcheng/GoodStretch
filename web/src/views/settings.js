@@ -231,11 +231,14 @@ export function changeSetting(e) {
     state[id]=n; savePrefs(id); return;
   }
   if (id==="weightStep" || id==="weightUnit") {
-    if (id==="weightStep" && !(decimal(value)>0 && Number.isFinite(decimal(value)))) {
-      e.target.value = state.weightStep || 2.5;
-      return effects.toast(t("Enter a positive increment"));
-    }
-    state[id] = id==="weightStep" ? decimal(value) : value;
+    if (id==="weightStep") {
+      const n = decimal(value);
+      if (!(n>0 && n<=1000 && Number.isFinite(n))) {
+        e.target.value = state.weightStep || 2.5;
+        return effects.toast(t("Enter a positive increment up to 1000"));
+      }
+      state[id] = n;
+    } else state[id] = value;
     savePrefs(id); effects.render(); return;
   }
   if (id==="skiPack" || id==="racketPack") {

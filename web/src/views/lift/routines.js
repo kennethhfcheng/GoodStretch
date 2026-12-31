@@ -45,7 +45,7 @@ export const routineActions = {
     const tags = [...new Set([...liftTags(exercise),...Array.from(dialog.querySelectorAll("[name=tag]:checked"),x => x.value)])];
     const prior = name ? currentExercise() : {category:$("#customCategory").value,timed:$("#customType").value==="Cardio"};
     const entry = {...prior,exercise,tags,rest,increment};
-    return editPref("custom",(list = []) => [...list.filter(x => x.exercise!==exercise),entry])
+    return editPref("custom",(list = []) => [...list.filter(x => x.exercise.toLowerCase()!==exercise.toLowerCase()),entry])
       .then(() => routineActions.addLift(exercise));
   },
   addLift(name) { guardLift(); return queueNames([name],name); },

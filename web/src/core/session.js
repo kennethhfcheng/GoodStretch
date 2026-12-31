@@ -50,7 +50,7 @@ export function activeSession() {
   const replayCaution = !!(cards[0].caution && done && practice.selection === "lb-done");
   const chosen = !disabled && (replayCaution || !cards[0].caution) && practice.selection;
   const id = chosen || cards[0].id;
-  if (done && !cards[0].caution && !chosen && id === "lb") return {completedDay:done.meta.day,cards};
+  if (done && !chosen && id === "lb") return {completedDay:done.meta.day,cards,card:cards[0]};
   const dayNum = id === "lb-done" && done ? done.meta.day : state.currentDay;
   if (done && id !== "lb") {
     const lower = cards.find(c => c.id === "lb");
