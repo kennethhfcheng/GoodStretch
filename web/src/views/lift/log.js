@@ -32,7 +32,8 @@ function trophy(s) {
 }
 
 export function platePreview(kg) {
-  if (!(kg >= barOptions().barKg && kg <= 10000)) return "";
+  const {barKg} = barOptions();
+  if (!(Number.isFinite(barKg) && barKg >= 0 && kg >= barKg && kg <= 10000)) return "";
   const load = solvePlates(kg,barOptions());
   const discs = load.perSide.map(({kg,count}) =>
     `<span class="plateDisc p${kg<5 ? kg*100 : kg}">${count>1 ? count+"×" : ""}${kg}</span>`).join("");

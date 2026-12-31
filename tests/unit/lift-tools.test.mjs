@@ -202,6 +202,21 @@ test("V4A7 warmup updates and deletion preserve the saved working weight, reps a
   assert.equal(app.live.sets[0].notes,working.notes);
 });
 
+test("ISS-22 strength, plates and ramp share the same finite kilogram limit",async()=>{
+  const app = client({initial:{lang:"zh-Hant"}});
+  await app.liftActions.addLift("Back Squat");
+  for (const weight of [-1,10001,"NaN",Infinity]) {
+    Object.assign(app.draft(),{weight,reps:5});
+    for (const fn of [()=>app.strengthFields(app.draft()),app.liftActions.ramp,app.liftActions.plates])
+      assert.throws(fn,/請輸入 0–10000 公斤/);
+    await assert.rejects(app.liftActions.commitSet(),/請輸入 0–10000 公斤/);
+  }
+  assert.equal(app.live.sets.length,0);
+  assert.equal(app.strengthFields({weight:10000,reps:1}).weightKg,10000);
+  app.state.weightUnit = "lbs";
+  assert.throws(()=>app.strengthFields({weight:23000,reps:1}),/公斤/);
+});
+
 test("V4A9 zero-bar warmups never repeat a rounded fallback load",()=>{
   assert.deepEqual(tools.buildWarmupRamp(5,5,{barKg:0}).map(s=>s.weightKg),[2.5]);
   for(let work=1;work<40;work++) {

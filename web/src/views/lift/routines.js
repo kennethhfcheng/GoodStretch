@@ -1,15 +1,19 @@
+import { validRoutine } from "../../core/backup.js";
 import { effects, live, practice, state } from "../../core/context.js";
 import { $, btn, dialog, esc, icon } from "../../core/dom.js";
 import { countLabel, liftExLabel, muscleLabel, routineNameLabel, t, tKey, unitLabel } from "../../core/i18n.js";
 import { uid } from "../../core/model.js";
 import { liftTags, localDay } from "../../core/rules.js";
-import { logSets, savePrefs } from "../../core/store.js";
+import { editPref, logSets } from "../../core/store.js";
 import { setLine } from "./log.js";
 import {
   arrange, currentExercise, dayNames, daySets, decimal, defaultRoutines, groupFor,
   guardLift, lift, liftLibrary, muscles, openLift, options, pairs, queueNames,
   units
 } from "./state.js";
+
+const validRoutines = list => Array.isArray(list) ? list.filter(validRoutine) : [];
+const routineList = () => [...defaultRoutines,...validRoutines(state.routines)];
 
 export function copySheet(day) {
   const dates = [...new Set(live.sets.map(s => s.date).filter(d => d<localDay() && d!==lift.date))].reverse();
@@ -35,7 +39,7 @@ export function customSheet(ex) {
 
 export const routineActions = {
   custom() { customSheet(); },
-  saveCustom(name) {
+  async saveCustom(name) {
     guardLift();
     const exercise = name || $("#customName").value.trim(), rest = +$("#customRest").value;
     const increment = $("#customStep").value ? decimal($("#customStep").value) : null;
@@ -43,8 +47,8 @@ export const routineActions = {
     if (!Number.isInteger(rest) || rest<0 || rest>3600 || increment!=null && !(Number.isFinite(increment) && increment>0)) throw Error(t("Use 0–3600 seconds and a positive increment."));
     const tags = [...new Set([...liftTags(exercise),...Array.from(dialog.querySelectorAll("[name=tag]:checked"),x => x.value)])];
     const prior = name ? currentExercise() : {category:$("#customCategory").value,timed:$("#customType").value==="Cardio"};
-    state.custom = [...state.custom.filter(x => x.exercise!==exercise),{...prior,exercise,tags,rest,increment}];
-    savePrefs("custom");
+    await editPref("custom",list => [...list.filter(x => x.exercise.toLowerCase()!==exercise.toLowerCase()),
+      {...prior,exercise,tags,rest,increment}]);
     return routineActions.addLift(exercise);
   },
   addLift(name) { guardLift(); return queueNames([name],name); },
@@ -52,23 +56,38 @@ export const routineActions = {
     effects.sheet(t("Workout"),btn(esc(t("Copy Workout")),"copyWorkout","","listRow"));
   },
   routines() {
-    effects.sheet(t("Routines"),[...defaultRoutines,...(state.routines || [])].map(({name,names},i) =>
-      btn(`<span>${esc(routineNameLabel(name))}<small>${names.map(n=>esc(liftExLabel(n))).join(" · ")}</small></span>›`,"template",i,"listRow")).join("")+
+    effects.sheet(t("Routines"),routineList().map(({name,names,id},i) =>
+      btn(`<span>${esc(routineNameLabel(name))}<small>${names.map(n=>esc(liftExLabel(n))).join(" · ")}</small></span>›`,"template",i,"listRow")+
+      (id ? btn(esc(t("Delete routine")),"deleteRoutine",id,"link") : "")).join("")+
       (dayNames().length ? `<label>${esc(t("Routine name"))}<input id="routineName" maxlength="80"></label>`+btn(esc(t("Save current day")),"saveRoutine","","wide primary") : ""));
   },
   async saveRoutine() {
     const name = $("#routineName").value.trim();
     if (!name) throw Error(t("Enter a name"));
-    const list = state.routines || [];
+    const names = dayNames();
     const matches = r=>r.name.trim().toLowerCase()===name.toLowerCase();
-    const prior = list.find(matches);
-    const routine = {...prior,id:prior?.id ?? uid(),name,names:dayNames()};
-    state.routines = prior ? list.flatMap(r=>r===prior ? [routine] : matches(r) ? [] : [r]) : [...list,routine];
-    await savePrefs("routines"); routineActions.routines();
+    await editPref("routines",rows => {
+      const list = validRoutines(rows);
+      const prior = list.find(matches);
+      const routine = {...prior,id:prior?.id ?? uid(),name,names};
+      return prior ? list.flatMap(r=>r===prior ? [routine] : matches(r) ? [] : [r]) : [...list,routine];
+    });
+    routineActions.routines();
+  },
+  deleteRoutine(id) {
+    const routine = validRoutines(state.routines).find(r => r.id===id);
+    if (routine) effects.sheet(t("Delete routine?"),`<p>${esc(routine.name)}</p>`+
+      btn(esc(t("Delete routine")),"confirmDeleteRoutine",id,"deleteSet wide"));
+  },
+  async confirmDeleteRoutine(id) {
+    if (!id) return;
+    await editPref("routines",list => list.filter(r => r?.id!==id));
+    routineActions.routines();
   },
   template(i) {
     guardLift();
-    return queueNames([...defaultRoutines,...(state.routines || [])][i].names);
+    const routine = routineList()[i];
+    if (routine) return queueNames(routine.names);
   },
   copyWorkout() { copySheet(); },
   async copySelected(_,button) {

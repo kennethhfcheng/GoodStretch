@@ -91,8 +91,16 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   // Leave external requests to the browser
-  if (event.request.method !== "GET" || url.origin !== self.location.origin || url.search) return;
+  if (event.request.method !== "GET" || url.origin !== self.location.origin) return;
   if (!url.href.startsWith(self.registration.scope)) return;
+  // Keep query-bearing navigation URLs in the browser, but never cache one
+  // shell per query or overwrite the canonical shell with a query response.
+  const query = !!url.search;
+  if (query) {
+    url.search = "";
+    if (event.request.mode !== "navigate" ||
+        !["./","./index.html"].some(path => new URL(path,self.registration.scope).href === url.href)) return;
+  }
   const path = url.href.slice(self.registration.scope.length);
   const audio = AUDIO_ASSETS.includes(path);
   if (audio || MOTION_ASSETS.includes(path)) {
@@ -124,13 +132,14 @@ self.addEventListener("fetch", (event) => {
   const isNav = event.request.mode === "navigate" || path === "" || path === "index.html";
   event.respondWith(
     caches.open(SHELL_CACHE).then(async cache => {
-      const hit = await cache.match(event.request) || (path === "" ? await cache.match("./") : null);
+      const hit = query ? await cache.match("./") || await cache.match("./index.html") :
+        await cache.match(event.request) || (path === "" ? await cache.match("./") : null);
       const refreshCatalog = path === "audio/manifest.json" && event.request.cache === "reload";
       if (hit && !isNav && !refreshCatalog) return hit;
       try {
         const response = await fetch(event.request);
         if (cacheable(response)) {
-          try { await cache.put(event.request, response.clone()); } catch { /* Storage full. */ }
+          if (!query) try { await cache.put(event.request, response.clone()); } catch { /* Storage full. */ }
           return response;
         }
         return hit || response;

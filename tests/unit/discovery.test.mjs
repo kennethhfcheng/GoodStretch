@@ -4,6 +4,49 @@ import vm from "node:vm";
 import { read } from "./_fixtures.mjs";
 import { alertEvent, client, date } from "./_harness.mjs";
 
+test("ISS-08, ISS-17 and ISS-18 consume only recognized deep links, query first per key",()=>{
+  let replacement;
+  const history = {state:{entry:2},replaceState(...args){replacement=args;}};
+  const win = {history,addEventListener(){},scrollTo(){}};
+  const href = "https://example.org/app/?source=ad&tab=lift#?tab=moves&move=E02&lang=zh&routine=desk&keep=3";
+  const app = client({win,href});
+  for (const key of ["lang","tab","routine"]) for (const value of ["constructor","__proto__","prototype"])
+    assert.equal(app.parseDeepLink("?"+key+"="+value),null);
+  assert.deepEqual(app.prepareDeepLink(),{lang:"zh-Hant",routine:"posture",move:"E02",tab:"Lift"});
+  assert.deepEqual(replacement,[history.state,"","https://example.org/app/?source=ad#keep=3"]);
+  const cleaned = new URL(replacement[2]);
+  assert.equal(app.parseDeepLink(cleaned.search,cleaned.hash),null);
+  history.replaceState = ()=>{throw Error("unavailable");};
+  assert.equal(app.prepareDeepLink().move,"E02");
+});
+
+test("ISS-13 only shell navigations with queries use network first and the offline shell",async()=>{
+  const scope = "https://example.org/app/", handlers = {}, calls = [];
+  let online = false;
+  vm.runInNewContext(read("dist/sw.js"),{URL,Response,
+    self:{registration:{scope},location:new URL(scope),addEventListener:(name,fn)=>handlers[name]=fn},
+    caches:{open:async()=>({match:async key=>key==="./index.html" ? "cached" : null})},
+    fetch:async request=>{
+      calls.push(request.url);
+      if (!online) throw Error("offline");
+      return {status:200,type:"basic",source:"network"};
+    }
+  });
+  function navigate(path,mode="navigate") {
+    let result;
+    handlers.fetch({request:{method:"GET",url:scope+path,mode},respondWith:p=>result=p});
+    return result;
+  }
+  for (const path of ["?routine=unwind","index.html?move=E02"]) {
+    assert.equal(await navigate(path),"cached");
+    assert.equal(calls.at(-1),scope+path);
+  }
+  online = true;
+  assert.equal((await navigate("?tab=lift")).source,"network");
+  assert.equal(navigate("lower-back-hip-unwind/?src=app"),undefined);
+  assert.equal(navigate("?tab=lift","cors"),undefined);
+});
+
 test("parseDeepLink normalizes valid routines, aliases, moves, tabs and languages while rejecting invalid input", () => {
   const app = client();
   assert.deepEqual(app.parseDeepLink("?routine=unwind&lang=zh-Hant"), {

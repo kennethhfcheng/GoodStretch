@@ -46,13 +46,19 @@ export function cardioFields(d) {
   return {seconds,distance,distanceUnit:d.distanceUnit,calories,weightKg:null,reps:null};
 }
 
+function targetKg(d) {
+  const kg = d.originalKg ?? decimal(d.weight)*factor();
+  if (!Number.isFinite(kg) || kg < 0 || kg > 10000) throw Error(t("Use 0–10000 kg"));
+  return kg;
+}
+
 export function strengthFields(d) {
   if (!String(d.weight ?? "").trim()) {
     $('[data-lift="weight"]')?.focus?.();
     throw Error(t("Enter weight (or 0 for bodyweight)"));
   }
-  const weightKg = d.originalKg ?? +(decimal(d.weight)*factor()).toFixed(6), reps = decimal(d.reps);
-  if (!Number.isFinite(weightKg) || weightKg<0 || !Number.isSafeInteger(reps) || reps<1)
+  const weightKg = +targetKg(d).toFixed(6), reps = decimal(d.reps);
+  if (!Number.isSafeInteger(reps) || reps<1)
     throw Error(t("Enter a non-negative weight and whole reps."));
   return {weightKg,reps,seconds:0};
 }
@@ -163,7 +169,7 @@ export const trackActions = {
   },
   plates() {
     const d = liftDraft(currentExercise());
-    const target = d.originalKg ?? decimal(d.weight)*factor();
+    const target = targetKg(d);
     const p = solvePlates(target,barOptions());
     const near = solvePlates(Math.min(10000,target+1.25),barOptions());
     const best = Math.abs(near.remainderKg)<Math.abs(p.remainderKg) ? near : p;

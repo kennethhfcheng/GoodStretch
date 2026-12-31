@@ -1,6 +1,6 @@
 import { detectInstallHint } from "./core/browser.js";
 import { db, effects, navigation, practice, replaceState, state } from "./core/context.js";
-import { parseDeepLink } from "./core/deeplink.js";
+import { clearDeepLink, parseDeepLink } from "./core/deeplink.js";
 import { $, btn, dialog, esc, icon } from "./core/dom.js";
 import { applyLang, t } from "./core/i18n.js";
 import { uid, validSafetyAck } from "./core/model.js";
@@ -223,7 +223,7 @@ document.addEventListener("click",async e => {
   if (!validSafetyAck(state?.safetyAck) && !["setMode","welcomeLang","dismissBrowserHint","dismissInstallHint","installPwa"].includes(b?.dataset.action)) return;
   if (!b || b.disabled || !Object.hasOwn(actions,b.dataset.action)) return;
   try { await actions[b.dataset.action](b.dataset.value,b); }
-  catch (err) { if (err.name !== "AbortError") toast(err.message); }
+  catch (err) { if (err.name !== "AbortError") toast(t(err.message)); }
 });
 document.addEventListener("keydown",e => {
   if (dialog.open || !validSafetyAck(state?.safetyAck) || e.target.matches("input,textarea,select")) return;
@@ -234,7 +234,7 @@ document.addEventListener("keydown",e => {
   const key = e.key.toLowerCase();
   if (key === "arrowright" || key === "arrowleft") jumpMove(key === "arrowright" ? 1 : -1);
   if (key === " " && !e.target.matches("button")) { e.preventDefault(); $("#timer").click(); }
-  if (key === "c" && !e.repeat) actions.done().catch(err => toast(err.message));
+  if (key === "c" && !e.repeat) actions.done().catch(err => toast(t(err.message)));
 });
 const tabKey = "goodstretch_v4";
 let channel;
@@ -276,12 +276,22 @@ export async function refreshDurable() {
     lift.exercise = lift.editingSet = practice.selection = null;
   } else {
     reconcileTimerSession();
+    if (dialog.open && $('[data-action="template"]',dialog) &&
+        JSON.stringify(previous.routines)!==JSON.stringify(saved.routines)) {
+      const input = $("#routineName",dialog), name = input?.value;
+      const focused = input && document.activeElement === input;
+      liftActions.routines();
+      const next = $("#routineName",dialog);
+      if (next && name) next.value = name;
+      if (focused) next?.focus();
+    }
   }
   const musicChanged = previous.zenMusic!==saved.zenMusic;
   if (musicChanged) syncMusic();
   if (previous.voiceGuidance!==saved.voiceGuidance || previous.voiceLang!==saved.voiceLang ||
       previous.voiceGender!==saved.voiceGender || previous.lang!==saved.lang) voice.stop();
   const changed = musicChanged || previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
+    JSON.stringify(previous.custom)!==JSON.stringify(saved.custom) ||
     previous.sportPacks?.ski!==saved.sportPacks?.ski || previous.sportPacks?.racket!==saved.sportPacks?.racket ||
     previous.theme!==saved.theme || previous.lang!==saved.lang || previous.voiceGuidance!==saved.voiceGuidance || previous.voiceLang!==saved.voiceLang || previous.voiceGender!==saved.voiceGender || previous.limitDecision?.choice!==saved.limitDecision?.choice ||
     JSON.stringify(previous.safetyReport)!==JSON.stringify(saved.safetyReport);
@@ -352,6 +362,11 @@ export function prepareDeepLink(search = location?.search || "", hash = location
   pendingDeepLink = (intent.routine || intent.move || intent.tab)
     ? { routine: intent.routine, move: intent.move, tab: intent.tab }
     : null;
+  if (location.protocol !== "file:") {
+    try {
+      window.history.replaceState(window.history.state,"",clearDeepLink(new URL(location.href)).href);
+    } catch {} // Some embedded browsers disallow history changes.
+  }
   return intent;
 }
 

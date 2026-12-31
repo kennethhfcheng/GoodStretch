@@ -6,6 +6,54 @@ import {
 } from "./model.js";
 import { activeRecords, checkInLimit } from "./rules.js";
 
+// A degraded store may start with an empty library. Track explicit changes
+// so an absent row alone never implies a deletion.
+const libraryKeys = ["custom","routines"];
+const routineName = row => row.name.trim().toLowerCase();
+function libraryRows(key,rows) {
+  return new Map((rows || []).map(row => [key==="custom" ? row.exercise.toLowerCase() :
+    row.id || "name:"+routineName(row),row]));
+}
+function trackLibraryEdits(saved,next,changes) {
+  for (const key of libraryKeys) {
+    if (!Object.hasOwn(changes.prefs || {},key) && changes.editPref?.key !== key) continue;
+    const before = libraryRows(key,saved[key]), after = libraryRows(key,next[key]);
+    const edits = new Set(saved.fallbackEdits?.[key]);
+    for (const id of new Set([...before.keys(),...after.keys()])) {
+      if (JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id))) edits.add(id);
+    }
+    // An upgrade can still be offline when the user makes the first new edit.
+    if (saved.fallbackDirty && !saved.fallbackEdits) next.fallbackEdits ??= {legacy:true};
+    next.fallbackEdits = {...next.fallbackEdits,[key]:[...edits]};
+  }
+}
+function recoverLibrary(next,fallback) {
+  const legacy = !fallback.fallbackEdits || fallback.fallbackEdits.legacy;
+  for (const key of libraryKeys) {
+    const edits = new Set(fallback.fallbackEdits?.[key]);
+    if (!edits.size && !(legacy && fallback[key]?.length)) continue;
+    const saved = libraryRows(key,next[key]), offline = libraryRows(key,fallback[key]);
+    for (const id of edits) {
+      if (!offline.has(id)) saved.delete(id);
+      else if (saved.has(id)) saved.set(id,offline.get(id));
+    }
+    // An unseeded tab can give an existing routine a new ID. For legacy
+    // rows without an explicit edit, keep the primary version on any match.
+    const names = key==="routines" ? new Map([...saved].map(([id,row])=>[routineName(row),id])) : null;
+    for (const [id,row] of offline) {
+      if (saved.has(id) || !legacy && !edits.has(id)) continue;
+      const match = names?.get(routineName(row));
+      if (match !== undefined) {
+        if (edits.has(id)) saved.set(match,{...row,id:saved.get(match).id ?? row.id});
+      } else {
+        saved.set(id,row);
+        names?.set(routineName(row),id);
+      }
+    }
+    next[key] = [...saved.values()];
+  }
+}
+
 export async function openDatabase() {
   const fallbackKey = "goodstretch_v4_fallback";
   const genKey = fallbackKey+"_gen";
@@ -123,24 +171,43 @@ export async function openDatabase() {
       };
     };
     db = await new Promise((resolve,reject) => {
-      const timer = setTimeout(() => reject(Error("Database open timed out")), 4000);
-      const settle = fn => value => { clearTimeout(timer); fn(value); };
-      request.onsuccess = () => settle(resolve)(request.result);
-      request.onblocked = () => {
-        request.onsuccess = () => request.result.close();
-        settle(reject)(Error("Database blocked"));
+      let settled = false;
+      const fail = error => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
       };
-      request.onerror = () => settle(reject)(request.error);
+      const timer = setTimeout(() => fail(Error("Database open timed out")), 4000);
+      request.onsuccess = () => {
+        if (settled) return request.result.close();
+        settled = true;
+        clearTimeout(timer);
+        resolve(request.result);
+      };
+      request.onblocked = () => fail(Error("Database blocked"));
+      request.onerror = () => fail(request.error);
     });
     db.onversionchange = () => db.close();
     navigator.storage?.persist?.().catch(() => {});
   } catch { degraded(); }
-  function finished(tx) {
+  function finished(tx,onTimeout) {
     return new Promise((resolve,reject) => {
-      const timer = setTimeout(() => reject(Error("Storage transaction timed out")), 4000);
+      let timeout;
+      const timer = setTimeout(() => {
+        timeout = Error("Storage transaction timed out");
+        try { tx.abort(); }
+        catch {
+          // A write may already be committing. Only its terminal event can
+          // tell the caller whether retrying would duplicate a saved edit.
+          if (onTimeout) { timeout = null; return; }
+        }
+        onTimeout?.();
+        reject(timeout);
+      }, 4000);
       const settle = fn => value => { clearTimeout(timer); fn(value); };
       tx.oncomplete = () => settle(resolve)();
-      tx.onabort = () => settle(reject)(tx.error || Error("Storage transaction aborted"));
+      tx.onabort = tx.onerror = event => settle(reject)(timeout || tx.error || event?.target?.error || Error("Storage transaction aborted"));
     });
   }
   function read() { return locked(readLocked); }
@@ -186,6 +253,7 @@ export async function openDatabase() {
     async function mergeHistory(safetyOnly) {
       merged.restoreGen = safetyOnly ? gen : Math.max(gen,fallback.restoreGen || 0);
       const changes = {prefs:{restoreGen:merged.restoreGen}};
+      if (!safetyOnly && (fallback.fallbackEdits || fallback.fallbackDirty)) changes.recovery = fallback;
       const assessment = safetyOnly ? safety(storedAssessment(fallback)) : fallback.safetyReport;
       if (assessment || merged.safetyReport) {
         merged.safetyReport = latestCheckIn(merged.safetyReport,assessment);
@@ -226,6 +294,7 @@ export async function openDatabase() {
       const latest = localStorage.getItem(fallbackKey);
       if (latest === raw) {
         localStorage.removeItem(fallbackKey);
+        delete merged.fallbackEdits;
         return merged;
       }
       raw = latest;
@@ -246,9 +315,12 @@ export async function openDatabase() {
     const guarded = training || guided || replace || flagReview !== undefined;
     const conflict = () => Object.assign(Error("Set has changed. Reopen the day."),{name:"SetConflict"});
     state.figure = state.figure === "female" ? "female" : "male";
-    const {events,sets,fallbackDirty,replacedGen,...prefs} = state;
+    const {events,sets,fallbackDirty,fallbackEdits,replacedGen,...prefs} = state;
+    const edit = changes.editPref;
     const mergePrefs = saved => {
       const next = {...(saved || prefs),...changes.prefs};
+      if (edit) next[edit.key] = edit.update(next[edit.key] || []);
+      if (changes.recovery) recoverLibrary(next,changes.recovery);
       if (changes.prefs?.safetyReport && saved?.safetyReport)
         next.safetyReport = latestCheckIn(saved.safetyReport,next.safetyReport);
       return localState(next);
@@ -315,6 +387,7 @@ export async function openDatabase() {
       const saved = !full && durable;
       const next = full ? state : mergePrefs(saved);
       if (saved) {
+        trackLibraryEdits(saved,next,changes);
         for (const key of ["events","sets"]) {
           const rows = new Map(saved[key].map(row => [row.id,row]));
           for (const row of changes[key] || []) rows.set(row.id,row);
@@ -329,15 +402,16 @@ export async function openDatabase() {
         reconcile(state,storedAssessment(next));
         if (next.storageSafetyHold) state.storageSafetyHold = true;
       }
-      return;
+      return edit && next[edit.key];
     }
     const tx = db.transaction(stores,"readwrite");
     // IDB executes these reads in order, under the same lock as the writes below.
     const history = (guarded || sourceId != null) && tx.objectStore("events").getAll();
     const original = sourceId != null && tx.objectStore("sets").get(sourceId);
     const kv = tx.objectStore("kv"), prior = kv.get("state");
-    let failure;
+    let failure, updated, expired = false;
     prior.onsuccess = () => {
+      if (expired) return;
       try {
         const saved = prior.result?.value;
         check(saved,history?.result,original?.result);
@@ -351,13 +425,18 @@ export async function openDatabase() {
         for (const row of changes[name] || []) store.put(row);
       }
       if (full) kv.put({id:"state",value:prefs});
-      else if (!saved || changes.prefs) kv.put({id:"state",value:mergePrefs(saved)});
+      else if (!saved || changes.prefs || edit) {
+        updated = mergePrefs(saved);
+        kv.put({id:"state",value:updated});
+      }
     }
-    try { await finished(tx); }
+    try { await finished(tx,() => { expired = true; }); }
     catch (error) { throw failure || error; }
+    if (changes.recovery) for (const key of libraryKeys) state[key] = updated[key];
     if (full || changes.events?.length || changes.sets?.length || changes.prefs?.safetyReport)
-      rememberSafety(full ? state : mergePrefs(prior.result?.value),full ? null : changes);
+      rememberSafety(full ? state : updated || prior.result?.value,full ? null : changes);
     if (replace) remember(state.restoreGen);
+    return edit && updated[edit.key];
   }
   return {read,commit};
 }

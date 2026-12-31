@@ -7,9 +7,10 @@ import { deltaPill, liftChart } from "./charts.js";
 import { decimal, fixed, lift, options, subTabs } from "./state.js";
 
 export function bodySheet() {
-  const weights = bodyHistory(live.events), fats = bodyHistory(live.events,"bodyfat");
-  const delta = s => s.delta == null ? "" : deltaPill(s.delta,fixed(s.delta)+" "+esc(s.meta.unit));
-  const summary = s => s ? `<div class="row spread"><b>${fixed(s.meta.value)} ${esc(s.meta.unit)}</b><small>${delta(s)}</small></div>` : "";
+  const validMetric = s => s?.meta && Number.isFinite(s.meta.value);
+  const weights = bodyHistory(live.events).filter(validMetric), fats = bodyHistory(live.events,"bodyfat").filter(validMetric);
+  const delta = s => s.delta == null ? "" : deltaPill(s.delta,fixed(s.delta)+" "+esc(s.meta.unit || ""));
+  const summary = s => s ? `<div class="row spread"><b>${fixed(s.meta.value)} ${esc(s.meta.unit || "")}</b><small>${delta(s)}</small></div>` : "";
   let html = subTabs(lift.bodyTab,"bodyTab");
   if (lift.bodyTab==="TRACK") {
     html += `<small>${esc(t("Today"))} · ${localDay()}</small>`+summary(weights[0])+summary(fats[0])+
@@ -47,7 +48,7 @@ export const bodyActions = {
       bodySheet();
       effects.toast(t("Measurement saved"),async () => {
         await undoRecords(rows);
-        if (dialog.open && $("#bodyweight")) bodySheet();
+        if (dialog.open && $('[data-action="bodyTab"]',dialog)) bodySheet();
       });
     } finally { button.disabled=false; }
   }

@@ -324,7 +324,8 @@ export function computeBests(sets, trophies = new Map()) {
 }
 
 export function bodyHistory(events,ref = "bodyweight") {
-  const rows = activeRecords(events,[]).events.filter(e => e.k === "metric" && e.src === "body" && e.ref === ref)
+  const rows = activeRecords(events,[]).events.filter(e => e.k === "metric" && e.src === "body" && e.ref === ref &&
+    e.meta && typeof e.meta === "object" && !Array.isArray(e.meta) && Number.isFinite(e.meta.value))
     .sort((a,b) => Date.parse(a.ts)-Date.parse(b.ts));
   return rows.map((e,i) => ({...e,delta:i ? +(e.meta.value-rows[i-1].meta.value).toFixed(2) : null})).reverse();
 }

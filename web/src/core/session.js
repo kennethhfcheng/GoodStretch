@@ -30,9 +30,10 @@ export function activeSession() {
   if (!cards[0].src) return {safety:true,...cards[0]};
   const done = ctx.events.filter(e => e.k === "session" && e.src === "lb" && e.meta?.day).at(-1);
   const disabled = practice.selection === "ski" && ctx.sportPacks?.ski !== true || practice.selection === "tennis" && ctx.sportPacks?.racket !== true;
-  const chosen = !disabled && !cards[0].caution && practice.selection;
+  const replay = done && practice.selection === "lb-done";
+  const chosen = !disabled && (!cards[0].caution || replay) && practice.selection;
   const id = chosen || cards[0].id;
-  if (done && !cards[0].caution && !chosen && id === "lb") return {completedDay:done.meta.day,cards};
+  if (done && !chosen && id === "lb") return {completedDay:done.meta.day,cards,card:cards[0]};
   const dayNum = id === "lb-done" && done ? done.meta.day : state.currentDay;
   if (done && id !== "lb") {
     const lower = cards.find(c => c.id === "lb");
@@ -41,7 +42,8 @@ export function activeSession() {
   const week = DATA.weeks.find(w => dayNum >= w.days[0] && dayNum <= w.days[1]) || DATA.weeks[0];
   const presets = {
     lb:dailyCard(ctx),
-    "lb-done":{id:"lb-done",src:"lb",title:"Day "+dayNum+" · Replay",gentle:!!done?.meta?.gentle,replayDay:dayNum},
+    "lb-done":{id:"lb-done",src:"lb",title:"Day "+dayNum+" · Replay",gentle:!!(cards[0].caution || done?.meta?.gentle),
+      caution:cards[0].caution,replayDay:dayNum},
     ski:ctx.sportPacks?.ski && skiCard(ctx),
     tennis:ctx.sportPacks?.racket && racketCard(),
     gentle:{src:"lb",title:"Gentle Day · ~8 min",gentle:true}

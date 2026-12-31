@@ -14,6 +14,38 @@ const assessment = (id,backPain,redFlags=[]) => ({
 const choose = (app,choice) => app.todayActions.checkInLimit(choice);
 const standard = app => app.save({training:true,guided:"standard"});
 
+test("ISS-05 a caution replay stays gentle on the finished day without advancing twice",async()=>{
+  const {app,db} = await openTab(environment());
+  await app.saveWelcome(3);
+  await choose(app,"accept");
+  for (const move of app.activeSession().moves) await app.todayActions.done();
+  assert.equal(app.state.currentDay,2);
+  app.todayActions.replayDay();
+  const s = app.activeSession();
+  assert.deepEqual([s.id,s.card.replayDay,s.card.caution,s.gentle,s.key],["lb-done",1,true,true,"g-1-r1"]);
+  for (const move of s.moves) await app.todayActions.done();
+  const saved = await db.read();
+  assert.equal(saved.currentDay,2);
+  assert.deepEqual(saved.events.filter(e=>e.k==="session").map(e=>e.meta.day),[1,1]);
+});
+
+test("ISS-05 reopening a caution completion offers review and replays Day 1 without advancing",async()=>{
+  const env = environment(), {app,db} = await openTab(env);
+  await app.saveWelcome(3);
+  await choose(app,"accept");
+  for (const move of app.activeSession().moves) await app.todayActions.done();
+  const {app:other} = await openTab(env);
+  assert.equal(other.activeSession().completedDay,1);
+  assert.match(other.todayView(),/Day 1 complete.*Replay.*Review check-in/s);
+  assert.doesNotMatch(other.todayView(),/Quick Routines|class="player"/);
+  other.todayActions.replayDay();
+  assert.equal(other.activeSession().key,"g-1-r1");
+  for (const move of other.activeSession().moves) await other.todayActions.done();
+  const saved = await db.read();
+  assert.equal(saved.currentDay,2);
+  assert.deepEqual(saved.events.filter(e=>e.k==="session").map(e=>e.meta.day),[1,1]);
+});
+
 for (const score of [3,4,5]) test(`${score}/5 accepts the limit, then Ignore restores Auto and durable full-session logging`,async()=>{
   const env = environment(), {app} = await openTab(env);
   if (score===4) await app.record([assessment("sore",4)]);

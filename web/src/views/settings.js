@@ -182,7 +182,7 @@ export function changeSetting(e) {
   }
   if (id==="alarmClock") {
     state.alarmClock=checked; savePrefs(id);
-    if (state.rest) startTimer("rest",(state.rest.endsAt-Date.now())/1000,state.rest.started).catch(e=>effects.toast(e.message));
+    if (state.rest) startTimer("rest",(state.rest.endsAt-Date.now())/1000,state.rest.started).catch(e=>effects.toast(t(e.message)));
     return;
   }
   if (id==="barKg" || id==="warmupRest") {
@@ -194,9 +194,9 @@ export function changeSetting(e) {
     state[id]=n; savePrefs(id); return;
   }
   if (id==="weightStep" || id==="weightUnit") {
-    if (id==="weightStep" && !(decimal(value)>0 && Number.isFinite(decimal(value)))) {
+    if (id==="weightStep" && !(decimal(value)>0 && decimal(value)<=1000)) {
       e.target.value = state.weightStep || 2.5;
-      return effects.toast(t("Enter a positive increment"));
+      return effects.toast(t("Enter a positive increment up to 1000"));
     }
     state[id] = id==="weightStep" ? decimal(value) : value;
     savePrefs(id); effects.render(); return;
@@ -363,7 +363,7 @@ export const settingsActions = {
         });
         loadText(await (await handle.getFile()).text());
       } catch (err) {
-        if (err?.name !== "AbortError") effects.toast(err.message);
+        if (err?.name !== "AbortError") effects.toast(t(err.message));
       }
       return;
     }
@@ -374,7 +374,7 @@ export const settingsActions = {
       const file = picker.files?.[0];
       if (!file) return;
       try { loadText(await file.text()); }
-      catch (err) { effects.toast(err.message); }
+      catch (err) { effects.toast(t(err.message)); }
     };
     picker.click();
   },

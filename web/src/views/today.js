@@ -223,7 +223,7 @@ export const todayActions = {
       left===Math.floor(s.moves.length/2) ? t("Halfway there") : "";
     if (message) effects.toast(message,async () => {
       const restore = {positions:{...state.positions,[key]:index}};
-      if (!left && src === "lb") restore.currentDay = day;
+      if (!left && src === "lb" && !s.card.replayDay) restore.currentDay = day;
       await undoRecords(rows,restore);
       practice.completed = null;
       practice.selection = s.id;

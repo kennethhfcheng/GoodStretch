@@ -77,6 +77,14 @@ export function savePrefs(...keys) {
   return save({prefs:Object.fromEntries(keys.map(key => [key,state[key]]))});
 }
 
+export function editPref(key,update) {
+  const gen = state.restoreGen;
+  return enqueueWrite(async () => {
+    const value = await commitState(state,{editPref:{key,update}},false,gen);
+    state[key] = value;
+  });
+}
+
 export function enqueueWrite(operation) {
   const write = (writeQueue || Promise.resolve()).then(operation);
   // A rejected edit is visible to its caller, but must not stop later writes.
@@ -90,14 +98,17 @@ export function enqueueWrite(operation) {
 }
 
 async function commitState(next,changes,replace,expectedRestoreGen) {
+  let value;
   try {
-    await db.commit(next,changes,replace,expectedRestoreGen);
+    value = await db.commit(next,changes,replace,expectedRestoreGen);
   } catch (error) {
     if (["SafetyAlert","SafetyChanged","AbortError"].includes(error.name)) await effects.refreshDurable();
     throw error;
   }
   if (replace || changes.events?.length || changes.sets?.length || changes.prefs?.limitDecision || changes.prefs?.lastWelcomeDate || changes.prefs?.safetyAck || changes.prefs?.safetyReport || changes.prefs?.sportPacks || changes.prefs?.lang || changes.prefs?.figure || changes.prefs?.theme || changes.prefs?.voiceGuidance !== undefined || changes.prefs?.voiceLang !== undefined || changes.prefs?.voiceGender !== undefined || changes.prefs?.zenMusic !== undefined)
     effects.notifyTabs();
+  else if (changes.editPref || changes.prefs?.routines || changes.prefs?.custom) effects.notifyTabs();
+  return value;
 }
 
 export function persist(next,changes,replace = false) {

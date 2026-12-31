@@ -30,9 +30,9 @@ function browserFactory() {
 }
 
 export function client({
-  commit = async () => {}, fetch, indexedDB, storage, initial = {}, native, port, locks,
+  commit = async (state,{editPref}) => editPref?.update(state[editPref.key] || []), fetch, indexedDB, storage, initial = {}, native, port, locks,
   appData = data, motion, locales = {"zh-Hant":zhHant}, doc, win, realSheets = false,
-  deferLive = false, protocol = "file:"
+  deferLive = false, protocol = "file:", href
 } = {}) {
   const document = doc ?? {hidden:true,title:"",documentElement:{dataset:{},lang:"en"},activeElement:{matches:() => true},addEventListener(type,fn){if(type==="submit") this.submit=fn;},querySelectorAll(){return [];},
     children:[],style:{setProperty(){}},classList:{add(){}},body:{classList:{toggle(){}}},querySelector(s){return s==="#timer" ? null : this;}};
@@ -45,7 +45,7 @@ export function client({
   const navigator = {locks};
   const browser = {window, navigator, APP_DATA:appData, crypto:globalThis.crypto};
   run ??= browserFactory();
-  return run(browser,document,window,navigator,{protocol},fetch,indexedDB,storage,
+  return run(browser,document,window,navigator,href ? new URL(href) : {protocol},fetch,indexedDB,storage,
     {commit,initial,realSheets,deferLive});
 }
 

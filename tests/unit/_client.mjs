@@ -32,7 +32,7 @@ import { compactRx, todayActions, todayView } from "../../web/src/views/today.js
 export function initializeClient({commit,initial,realSheets,deferLive}) {
   const ui = {warnings:[],toasts:[],renders:0};
   navigation.page = "Lift";
-  effects.toast = x => ui.toasts.push(x);
+  effects.toast = (x,undo) => { ui.undo = undo; ui.toasts.push(x); };
   effects.showStorageWarning = x => ui.warnings.push(x);
   effects.render = () => ui.renders++;
   if (!realSheets) effects.sheet = (title,html) => { ui.sheet = {title,html}; };

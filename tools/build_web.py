@@ -145,7 +145,10 @@ def render(target):
         if source.resolve() != source or source.is_symlink():
             raise ValueError(f"Unsafe asset {path}")
         (target / path).parent.mkdir(exist_ok=True)
-        shutil.copyfile(source, target / path)
+        if source.suffix in {".svg", ".json"}:
+            (target / path).write_bytes(source.read_text("utf8").encode("utf8"))
+        else:
+            shutil.copyfile(source, target / path)
 
     locales = compile_locales(target)
     scripts, _ = bundle_scripts()

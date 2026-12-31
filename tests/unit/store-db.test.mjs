@@ -1,8 +1,147 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { alertEvent, client, date, lift, memoryIDB, recoveryStorage, session, tabs } from "./_harness.mjs";
+import { alertEvent, client, date, lift, memoryIDB, openTab, recoveryStorage, session, tabs } from "./_harness.mjs";
 import * as rules from "../../web/src/core/rules.js";
 import * as store from "../../web/src/core/store.js";
+
+test("ISS-01 recovery merges only explicit library edits over the latest durable rows",async()=>{
+  const storage = recoveryStorage(), key = "goodstretch_v4_fallback";
+  const old = {exercise:"Press",category:"Chest",rest:10};
+  const kept = {id:"keep",name:"Upper",names:["Press"]};
+  const gone = {id:"gone",name:"Old",names:["Plank"]};
+  const initial = {...store.migrateV2(),custom:[old],routines:[kept,gone]};
+  storage.setItem(key,JSON.stringify({...initial,fallbackDirty:false}));
+  const offline = await client({storage}).openDatabase();
+  const custom = [{...old,exercise:"PRESS",rest:90},{exercise:"New",category:"Back"}];
+  const added = {id:"new",name:"New",names:["New"]};
+  await offline.commit(initial,{prefs:{custom,routines:[kept,added]}});
+  await offline.commit(initial,{prefs:{theme:"dark"}});
+  const latest = {...kept,names:["Row"]}, other = {exercise:"Row",category:"Back"};
+  const indexedDB = memoryIDB({...initial,custom:[old,other],routines:[latest,gone]});
+  const normal = await client({storage,indexedDB}).openDatabase();
+  for (let i=0;i<2;i++) {
+    const recovered = await normal.read();
+    assert.deepEqual(recovered.custom,[custom[0],other,custom[1]]);
+    assert.deepEqual(recovered.routines,[latest,added]);
+    assert.equal(recovered.theme,"auto");
+    assert.equal(recovered.fallbackEdits,undefined);
+    assert.equal(storage.getItem(key),null);
+  }
+});
+
+test("ISS-01 legacy dirty snapshots add unknown library rows only, even after a failed recovery",async()=>{
+  const storage = recoveryStorage(), key = "goodstretch_v4_fallback";
+  const press = {exercise:"Press",category:"Chest"}, row = {exercise:"Row",category:"Back"};
+  const upper = {id:"primary",name:"Upper",names:["Press"]}, lower = {id:"new",name:"Lower",names:["Squat"]};
+  const primary = {...store.migrateV2(),custom:[press],routines:[upper]};
+  const raw = JSON.stringify({...primary,fallbackDirty:true,custom:[{...press,exercise:"PRESS"},row],
+    routines:[{...upper,name:"Old"},{...upper,id:"offline",name:" UPPER "},lower]});
+  storage.setItem(key,raw);
+  const failing = memoryIDB(primary,()=>{throw Error("quota");});
+  failing.upgraded = true;
+  const blocked = await client({storage,indexedDB:failing}).openDatabase();
+  await assert.rejects(blocked.read(),/quota/);
+  assert.equal(storage.getItem(key),raw);
+  const db = await client({storage,indexedDB:memoryIDB(primary)}).openDatabase();
+  for (let i=0;i<2;i++) {
+    const saved = await db.read();
+    assert.deepEqual(saved.custom,[press,row]);
+    assert.deepEqual(saved.routines,[upper,lower]);
+    assert.equal(storage.getItem(key),null);
+  }
+});
+
+test("ISS-01 an unseeded offline routine updates a matching primary name and keeps its ID",async()=>{
+  const storage = recoveryStorage();
+  const upper = {id:"primary",name:" UPPER ",names:["Press"]};
+  const indexedDB = memoryIDB({...store.migrateV2(),routines:[upper]});
+  const {app} = await openTab({storage});
+  app.state.liftQueue = {[app.day]:["Row"]};
+  await app.saveRoutine("Upper");
+  assert.notEqual(app.state.routines[0].id,upper.id);
+  const {db} = await openTab({storage,indexedDB});
+  assert.deepEqual((await db.read()).routines,[{id:"primary",name:"Upper",names:["Row"]}]);
+});
+
+test("ISS-01 edits made before reconnecting keep pending legacy additions in both libraries",async()=>{
+  const storage = recoveryStorage(), primary = store.migrateV2();
+  const custom = [{exercise:"Press",category:"Chest"}];
+  const first = {id:"one",name:"Upper",names:["Press"]}, second = {id:"two",name:"Lower",names:["Squat"]};
+  storage.setItem("goodstretch_v4_fallback",JSON.stringify({...primary,fallbackDirty:true,custom,routines:[first]}));
+  const offline = await client({storage}).openDatabase();
+  await offline.commit(primary,{prefs:{routines:[first,second]}});
+  const db = await client({storage,indexedDB:memoryIDB(primary)}).openDatabase();
+  const saved = await db.read();
+  assert.deepEqual(saved.custom,custom);
+  assert.deepEqual(saved.routines,[first,second]);
+});
+
+test("ISS-02 stale tabs add, update and delete routines using the committed list",async()=>{
+  const {a,b,db} = await tabs();
+  await a.saveRoutine("Upper");
+  const id = a.state.routines[0].id;
+  await b.saveRoutine("Lower");
+  assert.deepEqual(b.state.routines.map(r=>r.name),["Upper","Lower"]);
+  await a.saveRoutine("UPPER");
+  assert.equal(a.state.routines[0].id,id);
+  await a.saveRoutine("Third");
+  await b.liftActions.confirmDeleteRoutine(id);
+  await a.refreshDurable();
+  assert.deepEqual(a.state.routines.map(r=>r.name),["Lower","Third"]);
+  assert.deepEqual((await db.read()).routines,b.state.routines);
+});
+
+test("ISS-03 and ISS-14 late IDB results cannot leak an open handle or write after rejection",async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const storage = recoveryStorage();
+  let closed = 0, aborted = 0, puts = 0;
+  const prior = {}, tx = {
+    objectStore:()=>({get:()=>prior,put:()=>puts++}),
+    abort(){aborted++; this.onabort();}
+  };
+  const request = {result:{close(){closed++;},transaction:()=>tx}};
+  const app = client({indexedDB:{open:()=>request},storage});
+  const opening = app.openDatabase();
+  t.mock.timers.tick(4001);
+  await opening;
+  request.onsuccess();
+  assert.equal(closed,1);
+  const next = app.openDatabase();
+  request.onsuccess();
+  const db = await next;
+  const pending = db.commit(store.migrateV2(),{prefs:{theme:"dark"}});
+  t.mock.timers.tick(4001);
+  await assert.rejects(pending,/timed out/);
+  prior.onsuccess();
+  tx.oncomplete();
+  assert.equal(aborted,1);
+  assert.equal(puts,0);
+});
+
+test("ISS-03 a committing write waits for its terminal event when timeout cannot abort it",async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  for (const event of ["oncomplete","onabort","onerror"]) {
+    let written, attempts = 0;
+    const prior = {}, tx = {
+      objectStore:()=>({get:()=>prior,put:row=>{written=row;}}),
+      abort(){attempts++; throw new DOMException("Committing","InvalidStateError");}
+    };
+    const request = {result:{transaction:()=>tx}};
+    const opening = client({indexedDB:{open:()=>request},storage:recoveryStorage()}).openDatabase();
+    request.onsuccess();
+    const db = await opening;
+    const routines = [{id:"r",name:"Upper",names:["Row"]}];
+    const pending = db.commit(store.migrateV2(),{editPref:{key:"routines",update:()=>routines}});
+    prior.onsuccess();
+    assert.deepEqual(written.value.routines,routines);
+    t.mock.timers.tick(4001);
+    assert.equal(attempts,1);
+    if (event!=="oncomplete") tx.error = Error("Write failed");
+    tx[event]();
+    if (event==="oncomplete") assert.deepEqual(await pending,routines);
+    else await assert.rejects(pending,/Write failed/);
+  }
+});
 
 test("v2 migration keeps preferences, dated logs and undated program marks without mutating source", () => {
   const old = {theme:"dark",sensitivity:"flexion",assessments:[{date,id:"a"}],agentConfig:{obsolete:true},

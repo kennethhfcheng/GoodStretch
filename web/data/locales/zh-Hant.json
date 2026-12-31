@@ -1,5 +1,28 @@
 {
   "strings": {
+    "Backup data is empty": "備份資料為空白",
+    "Backup file is too large (max 5 MB)": "備份檔案過大（上限為 5 MB）",
+    "Invalid JSON backup": "備份的 JSON 格式無效",
+    "Unsupported backup format": "不支援此備份格式",
+    "Not a GoodStretch backup file": "這不是 GoodStretch 備份檔案",
+    "Backup is missing workout records": "備份缺少訓練紀錄",
+    "Backup contains an invalid activity record": "備份中的活動紀錄無效",
+    "Backup contains an invalid lift set": "備份中的重訓組別無效",
+    "Backup contains duplicate record IDs": "備份中有重複的紀錄編號",
+    "Backup contains invalid preferences": "備份中的設定無效",
+    "Expected a load between 0 and 10000 kg": "請輸入 0 至 10000 公斤的重量",
+    "Enter a positive increment up to 1000": "請輸入大於 0 且不超過 1000 的增量",
+    "Database open timed out": "開啟資料庫逾時",
+    "Database blocked": "資料庫暫時無法開啟",
+    "Storage transaction timed out": "儲存操作逾時",
+    "Storage transaction aborted": "儲存操作已中止",
+    "Already welcomed": "今天已完成晨間回報",
+    "Check-in changed": "狀態回報已更新",
+    "Invalid stiffness": "僵硬程度無效",
+    "Missing original set.": "找不到原本的重訓組別。",
+    "Move already recorded": "此動作已記錄",
+    "Delete routine": "刪除課表",
+    "Delete routine?": "要刪除此課表嗎？",
     "Open YouTube ›": "開啟 YouTube ›",
     "{n}d": "{n} 天",
     "Auto": "自動",
@@ -153,7 +176,6 @@
     "Review updated red flags": "請檢視已更新的紅旗警訊",
     "Guided exercise paused": "引導訓練已暫停",
     "Safety alert active": "安全警訊生效中",
-
     "Before you begin": "開始之前",
     "Welcome back": "歡迎回來",
     "Ready for a fresh week": "一起迎接新的一週",
@@ -174,7 +196,6 @@
     "Skip for now": "暫時略過",
     "Continue": "繼續",
     "Use tracking only": "僅使用紀錄模式",
-
     "Exercise mode": "訓練模式",
     "Guided exercise": "引導訓練",
     "Tracking only": "僅紀錄模式",
@@ -216,7 +237,6 @@
     "Use 0–10000 kg": "請輸入 0–10000 公斤",
     "Use 0–3600 whole seconds": "請輸入 0–3600 整數秒數",
     "Enter a positive increment": "請輸入大於 0 的增減幅度",
-
     "Avoid": "常見錯誤",
     "Video source": "影片來源",
     "Daily Mobility · 30 days": "每日活動度 · 30 天計畫",
@@ -231,7 +251,6 @@
     "Ski Prep · {phase}": "滑雪行前 · {phase}",
     "Racket Sports Recovery": "拍類運動恢復",
     "Optional Shorter Routine": "精簡溫和課程（選做）",
-
     "Display mode": "顯示模式",
     "Motion": "動態",
     "Video": "影片",
@@ -246,7 +265,6 @@
     "Inline video requires HTTPS": "內嵌影片需透過 HTTPS 開啟",
     "Offline — video unavailable": "目前離線 — 無法載入影片",
     "Use Motion": "改看動態",
-
     "Stop exercising. Seek emergency medical care for new bladder or bowel problems, loss of feeling around the groin or anus, or weakness/numbness in both legs. Consult a qualified healthcare professional for other concerning or worsening symptoms.": "請立即停止運動。若出現新發生的排尿或排便異常、鼠蹊或肛門周圍麻木，或雙腿無力／麻木，請立即尋求急診醫療協助；其他令人擔憂或惡化的症狀請諮詢合格醫療專業人員。",
     "Your last check-in reported high pain or stiffness. Stop exercising and consult a qualified healthcare professional before resuming.": "您上次的檢視回報了高度疼痛或僵硬。請暫停運動，恢復前先諮詢合格醫療專業人員。",
     "Review check-in": "檢視回報",
@@ -292,7 +310,6 @@
     "1 × {n}s/side": "1 組 × {n} 秒/側",
     "1 × {n} reps": "1 組 × {n} 下",
     "1 × {n} reps/side": "1 組 × {n} 下/側",
-
     "TODAY": "今日",
     "YESTERDAY": "昨日",
     "Summary": "摘要",
@@ -440,7 +457,6 @@
     "Remove from day?": "要從今日移除此動作嗎？",
     "Delete sets and remove": "刪除組數並移除",
     "Measurement saved": "已儲存量測紀錄",
-
     "Recovery due": "待做恢復",
     "No activity": "無活動紀錄",
     "Start ›": "開始 ›",
@@ -523,7 +539,6 @@
     "30-day path": "30 天進度路線",
     "Check-in could not be saved": "無法儲存每日檢視",
     "Check-in saved": "已儲存每日檢視",
-
     "View Today": "前往今日",
     "Find a move": "搜尋動作",
     "Legs & hips": "下肢與髖部"
@@ -641,7 +656,15 @@
     "Squat Day": "深蹲日",
     "Bench Day": "臥推日"
   },
-  "weekdays": ["日", "一", "二", "三", "四", "五", "六"],
+  "weekdays": [
+    "日",
+    "一",
+    "二",
+    "三",
+    "四",
+    "五",
+    "六"
+  ],
   "quickRoutines": {
     "morning": {
       "title": "晨間全身喚醒",

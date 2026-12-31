@@ -46,31 +46,37 @@ const LANG_ALIASES = {
   zh: "zh-Hant"
 };
 
-function paramsFrom(search, hash) {
-  const rawSearch = String(search || "").replace(/^\?/, "");
-  if (rawSearch) return new URLSearchParams(rawSearch);
-  const rawHash = String(hash || "").replace(/^#/, "").replace(/^\?/, "");
-  if (rawHash && rawHash.includes("=")) return new URLSearchParams(rawHash);
-  return new URLSearchParams();
+const hashParams = hash => new URLSearchParams(String(hash || "").replace(/^#/, ""));
+
+export function clearDeepLink(url) {
+  const hash = hashParams(url.hash);
+  let changed = false;
+  for (const key of ["lang","routine","move","tab"]) {
+    url.searchParams.delete(key);
+    if (hash.has(key)) { hash.delete(key); changed = true; }
+  }
+  if (changed) url.hash = hash.toString();
+  return url;
 }
 
 export function parseDeepLink(search = "", hash = "") {
-  const params = paramsFrom(search, hash);
+  const params = new URLSearchParams(search);
+  for (const [key,value] of hashParams(hash)) if (!params.has(key)) params.set(key,value);
   const validRoutines = new Set(["lb", "gentle", ...quickRoutines.map(r => r.id)]);
 
   const rawLang = (params.get("lang") || "").trim().toLowerCase();
-  const mappedLang = LANG_ALIASES[rawLang] || null;
+  const mappedLang = Object.hasOwn(LANG_ALIASES,rawLang) ? LANG_ALIASES[rawLang] : null;
   const lang = mappedLang && SUPPORTED_LANGS.includes(mappedLang) ? mappedLang : null;
 
   const rawRoutine = (params.get("routine") || "").trim().toLowerCase();
-  const candidateRoutine = ROUTINE_ALIASES[rawRoutine] || rawRoutine;
+  const candidateRoutine = Object.hasOwn(ROUTINE_ALIASES,rawRoutine) ? ROUTINE_ALIASES[rawRoutine] : rawRoutine;
   const routine = validRoutines.has(candidateRoutine) ? candidateRoutine : null;
 
   const rawMove = (params.get("move") || "").trim().toUpperCase();
   const move = rawMove && Object.hasOwn(DATA.exercises, rawMove) ? rawMove : null;
 
   const rawTab = (params.get("tab") || "").trim().toLowerCase();
-  const tab = TAB_MAP[rawTab] || null;
+  const tab = Object.hasOwn(TAB_MAP,rawTab) ? TAB_MAP[rawTab] : null;
 
   if (!lang && !routine && !move && !tab) return null;
   return { lang, routine, move, tab };

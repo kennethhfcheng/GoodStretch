@@ -178,7 +178,7 @@ async function advance(a) {
   } catch (error) {
     if (practice.auto!==a) return;
     autoActions.exitAuto();
-    if (error.name!=="AbortError") effects.toast(error.message);
+    if (error.name!=="AbortError") effects.toast(t(error.message));
   } finally {
     a.saving = false;
     if (practice.auto===a) syncAuto();

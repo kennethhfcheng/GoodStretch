@@ -39,11 +39,13 @@ export function sheet(title,html,kind = "") {
   clearVideo();
   dialog.classList.remove("dragging");
   dialog.style.transform = "";
-  document.body.append($("#toast"));
+  const toastEl = $("#toast");
+  document.body.append(toastEl);
   dialog.classList.toggle("welcome",!!kind);
   const grab = kind ? "" : '<div class="sheetGrab" aria-hidden="true"><span></span></div>';
   dialog.innerHTML = `${grab}<div class="row spread sheetHead"><h2 id="sheetTitle">${copy(title)}</h2>
     ${required || kind==="daily" ? "" : btn(icon("Close"),"close","","dismiss",`aria-label="${esc(t("Close"))}"`)}</div>${html}`;
+  if (!toastEl.hidden) dialog.append(toastEl);
   if (kind==="onboarding") $(".sheetHead",dialog).append($(".welcomeLang",dialog));
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;

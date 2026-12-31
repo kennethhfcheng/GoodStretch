@@ -209,9 +209,24 @@ async function walk(browser,width,height,colorScheme) {
     assert.match(await scrubSample(.95),/72.6 kg/);
     await page.mouse.up();
     await check("bodyGraph");
+    for (const tab of ["HISTORY","GRAPH"]) {
+      await click("bodyTab","TRACK");
+      await page.fill("#bodyweight","78.9");
+      await click("saveBody");
+      await page.waitForFunction(()=>document.querySelector("#bodyweight")?.value==="");
+      await click("bodyTab",tab);
+      const rows = tab==="HISTORY" ? "dialog .metricRow" : "dialog .scrubSvg [data-action=point]";
+      const count = tab==="HISTORY" ? 4 : 2;
+      assert.equal(await page.locator(rows).count(),count+1);
+      await page.locator('dialog #toast [data-action="undo"]').click();
+      await page.waitForFunction(([rows,count])=>document.querySelectorAll(rows).length===count,[rows,count]);
+    }
     await back();
     const history = await historyRows();
-    assert.equal(history.events.filter(e=>e.k==="metric").length,4);
+    const deleted = new Set(history.events.filter(e=>e.k==="delete").map(e=>e.ref));
+    const metrics = history.events.filter(e=>e.k==="metric");
+    assert.equal(metrics.length,6);
+    assert.equal(metrics.filter(e=>!deleted.has(e.id)).length,4);
     assert.ok(history.sets.some(s=>s.calories===88));
     assert.equal(await back(),true);
     assert.equal(await back(),false);
@@ -354,6 +369,18 @@ async function nativeRoundTrip(browser) {
     await b.locator('#tabs [data-value="Lift"]').click();
     assert.equal(await b.locator(".setLine").count(),1);
     assert.match(await b.locator(".setLine").innerText(),/6 reps/);
+    await a.evaluate(()=>window.__goodstretchHandleBack());
+    for (const p of [a,b]) {
+      await action(p,"routines");
+      await p.fill("#routineName",p===a ? "First lift" : "Second lift");
+    }
+    await Promise.all([a,b].map(p=>action(p,"saveRoutine")));
+    for (const p of [a,b]) for (const name of ["First lift","Second lift"])
+      await p.locator('dialog [data-action="template"]').filter({hasText:name}).waitFor();
+    await action(a,"deleteRoutine");
+    await action(a,"confirmDeleteRoutine");
+    await b.waitForFunction(()=>document.querySelectorAll('dialog [data-action="deleteRoutine"]').length===1);
+    console.log("PASS simultaneous routine saves and live delete refresh in both tabs");
     assert.deepEqual(errors,[]);
     console.log("PASS AndroidX port mock, workout creation and reload, IndexedDB stale-tab conflict");
   } finally { await ctx.close(); }
