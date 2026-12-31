@@ -9,7 +9,7 @@ import { activeSession, celebrate, finishMove, motion } from "../core/session.js
 import { save, savePrefs } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
 import { audio } from "../io/audio.js";
-import { autoMoveCueKeys, guideBreath, restCueKey, setCueKeys, voice } from "../io/voice.js";
+import { autoMoveCueKeys, guideBreath, restCueKey, setCueKeys, voice, voicePhrase } from "../io/voice.js";
 import { stage } from "./stage.js";
 import { cancelTimer, enableSound, playChime } from "./timers.js";
 
@@ -18,18 +18,19 @@ export function nextPhase({phase,set,side},p) {
   if (phase==="ready") return active(1);
   if (phase==="switch") return active(set,"R");
   if (phase==="rest") return active(set+1);
-  if (p.bilateral && side==="L") return {phase:"switch",set,side:"R",seconds:3};
+  if (p.bilateral && side==="L") return {phase:"switch",set,side:"R",seconds:7};
   if (set<p.sets) return {phase:"rest",set,side:"L",seconds:p.restSec};
   return {phase:"log"};
 }
 
-let pulse, ending;
+let pulse, ending, launch = 0;
 function cue(done=false) {
   playChime(done);
   nativeBridge.haptic(done ? "done" : "tick");
 }
 
 export function stopAuto() {
+  launch++;
   clearTimeout(pulse);
   ending = null;
   voice.stop();
@@ -58,17 +59,50 @@ export function playCompletion() {
 
 function enter(a,step,keys,delay) {
   const now = Date.now();
+  voice.stop();
+  const form = step.phase==="active" && [keys].flat().find(key => key?.startsWith("form_"));
+  const text = form ? voicePhrase(form) : "";
+  if (a.rotation) a.rotation.direction = undefined;
   Object.assign(a,step,{
+    opening:keys,
+    lastBreath:/\bexhale\b|呼氣/i.test(text) ? "exhale" :
+      /\b(?:inhale|breathe in)\b|吸氣/i.test(text) ? "inhale" : undefined,
     remaining:step.seconds*1000,
     deadline:now+step.seconds*1000,
     pendingCue:a.paused ? keys : null,
+    setupFailed:false,
+    awaitingSetup:false,
     spokenMarks:new Set(),
-    lastBreath:null,
+    quietUntil:0,
+    release:step.phase==="active" && !(a.bilateral && step.side==="L"),
     pendingBreath:null
   });
   // render() synchronously ticks Auto. Reserve the voice before that first tick.
-  if (!a.paused && keys) voice.play(keys,{now,delay,deadline:a.phase==="switch" ? a.deadline : undefined});
+  if (!a.paused && keys) playOpening(a,now,delay);
   effects.render();
+}
+
+function playOpening(a,now,delay) {
+  const marks = a.spokenMarks;
+  const current = () => practice.auto === a && !a.paused && marks === a.spokenMarks;
+  a.awaitingSetup = a.phase==="ready" && state.voiceGuidance !== false;
+  const failed = () => {
+    if (current() && a.phase==="ready" && state.voiceGuidance !== false) pauseForSetup(a);
+  };
+  voice.play(a.opening,{now,delay,deadline:a.deadline,force:true,onError:failed}).then(played => {
+    if (!current()) return;
+    a.awaitingSetup = false;
+    if (played === false) failed();
+  });
+}
+
+function pauseForSetup(a) {
+  a.setupFailed = true;
+  pauseAuto();
+}
+
+function activeKeys(a) {
+  return autoMoveCueKeys({phase:"active",moveId:a.code,variant:a.variant,bilateral:a.bilateral});
 }
 
 function moveTo(a,cursor,preview=true,delay=0) {
@@ -77,7 +111,6 @@ function moveTo(a,cursor,preview=true,delay=0) {
     effects.render();
     return;
   }
-  voice.stop();
   a.cursor = cursor;
   a.index = a.order[cursor];
   const s = activeSession();
@@ -86,10 +119,19 @@ function moveTo(a,cursor,preview=true,delay=0) {
   a.variant = s.variant;
   const p = prescription(s.move);
   const phase = preview ? "ready" : "active";
-  const keys = autoMoveCueKeys({
-    phase, moveId:s.move.id, cursor, total:a.order.length, bilateral:p.bilateral
-  });
-  enter(a,{phase,set:1,side:"L",seconds:preview ? 15 : p.activeSec},keys,delay);
+  a.bilateral = p.bilateral;
+  voice.prepare(a.code,s.moves[a.order[cursor+1]]?.id);
+  const keys = preview ? autoMoveCueKeys({
+    phase, moveId:a.code, variant:a.variant, cursor, total:a.order.length
+  }) : activeKeys(a);
+  let seconds = preview ? 15 : p.activeSec;
+  if (preview && keys.length >= 2 && state.voiceGuidance !== false) {
+    const duration = voice.cueDuration(keys[0]) + .46 + voice.cueDuration(keys[1]);
+    // Some Cantonese pairs exceed even 17 s. Include the chime and the
+    // same setup margin that the decoder checks before admitting a prefix.
+    if (duration > 13) seconds = Math.max(17,Math.ceil(duration + delay + 1.5));
+  }
+  enter(a,{phase,set:1,side:"L",seconds},keys,delay);
 }
 
 function valid(a,s) {
@@ -112,9 +154,10 @@ async function advance(a) {
   if (next.phase!=="log") {
     cue();
     const keys = next.phase==="switch" ? "switch_sides" :
+      prevPhase==="switch" ? "switch_right" :
       next.phase==="rest" ? restCueKey(next.seconds) :
-      prevPhase==="ready" ? (p.bilateral ? "begin_left" : "begin") :
-      prevPhase==="rest" ? setCueKeys(next.set,p.sets,p.bilateral) : null;
+      prevPhase==="ready" ? activeKeys(a) :
+      prevPhase==="rest" ? setCueKeys(next.set,p.sets,p.bilateral,s.move.id) : null;
     enter(a,next,keys,.35);
     return;
   }
@@ -148,7 +191,7 @@ function tick() {
   if (document.hidden && !a.paused) return pauseAuto();
   const now = Date.now();
   const ms = a.paused ? a.remaining : Math.max(0,a.deadline-now);
-  if (!ms && !a.paused) return advance(a);
+  if (!ms && !a.paused) return a.awaitingSetup ? pauseForSetup(a) : advance(a);
   const n = Math.ceil(ms/1000);
   const elapsed = a.seconds-ms/1000;
   const label = $("#autoSeconds");
@@ -177,13 +220,25 @@ export function syncAuto() {
 }
 
 export function pauseAuto() {
+  launch++;
   ending = null;
   audio.setMusic(false);
+  const queued = voice.queued();
   const unstarted = voice.stop();
   const a = practice.auto;
   if (!a || a.paused) return;
   a.remaining = Math.max(0,a.deadline-Date.now());
-  if (a.phase==="switch" && unstarted) a.pendingCue = "switch_sides";
+  if (a.setupFailed) {
+    a.pendingCue = [a.opening.at(-1)];
+    a.remaining = a.seconds*1000;
+  } else if (queued.includes("release")) {
+    a.pendingCue = "release";
+    a.spokenMarks.add("release");
+  }
+  else if (unstarted) a.pendingCue = a.opening;
+  else if (queued.length) a.pendingCue = queued;
+  a.spokenMarks = new Set(a.spokenMarks);
+  a.pendingBreath = null;
   a.paused = true;
   effects.render();
 }
@@ -196,13 +251,27 @@ export const autoActions = {
     if (practice.auto || document.hidden || s.safety || s.complete || s.completedDay || !validSafetyAck(state.safetyAck)) return;
     enableSound();
     ending = null;
+    const token = ++launch;
     voice.unlock();
     cancelTimer("timer");
-    await save({training:true,guided:s.gentle ? "shorter" : "standard"});
     const order = s.moves.map((_,i)=>(i+s.index)%s.moves.length).filter(i=>!s.checked[i]);
-    if (practice.auto || document.hidden || !order.length || activeSession().key!==s.key || navigation.page!=="Today") return;
+    if (!order.length) return;
+    const prepared = voice.prepare(s.moves[order[0]].id,s.moves[order[1]]?.id);
+    if (state.zenMusic !== false) audio.prepareMusic();
+    const selection = [state.voiceLang,state.voiceGender,state.lang,state.figure].join();
+    await save({training:true,guided:s.gentle ? "shorter" : "standard"});
+    let timeout;
+    try {
+      await Promise.race([prepared,new Promise(resolve => { timeout = setTimeout(resolve,3000); })]);
+    } finally { clearTimeout(timeout); }
+    const current = activeSession();
+    if (token !== launch || current.index !== s.index || current.variant !== s.variant ||
+        current.move?.id !== s.move.id || selection !== [state.voiceLang,state.voiceGender,state.lang,state.figure].join()) return;
+    if (practice.auto || document.hidden || current.key!==s.key || navigation.page!=="Today" ||
+        current.moves.length!==s.moves.length || current.moves.some((move,i) =>
+          move.id!==s.moves[i].id || current.checked[i]!==s.checked[i])) return;
     const a = practice.auto = {date:localDay(),key:s.key,order,paused:false};
-    moveTo(a,0,false);
+    moveTo(a,0,true);
     window.scrollTo(0,0);
   },
   pauseAuto() {
@@ -211,10 +280,18 @@ export const autoActions = {
     if (!a.paused) return pauseAuto();
     enableSound();
     voice.unlock();
-    a.deadline=Date.now()+a.remaining;
+    const now = Date.now();
+    if (a.pendingCue && state.voiceGuidance !== false) {
+      const keys = [a.pendingCue].flat();
+      const duration = keys.reduce((sum,key)=>sum+voice.cueDuration(key),.46*(keys.length-1));
+      a.remaining = Math.max(a.remaining,Math.ceil((duration+.5)*1000));
+    }
+    a.deadline=now+a.remaining;
     a.paused=false;
+    a.setupFailed=false;
     if (a.pendingCue) {
-      voice.play(a.pendingCue,{deadline:a.phase==="switch" ? a.deadline : undefined});
+      a.opening = a.pendingCue;
+      playOpening(a,now,0);
       a.pendingCue = null;
     }
     effects.render();
@@ -228,8 +305,14 @@ export const autoActions = {
   },
   toggleVoice() {
     state.voiceGuidance = state.voiceGuidance === false;
-    if (!state.voiceGuidance) voice.stop();
-    else voice.unlock();
+    if (!state.voiceGuidance) {
+      voice.stop();
+      if (practice.auto) practice.auto.awaitingSetup = practice.auto.setupFailed = false;
+    }
+    else {
+      voice.unlock();
+      if (practice.auto) voice.prepare(practice.auto.code);
+    }
     savePrefs("voiceGuidance");
     effects.render();
   },
@@ -242,7 +325,7 @@ export const autoActions = {
   },
   prevAuto() {
     const a = practice.auto;
-    if (a && !a.saving) moveTo(a,Math.max(0,a.cursor-1),false);
+    if (a && !a.saving) moveTo(a,Math.max(0,a.cursor-1),true);
   },
   exitAuto() { stopAuto(); effects.render(); }
 };
@@ -255,7 +338,8 @@ export function autoView(s) {
       (side ? " · "+(side==="L" ? t("Left") : t("Right")) : "");
   const elapsed = a.seconds*1000-(a.paused ? a.remaining : a.deadline-Date.now());
   return `<div class="autoView" data-phase="${a.phase}" data-paused="${a.paused}">
-    <div class="autoHeading" aria-live="polite"><small>${a.phase==="ready" ? esc(t("Next up · 15s")) : esc(t("Auto"))+" · "+(s.index+1)+" / "+s.moves.length}</small>
+    <div class="autoHeading" aria-live="polite"><small>${a.setupFailed ? esc(t("Voice unavailable. Resume to retry or turn voice off.")) :
+      a.phase==="ready" ? esc(t("Next up · 15s").replace("15",a.seconds)) : esc(t("Auto"))+" · "+(s.index+1)+" / "+s.moves.length}</small>
     <h2>${esc(exName(s.move.id))}</h2></div>
     ${stage(s.move.id,s.variant,"auto",side,s.move.hold)}
     ${motion?.has(s.move.id,s.variant) ? "" : `<small>${copy(rxLabel(s.move.rx))}</small>`}

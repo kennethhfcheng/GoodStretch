@@ -1,31 +1,424 @@
 {
-  "inhale": ["Take a slow breath in.", "慢慢吸氣。"],
-  "exhale": ["Soften as you breathe out.", "放鬆膊頭，慢慢呼氣。"],
-  "begin": ["Let's begin when you're ready.", "準備好，我哋就慢慢開始喇。"],
-  "begin_left": ["Let's start on the left.", "我哋由左邊慢慢開始。"],
-  "switch_sides": ["Gently change sides.", "慢慢轉去另一邊。"],
-  "switch_right": ["Nice work. Ease over to the right.", "做得好，慢慢換去右邊。"],
-  "halfway": ["You're halfway there. Nice and steady.", "過咗一半喇，慢慢呼吸。"],
-  "left_10s": ["Ten seconds left. You're doing great.", "仲有十秒，做得好好。"],
-  "halfway_routine": ["You're halfway through today's routine. Beautiful pace.", "做咗一半喇，呢個節奏好好。"],
-  "left_3": ["Just three stretches left.", "仲有最後三個動作。"],
-  "left_2": ["Two more stretches. Take your time.", "仲有兩個動作，慢慢嚟。"],
-  "last_stretch": ["One last stretch. Take your time.", "最後一個動作，慢慢享受。"],
-  "rest_15": ["Rest for fifteen seconds.", "休息十五秒，放鬆吓。"],
-  "rest_20": ["Take twenty seconds to rest.", "休息二十秒，唞唞氣。"],
-  "rest_30": ["Take thirty seconds to rest.", "休息三十秒，慢慢放鬆。"],
-  "rest_generic": ["Take a little breather.", "唞一陣先啦。"],
-  "set_2_2": ["Second and final set.", "第二組，最後一組喇。"],
-  "set_2_3": ["Here's the second of three sets.", "一共三組，而家第二組。"],
-  "set_3_3": ["Third and final set.", "第三組，最後一組喇。"],
-  "complete": ["Wonderful work today. Notice how your body feels.", "今日完成晒喇，做得好好。慢慢感受吓身體而家嘅放鬆。"],
-  "preview": ["Take a slow breath in. Relax your shoulders. Good Stretch is ready whenever you are.", "你好，歡迎嚟到 Good Stretch，陪你一齊伸展。"],
+  "begin": [
+    "Whenever you're ready, let's begin softly together.",
+    "準備好，我哋慢慢開始。"
+  ],
+  "begin_left": [
+    "Let's begin gently on your left side.",
+    "先由左邊慢慢開始。"
+  ],
+  "switch_sides": [
+    "Slowly ease out, and gently switch to your other side.",
+    "慢慢放鬆，輕輕轉去另一邊。"
+  ],
+  "switch_right": [
+    "Other side, whenever you're ready.",
+    "準備好，就由另一邊慢慢開始。"
+  ],
+  "halfway_routine": [
+    "Halfway through today's practice.",
+    "今日練習過一半喇。"
+  ],
+  "left_3": [
+    "Just three gentle stretches left.",
+    "仲有最後三個動作。"
+  ],
+  "left_2": [
+    "Two more stretches to go.",
+    "仲有兩個動作就完。"
+  ],
+  "last_stretch": [
+    "One last stretch for today.",
+    "最後一個動作喇。"
+  ],
+  "rest_15": [
+    "Rest fifteen quiet seconds. Let everything soften.",
+    "休息十五秒，俾身體放鬆少少。"
+  ],
+  "rest_20": [
+    "Rest twenty easy seconds. Soften your breath.",
+    "休息二十秒，慢慢放鬆呼吸啦。"
+  ],
+  "rest_30": [
+    "Rest thirty seconds. Let your breath settle.",
+    "休息三十秒，等呼吸慢慢定落嚟。"
+  ],
+  "rest_generic": [
+    "Take a quiet pause and let your body settle.",
+    "靜靜休息一陣，等身體慢慢定落嚟。"
+  ],
+  "set_2_2": [
+    "Final round. Ease back in softly.",
+    "最後一組，慢慢準備好啦。"
+  ],
+  "set_2_3": [
+    "Round two of three. Stay soft and unhurried.",
+    "第二組，保持輕鬆唔使急。"
+  ],
+  "set_3_3": [
+    "Last round. Move nice and slow.",
+    "最後一組，慢慢做舒服就得。"
+  ],
+  "release": [
+    "Slowly ease out and let your body soften.",
+    "慢慢放鬆，唔使急，輕輕收返。"
+  ],
+  "complete": [
+    "All done. Take one soft breath. Well done today.",
+    "今日完成喇。慢慢深呼吸，做得好好。"
+  ],
+  "preview": [
+    "Take a slow breath in, and let your shoulders drop. Ready when you are.",
+    "慢慢吸一啖氣，膊頭輕輕沉低，準備好就開始啦。"
+  ],
+  "inhale_1": [
+    "Breathe in softly.",
+    "慢慢吸口氣。"
+  ],
+  "inhale_2": [
+    "Gentle breath in.",
+    "輕輕吸一啖氣。"
+  ],
+  "inhale_3": [
+    "Slow soft inhale.",
+    "柔和咁吸氣。"
+  ],
+  "inhale_4": [
+    "Open your ribs.",
+    "吸氣打開肋骨。"
+  ],
+  "exhale_1": [
+    "Breathe out and let go.",
+    "慢慢呼氣，放軟身體。"
+  ],
+  "exhale_2": [
+    "Breathe out, drop your shoulders.",
+    "呼氣，膊頭輕輕沉低。"
+  ],
+  "exhale_3": [
+    "Breathe out, let the tension soften away.",
+    "呼氣，放走啲繃緊。"
+  ],
+  "exhale_4": [
+    "Exhale softly, relax your jaw.",
+    "呼氣，放鬆牙關。"
+  ],
+  "halfway_1": [
+    "Halfway there, breathe nice and soft.",
+    "過咗一半，溫柔呼吸。"
+  ],
+  "halfway_2": [
+    "Halfway through, notice your calm body.",
+    "過一半，慢慢放鬆呼吸。"
+  ],
+  "halfway_3": [
+    "Halfway mark, no rush at all.",
+    "到一半，慢慢唔使急。"
+  ],
+  "left_10s_1": [
+    "Ten quiet seconds left. You're doing beautifully.",
+    "仲有十秒，你做得好好呀。"
+  ],
+  "left_10s_2": [
+    "Ten more seconds. Just soften into it.",
+    "最後十秒，輕輕放軟個人。"
+  ],
+  "left_10s_3": [
+    "Almost there, ten easy seconds left.",
+    "差唔多完成，仲有十秒鐘。"
+  ],
+  "setup_E01": [
+    "Wall breathing. Lie on your back with legs up the wall. Keep knees soft and hands on your ribs.",
+    "靠牆呼吸。慢慢平瞓落墊，雙腳放上牆，膝頭微屈，雙手放喺肋骨。"
+  ],
+  "setup_E02": [
+    "Pelvic tilts. Lie on your back with both knees bent. Keep your feet flat and arms resting beside you.",
+    "盆骨放鬆。慢慢平瞓落墊，屈起雙腳踩實地下，雙手放喺身體兩邊。"
+  ],
+  "setup_E03": [
+    "Knee hug. Stay on your back and draw both knees close. Hold gently behind your thighs or shins.",
+    "輕抱雙膝。平瞓將雙膝帶近胸口，雙手輕輕攬住大髀後面或者小腿。"
+  ],
+  "setup_E04": [
+    "Cat-cow. Come onto hands and knees with wrists under shoulders. Place knees under hips and soften your neck.",
+    "貓牛式。雙手雙膝跪喺墊上面，手腕對正膊頭下面，放鬆條頸。"
+  ],
+  "setup_E05": [
+    "Hamstring sweep. Lie on your back with right foot flat. Hold gently behind your left thigh, knee pointing up.",
+    "大髀後側舒展。平瞓右腳踩地，雙手輕輕托住左邊大髀後面，膝頭向上。"
+  ],
+  "setup_E06": [
+    "Kneeling hip stretch. Place your left knee down with your right foot forward. Sit tall, resting your hands lightly on your hips.",
+    "半跪開髖。左邊膝頭跪墊，右腳踩前一步。背脊保持直，雙手扶住盆骨。"
+  ],
+  "setup_E07": [
+    "Wall bent-knee lifts. Sit tall with your back against the wall. Bend both knees with your feet flat.",
+    "靠牆屈膝輕抬。背脊同個頭貼牆坐直，雙腳屈膝，腳板踩實地下。"
+  ],
+  "setup_E08": [
+    "Wall straight-leg lift. Rest your back against the wall with right knee bent. Extend your left leg, fingertips beside your hips.",
+    "靠牆直腿輕抬。背脊貼穩牆，右腳屈起踩地，左腳伸直，指尖輕點兩邊。"
+  ],
+  "setup_E09": [
+    "Seated leg lift. Sit tall with both legs straight forward. Rest your fingertips lightly beside your hips.",
+    "坐直輕抬腿。背脊坐直，雙腳向前伸直，指尖輕點屁股兩邊借力。"
+  ],
+  "setup_E10": [
+    "Gentle hip bridge. Lie on your back with knees bent hip-width. Keep feet flat and arms resting softly beside you.",
+    "輕柔臀橋。慢慢平瞓，雙腳屈膝分開同盆骨闊踩穩，雙手放喺兩邊。"
+  ],
+  "setup_E11": [
+    "Slow dead bug. Lie on your back with arms reaching up. Bend your knees ninety degrees above your hips.",
+    "核心練習。慢慢平瞓舉起雙手，雙膝屈成直角，抬喺盆骨上面。"
+  ],
+  "setup_E12": [
+    "Bird-dog reach. Come onto hands and knees with wrists under shoulders. Place knees under hips, gaze softly down.",
+    "鳥狗式。雙手雙膝跪喺墊上面，手腕對正膊頭，望住墊面就得。"
+  ],
+  "setup_S01": [
+    "Slow split squat. Stand tall with your left foot forward, heel slightly raised. Use a wall nearby if you like.",
+    "慢速分腿蹲。企直個人，左腳踩前一步，腳跟微微墊高，有需要扶住牆。"
+  ],
+  "setup_S02": [
+    "Hip airplane. Stand softly on your left leg and hinge forward. Steady one hand lightly on a wall if you like.",
+    "髖關節飛機式。身體輕輕前傾，左腳微屈企穩，有需要可以扶住牆。"
+  ],
+  "setup_S03": [
+    "Side inner-thigh hold. Lie on your right side with elbow under shoulder. Rest your left knee lightly on a bench.",
+    "大髀內側支撐。向右邊側瞓，右手㬹撐地，左邊膝頭輕輕放喺梳化邊。"
+  ],
+  "setup_S03_ankle": [
+    "Side inner-thigh hold. Lie on your right side with elbow under shoulder. Rest your left ankle lightly on a bench or couch.",
+    "大髀內側支撐。向右邊側瞓，右手㬹撐地，左邊腳眼輕輕放喺凳邊或者梳化。"
+  ],
+  "setup_S04": [
+    "Wall sit. Rest your back against the wall and step feet forward. Slide down into a comfortable bend.",
+    "靠牆靜蹲。背脊貼實面牆，雙腳向前行少少，慢慢滑落舒服嘅角度。"
+  ],
+  "setup_S05": [
+    "Soft side steps or hops. Stand in a clear space with knees soft. Keep your arms relaxed at your sides.",
+    "輕柔側步跳。企喺闊少少嘅位，雙膝微屈，雙手放鬆準備郁動。"
+  ],
+  "setup_S06": [
+    "Ankle glides. Half-kneel facing a wall with your left foot forward. Keep toes a few inches from the baseboard.",
+    "腳眼滑動。望住面牆右邊膝頭跪墊，左腳踩前，腳尖離牆幾吋就得。"
+  ],
+  "setup_U01": [
+    "Wall angels. Step your feet slightly forward with knees soft. Rest your lower back and head lightly on the wall.",
+    "靠牆天使。雙腳離牆行前少少，膝頭微屈，條腰同頭輕貼牆面。"
+  ],
+  "setup_U02": [
+    "Floor swimmers. Lie face-down with your forehead on a folded towel. Reach both arms gently forward overhead.",
+    "趴地開肩。慢慢趴喺墊上，額頭墊住毛巾放鬆條頸，雙手向前伸。"
+  ],
+  "setup_U03": [
+    "Open-book twist. Lie on your right side with bottom leg long. Rest your left knee on a pillow, arms stacked in front.",
+    "側瞓開書。向右邊側瞓，右腳伸直，左邊膝頭墊枕頭，雙手喺前面疊好。"
+  ],
+  "setup_U04": [
+    "Chin tucks. Stand or sit tall against the wall. Rest your head lightly and look straight ahead.",
+    "輕柔收下巴。背脊同個頭貼牆企直或者坐直，雙眼放鬆望前面就得。"
+  ],
+  "form_E01": [
+    "Breathe softly into your lower ribs, then let your back settle down.",
+    "慢慢吸氣，打開肋骨，呼氣就將條腰貼落墊。"
+  ],
+  "form_E02": [
+    "Take a slow exhale, gently flatten your lower back, and keep your belly soft.",
+    "慢慢呼氣，條腰輕輕貼平落墊，肚仔保持放鬆。"
+  ],
+  "form_E03": [
+    "Keep both shoulders flat as your arms draw knees softly closer.",
+    "個頭同膊頭都貼住墊，雙手輕輕帶雙膝近胸口。"
+  ],
+  "form_E04": [
+    "On an exhale, gently round your back, and inhale to open your chest.",
+    "呼氣慢慢拱起個背，吸氣再輕輕打開胸口。"
+  ],
+  "form_E05": [
+    "Hold your thigh steady, exhale softly, and straighten your heel upward.",
+    "托穩隻大髀，呼氣再將腳跟輕輕伸直向上。"
+  ],
+  "form_E06": [
+    "Softly tuck your tailbone, steady your back hip, and drift gently forward.",
+    "後面屁股微微用力，身體慢慢向前移少少。"
+  ],
+  "form_E07": [
+    "Keep your back on the wall, exhale, float one knee softly up.",
+    "背脊貼穩面牆，呼氣輕輕抬起一邊屈膝嘅腳。"
+  ],
+  "form_E08": [
+    "On a steady exhale, gently lift your straight heel, keeping your back flat.",
+    "呼氣輕輕抬起伸直嘅腳跟少少，背脊保持貼牆。"
+  ],
+  "form_E09": [
+    "Sit tall, gently exhale, and hover one heel without leaning back.",
+    "頭頂向上拉長，呼氣輕抬一邊腳跟，唔好向後挨。"
+  ],
+  "form_E10": [
+    "Take a soft exhale, press through your heels, lifting hips to a comfortable height.",
+    "呼氣將條腰貼平，腳跟輕推，舒服咁抬高屁股。"
+  ],
+  "form_E11": [
+    "Keep your back resting flat, exhale, tap your left heel down, and slowly return.",
+    "雙手舉高，條腰貼穩墊，呼氣左腳跟輕點地，再慢慢抬起。"
+  ],
+  "form_E11_full_reach": [
+    "Keep your back gently resting flat, exhale, extend left leg and right arm, then return.",
+    "條腰貼穩墊，呼氣慢慢伸直左腳同右手，再輕輕收返埋。"
+  ],
+  "form_E12": [
+    "Keeping your hips level, exhale and reach left leg back, right arm forward.",
+    "盆骨保持水平，呼氣左腳向後伸，右手向前伸，再慢慢收返埋。"
+  ],
+  "form_S01": [
+    "Breathe in and lower slowly for four seconds, knee over your toes.",
+    "吸氣四秒慢慢沉低，前邊膝頭對正腳尖。"
+  ],
+  "form_S02": [
+    "On an exhale, open your lifted hip wide, then inhale gently back.",
+    "呼氣打開上面嗰邊髖，吸氣慢慢收返中間。"
+  ],
+  "form_S03": [
+    "On an exhale, lift your hips straight, gently engaging your top inner thigh.",
+    "呼氣將盆骨抬高，感受上面大髀內側微微用力。"
+  ],
+  "form_S04": [
+    "Rest your back flat, arms relaxed beside you, and breathe nice and steady.",
+    "條腰同背貼穩牆，雙手放喺兩邊，順住呼吸就好。"
+  ],
+  "form_S05": [
+    "Step or hop softly onto one foot, landing quietly for two seconds.",
+    "輕輕踏過或者跳去一邊腳，靜靜企穩兩秒鐘。"
+  ],
+  "form_S06": [
+    "On an exhale, glide your front knee forward, keeping your whole heel down.",
+    "呼氣將前邊膝頭滑向牆，腳跟記得貼實地下。"
+  ],
+  "form_U01": [
+    "Slide your bent arms softly upward, keeping your lower ribs relaxed down.",
+    "屈起手㬹貼牆，慢慢向上滑，肋骨唔好凸出嚟。"
+  ],
+  "form_U02": [
+    "On an exhale, gently float your arms up, sweeping wide behind your back.",
+    "呼氣雙手輕離地下，打開再慢慢繞去背脊後面。"
+  ],
+  "form_U03": [
+    "On an exhale, arc your top arm open, turning your chest softly upward.",
+    "呼氣上面隻手畫個圈打開，胸口望向天花板。"
+  ],
+  "form_U04": [
+    "Keep your eyes level, and glide your chin gently back, lengthening tall.",
+    "雙眼望正前面，下巴輕輕水平後收，頭頂拉長。"
+  ],
+  "mid_E01": [
+    "Unclench your jaw, shoulders soft.",
+    "放鬆牙關，膊頭沉低。"
+  ],
+  "mid_E03": [
+    "Let your legs feel heavy, neck soft.",
+    "雙腳放輕，條頸放鬆。"
+  ],
+  "mid_E06": [
+    "Front hip open, lower back long.",
+    "大髀前面拉開，腰唔拗。"
+  ],
+  "mid_S03": [
+    "Keep your chest forward, neck long.",
+    "胸口望前，條頸拉長。"
+  ],
+  "mid_S04": [
+    "Relax your jaw, lift heels if steady.",
+    "放鬆牙關，穩陣抬腳跟。"
+  ],
   "moveNames": {
-    "E02": { "yue": "仰臥盆骨傾側" },
-    "E04": { "en": "Cat, cow" },
-    "E05": { "yue": "大腿後側伸展" },
-    "E09": { "en": "Seated Leg Lift", "yue": "直坐抬腿" },
-    "S03": { "yue": "哥本哈根側平板" },
-    "S06": { "yue": "腳踝滑動" }
+    "E01": [
+      "Wall breathing",
+      "靠牆呼吸"
+    ],
+    "E02": [
+      "Gentle pelvic tilts",
+      "輕柔盆骨放鬆"
+    ],
+    "E03": [
+      "Gentle knee hug",
+      "輕抱雙膝"
+    ],
+    "E04": [
+      "Cat-cow",
+      "貓牛式"
+    ],
+    "E05": [
+      "Hamstring sweep",
+      "大髀後側舒展"
+    ],
+    "E06": [
+      "Kneeling hip opener",
+      "半跪開髖伸展"
+    ],
+    "E07": [
+      "Wall bent-knee lift",
+      "靠牆屈膝輕抬"
+    ],
+    "E08": [
+      "Wall straight-leg lift",
+      "靠牆直腿輕抬"
+    ],
+    "E09": [
+      "Seated leg lift",
+      "坐直輕抬腿"
+    ],
+    "E10": [
+      "Gentle hip bridge",
+      "輕柔臀橋"
+    ],
+    "E11": [
+      "Slow dead bug",
+      "平瞓核心練習"
+    ],
+    "E12": [
+      "Bird-dog reach",
+      "鳥狗式伸展"
+    ],
+    "S01": [
+      "Slow split squat",
+      "慢速分腿蹲"
+    ],
+    "S02": [
+      "Hip airplane",
+      "髖關節飛機式"
+    ],
+    "S03": [
+      "Side inner-thigh hold",
+      "側身內側支撐"
+    ],
+    "S04": [
+      "Wall sit",
+      "靠牆靜蹲"
+    ],
+    "S05": [
+      "Soft side hops",
+      "輕柔側步跳"
+    ],
+    "S06": [
+      "Ankle knee glides",
+      "腳眼滑動"
+    ],
+    "U01": [
+      "Wall angels",
+      "靠牆天使"
+    ],
+    "U02": [
+      "Floor swimmers",
+      "趴地開肩流動"
+    ],
+    "U03": [
+      "Open-book twist",
+      "側瞓開書"
+    ],
+    "U04": [
+      "Gentle chin tucks",
+      "輕柔收下巴"
+    ]
   }
 }

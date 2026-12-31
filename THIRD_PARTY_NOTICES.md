@@ -38,7 +38,11 @@ GoodStretch created separate illustrations using Google Gemini image generation 
 
 GoodStretch generated the original ambient loop (assets/audio/zen-loop.mp3) procedurally with tools/build_audio.py and licenses it under MIT.
 
-GoodStretch synthesized the voice packs (assets/audio/voice-*.mp3) with edge-tts using Microsoft Edge’s online neural speech service. Before commercial redistribution, confirm the applicable Microsoft output terms or rebuild the packs with tools/build_audio.py using authorized synthesis or human recordings.
+GoodStretch generated English coaching with hexgrad’s Kokoro-82M v1.0 (Apache License 2.0), using INT8 ONNX and the Nicole, Heart and Echo voice styles. The model and voice files are build tools and are excluded from the app.
+https://huggingface.co/hexgrad/Kokoro-82M
+https://github.com/thewh1teagle/kokoro-onnx
+
+GoodStretch synthesized Cantonese coaching with edge-tts using Microsoft Edge’s online neural speech service. Before commercial redistribution, confirm the applicable Microsoft output terms or rebuild the packs with tools/build_audio.py using authorized synthesis or human recordings.
 
 ## Software
 

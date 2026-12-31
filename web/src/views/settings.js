@@ -213,6 +213,7 @@ export function changeSetting(e) {
   if (id==="zenMusic") {
     state.zenMusic = checked;
     savePrefs(id);
+    effects.render();
     return;
   }
   if (id==="voiceGuidance") {
@@ -229,6 +230,7 @@ export function changeSetting(e) {
     voice.stop();
     voice.unlock();
     savePrefs("voiceLang");
+    effects.render();
     return;
   }
   if (!["sensitivity","skiPhase","skiDate","gentle"].includes(id)) return;
@@ -252,6 +254,7 @@ export const settingsActions = {
     state.figure=value;
     savePrefs("figure");
     refreshFigure();
+    effects.render(); // Also warms the routine for the resolved voice.
   },
   voiceGender(value) {
     if (!["male","female"].includes(value) || state.voiceGender===value) return;
@@ -259,7 +262,7 @@ export const settingsActions = {
     voice.stop();
     voice.unlock();
     savePrefs("voiceGender");
-    for (const b of document.querySelectorAll('[data-action="voiceGender"]')) b.setAttribute("aria-pressed",b.dataset.value===value);
+    effects.render();
   },
   async testVoice() {
     voice.unlock();

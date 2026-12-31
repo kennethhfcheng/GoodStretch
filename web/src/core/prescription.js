@@ -21,5 +21,5 @@ export function prescription({rx="",hold=0,rest=0}) {
 
 export function prescribedSeconds(move) {
   const p = prescription(move);
-  return p.sets*(p.bilateral ? p.activeSec*2+3 : p.activeSec)+(p.sets-1)*p.restSec;
+  return p.sets*(p.bilateral ? p.activeSec*2+7 : p.activeSec)+(p.sets-1)*p.restSec;
 }

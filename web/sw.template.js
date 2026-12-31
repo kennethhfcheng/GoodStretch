@@ -70,8 +70,6 @@ self.addEventListener("install", (event) => {
     caches.open(SHELL_CACHE).then(async (cache) => {
       const requests = [...ASSETS, ...LOCALE_ASSETS].map(url => new Request(url, {cache:"reload"}));
       await installShell(cache, requests);
-      const audio = await caches.open(AUDIO_CACHE);
-      await installShell(audio, AUDIO_ASSETS.map(url => new Request(url, {cache:"reload"})), true);
       // Cache all small posters once; skip already cached posters on code-only updates.
       const motion = await caches.open(MOTION_CACHE);
       await installShell(motion, MOTION_ASSETS.filter(url => url.endsWith("-poster.webp"))

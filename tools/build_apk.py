@@ -237,10 +237,11 @@ def build_apk(require_release_signing=False, github_repo=None):
 
     verify_signature(built_apk, require_release_signing, require_v2=True)
     dual = any(p.startswith("motion/female/") for p in web_bundle_files())
-    warn, cap = (17_500_000, 18_500_000) if dual else (10_500_000, 12_000_000)
-    if os.path.getsize(built_apk) > warn:
+    warn, cap = (24_000_000, 24_800_000) if dual else (10_500_000, 12_000_000)
+    size = os.path.getsize(built_apk)
+    if size > warn:
         print(f"WARNING: exceeds the {warn / 1e6:g} MB target")
-    if os.path.getsize(built_apk) > cap:
+    if size > cap or (dual and size == cap):
         raise ValueError(f"Signed APK exceeds the {cap / 1e6:g} MB distribution cap")
     verify_parity(built_apk)
     os.makedirs(OUT_DIR, exist_ok=True)

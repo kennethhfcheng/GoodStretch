@@ -27,7 +27,8 @@ test("Auto parses every scheduled exercise and completes each set, side and rest
     assert.equal(phases.at(-1).phase,"log");
     assert.equal(phases.filter(x=>x.phase==="rest").length,p.sets-1);
     assert.equal(phases.filter(x=>x.phase==="active").length,p.sets*(p.bilateral?2:1));
-    assert.equal(phases.filter(x=>x.phase==="switch" && x.seconds===3).length,p.bilateral?p.sets:0);
+    const switches = p.bilateral ? p.sets : 0;
+    assert.equal(phases.filter(x=>x.phase==="switch" && x.seconds===7).length,switches);
     assert.equal(duration,prescribedSeconds(move));
   }
 });
@@ -85,4 +86,39 @@ test("Credits, all notice paragraphs and every static UI phrase are localized",(
     for (const [,key] of read("web/src/"+name+".js").matchAll(/\bt\("([^"]+)"/g)) assert.ok(strings[key],key);
   }
   for (const key of ["How to","Make it easier","1 set of {amount}","{n} sets of {amount}"]) assert.ok(strings[key],key);
+});
+
+test("Auto starts in ready, pauses when hidden and skips setup without credit or an early log", async () => {
+  const app=client({initial:{voiceGuidance:false,zenMusic:false}});
+  app.navigation.page="Today";
+  app.document.hidden=false;
+  await app.autoActions.startAuto();
+  const a=app.auto;
+  assert.equal(a.phase,"ready");
+  assert.equal(a.seconds,15);
+  assert.deepEqual(a.opening,["setup_E02"]);
+  await app.autoActions.startAuto();
+  assert.equal(app.auto,a);
+  app.document.hidden=true;
+  app.syncAuto();
+  assert.equal(a.paused,true);
+  app.document.hidden=false;
+  app.autoActions.skipAuto();
+  assert.equal(a.phase,"active");
+  assert.equal(a.cursor,0);
+  assert.deepEqual(a.pendingCue,["form_E02"]);
+  app.autoActions.pauseAuto();
+  assert.equal(a.pendingCue,null);
+  app.autoActions.exitAuto();
+  assert.equal(app.auto,null);
+  assert.ok(!app.context().events.some(e=>e.k==="move" || e.k==="session"));
+  await app.autoActions.startAuto();
+  assert.equal(app.auto.phase,"ready");
+  app.autoActions.skipAuto();
+  app.autoActions.skipAuto();
+  assert.equal(app.auto.cursor,1);
+  app.autoActions.prevAuto();
+  assert.equal(app.auto.phase,"ready");
+  assert.deepEqual(app.auto.opening,["setup_E02"]);
+  app.autoActions.exitAuto();
 });

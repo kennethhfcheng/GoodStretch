@@ -5,18 +5,19 @@ from pathlib import Path
 
 
 def lines():
-    data = Path(__file__).resolve().parents[1] / "web/data"
-    cues = json.loads((data / "coaching.json").read_text("utf8"))
-    overrides = cues.pop("moveNames", {})
-    exercises = json.loads((data / "exercises.json").read_text("utf8"))["exercises"]
-    zh = json.loads((data / "locales/zh-Hant.json").read_text("utf8"))["exercises"]
-    for key, ex in exercises.items():
-        names = overrides.get(key, {})
-        en = names.get("en", ex["shortName"])
-        yue = names.get("yue", zh[key]["shortName"])
-        # The transition chime already announces the change of movement.
-        cues[f"move_{key}"] = [f"{en}.", f"{yue}。"]
+    data = Path(__file__).resolve().parents[1] / "web/data/coaching.json"
+    cues = json.loads(data.read_text("utf8"))
+    del cues["moveNames"]
     return cues
+
+
+def shards(phrases):
+    groups = {"shared": []}
+    for key in phrases:
+        kind, _, suffix = key.partition("_")
+        group = "ex_" + suffix.split("_")[0] if kind in ("setup", "form", "mid") else "shared"
+        groups.setdefault(group, []).append(key)
+    return groups
 
 
 def source_hash(phrases):

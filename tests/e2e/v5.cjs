@@ -24,6 +24,11 @@ async function exercise(browser,width,height,lang) {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   };
   try {
+    // The file build has no fetchable speech packs. Exercise recovery without
+    // relying on a particular Cantonese system voice being installed.
+    if (lang==="zh-Hant") await page.addInitScript(()=>{
+      Object.defineProperty(window,"speechSynthesis",{value:undefined});
+    });
     await page.goto(file);
     await click("welcomeLang",lang);
     const modal = await page.locator("dialog[open]").boundingBox();
@@ -121,13 +126,23 @@ async function exercise(browser,width,height,lang) {
     assert.match(await page.locator(".ledgerSvg").textContent(),/2\/5/);
     await nav("Today");
     await click("startAuto");
+    await page.waitForSelector('.autoView[data-phase="ready"] [data-code="E02"]');
+    if (lang==="zh-Hant") {
+      await page.waitForSelector('.autoView[data-paused="true"]');
+      assert.match(await page.locator(".autoHeading").innerText(),/重試/);
+      assert.ok((await el("exitAuto").boundingBox()).y+44<=height);
+      await click("toggleVoice");
+      await click("pauseAuto");
+      await page.waitForSelector('.autoView[data-paused="false"]');
+    }
+    await click("skipAuto");
     await page.waitForSelector('.autoView[data-phase="active"] video[poster*="female/"]');
     await screenshot("auto");
     assert.ok((await el("exitAuto").boundingBox()).y+44<=height);
     assert.equal(await el("toggleMusic").getAttribute("aria-pressed"),"true");
     await click("toggleMusic");
     assert.equal(await el("toggleMusic").getAttribute("aria-pressed"),"false");
-    assert.equal(await el("toggleVoice").getAttribute("aria-pressed"),"true");
+    assert.equal(await el("toggleVoice").getAttribute("aria-pressed"),String(lang!=="zh-Hant"));
     assert.ok(await page.locator(".autoFooter button").evaluateAll(buttons=>buttons.every(b=>{
       const r=b.getBoundingClientRect();
       return r.left>=0 && r.right<=innerWidth && r.height>=44 && r.bottom<=innerHeight;
@@ -139,7 +154,7 @@ async function exercise(browser,width,height,lang) {
     await click("skipAuto");
     await page.waitForSelector('.autoView[data-phase="ready"] [data-code="E04"]');
     await click("prevAuto");
-    await page.waitForSelector('.autoView[data-phase="active"] [data-code="E02"]');
+    await page.waitForSelector('.autoView[data-phase="ready"] [data-code="E02"]');
     await click("exitAuto");
     await fits();
     assert.deepEqual(errors,[]);
@@ -168,6 +183,9 @@ async function fullSession(browser) {
     await page.check("#understandSafety");
     await click("setMode");
     await click("startAuto");
+    await page.waitForSelector('.autoView[data-phase="ready"] [data-code="E02"]');
+    assert.equal(await page.locator("#autoSeconds").innerText(),"15");
+    await jump(15100);
     await page.getByText("Inhale",{exact:true}).waitFor();
     assert.equal(await page.locator(".autoAura").evaluate(e=>getComputedStyle(e).animationDuration),"10s");
     await jump(4050);
@@ -184,7 +202,7 @@ async function fullSession(browser) {
       const active=await page.locator(".autoView").elementHandle();
       const [phase,sec,side]=await active.evaluate(e=>[e.dataset.phase,+e.querySelector("#autoSeconds").innerText,e.querySelector(".stageWrap").dataset.side]);
       if (phase==="ready") assert.equal(sec,15);
-      if (phase==="switch") assert.equal(sec,3);
+      if (phase==="switch") assert.equal(sec,7);
       phases.push([phase,sec,side]);
       await jump(sec*1000+100);
       await active.waitForElementState("hidden");

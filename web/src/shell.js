@@ -4,7 +4,7 @@ import { $, btn, dialog, esc, icon } from "./core/dom.js";
 import { applyLang, t } from "./core/i18n.js";
 import { uid, validSafetyAck } from "./core/model.js";
 import { localDay, offsetDay, planToday } from "./core/rules.js";
-import { canChooseSessions, motion } from "./core/session.js";
+import { activeSession, canChooseSessions, motion } from "./core/session.js";
 import { context, enqueueWrite, loadStore, refreshRecords, savePrefs } from "./core/store.js";
 import { voice } from "./io/voice.js";
 import { nativeBridge } from "./io/native.js";
@@ -164,6 +164,16 @@ function render() {
   if (navigation.page === "Progress") scrollGrid();
   tickTimers();
   syncAuto();
+  warmRoutine();
+}
+
+function warmRoutine() {
+  if (!navigator.serviceWorker?.controller || !validSafetyAck(state.safetyAck)) return;
+  const session = activeSession();
+  const moves = session.moves || [];
+  const ids = moves.map((_,i) => (i + session.index) % moves.length)
+    .filter(i => !session.checked[i]).map(i => moves[i].id);
+  voice.warm(ids,state.zenMusic !== false);
 }
 
 export function showStorageWarning(msg) {
@@ -340,8 +350,11 @@ export async function boot() {
   bootStage = "ready";
   nativeBridge.confirmAppReady();
   matchMedia("(prefers-color-scheme:dark)").addEventListener("change",applyTheme);
-  if (location.protocol !== "file:" && !nativeBridge.isAndroid() && "serviceWorker" in navigator)
+  if (location.protocol !== "file:" && !nativeBridge.isAndroid() && "serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("controllerchange",warmRoutine);
+    window.addEventListener("online",warmRoutine);
     navigator.serviceWorker.register("./sw.js").catch(() => showStorageWarning(t("Offline install unavailable")));
+  }
 }
 window.__goodstretchHandleBack = () => {
   const activeVid = $(".stageWrap[data-view=video]",dialog.open ? dialog : document);

@@ -3,7 +3,9 @@ import { DATA } from "../core/data.js";
 import { currentLang } from "../core/i18n.js";
 import { audio, createAudio, resumeAudio } from "./audio.js";
 
-const BREATH_COOLDOWN_MS = 3400;
+const BREATH_COOLDOWN_MS = 2600;
+const SYMMETRIC_SETUP = new Set(["E07", "E09"]);
+const SIDE_LYING = new Set(["S03", "U03"]);
 
 const VOICE_PATTERNS = {
   en: {
@@ -30,14 +32,20 @@ export function voicePhrase(key, lang = resolveVoiceLang(), host = globalThis.wi
   if (!key.startsWith("move_")) return DATA.coaching[key]?.[lang === "yue" ? 1 : 0] || "";
   const id = key.slice(5);
   const override = DATA.coaching.moveNames?.[id];
-  const name = override?.en || DATA.exercises[id]?.shortName || id;
-  const zh = override?.yue || host.GOODSTRETCH_LOCALES?.["zh-Hant"]?.exercises?.[id]?.shortName;
+  const name = override?.[0] || DATA.exercises[id]?.shortName || id;
+  const zh = override?.[1] || host.GOODSTRETCH_LOCALES?.["zh-Hant"]?.exercises?.[id]?.shortName;
   return lang === "yue" ? `${zh || name}。` : `${name}.`;
 }
 
-export function autoMoveCueKeys({ phase, moveId, cursor = 0, total = 1, bilateral = false }) {
-  const move = "move_" + moveId;
-  if (phase !== "ready") return bilateral ? [move, "begin_left"] : [move];
+export function autoMoveCueKeys({ phase, moveId, variant, cursor = 0, total = 1, bilateral = false }) {
+  if (phase !== "ready") {
+    const form = moveId === "E11" && variant === "full-reach" ? "form_E11_full_reach" : "form_" + moveId;
+    // The setup already placed the limbs. In side-lying moves the working
+    // side is the opposite of the side resting on the mat.
+    return bilateral && SYMMETRIC_SETUP.has(moveId) ? ["begin_left", form] : [form];
+  }
+  const move = moveId === "S03" && variant?.includes("ankle") ? "setup_S03_ankle" : "setup_" + moveId;
+  if (!cursor) return [move];
   const left = total - cursor;
   if (total >= 4 && cursor === Math.floor(total / 2)) return ["halfway_routine", move];
   if (left === 1) return ["last_stretch", move];
@@ -48,19 +56,18 @@ export function restCueKey(seconds) {
   return [15, 20, 30].includes(seconds) ? "rest_" + seconds : "rest_generic";
 }
 
-export function setCueKeys(set, total, bilateral) {
+export function setCueKeys(set, total, bilateral, moveId) {
   const key = `set_${set}_${total}`;
-  if (!["set_2_2", "set_2_3", "set_3_3"].includes(key)) return [bilateral ? "begin_left" : "begin"];
-  return bilateral ? [key, "begin_left"] : [key];
+  const beginLeft = bilateral && !SIDE_LYING.has(moveId);
+  if (!["set_2_2", "set_2_3", "set_3_3"].includes(key)) return [beginLeft ? "begin_left" : "begin"];
+  return beginLeft ? [key, "begin_left"] : [key];
 }
 
 export function autoCountdownCueKey({ phase, seconds, remaining, spokenMarks }) {
   if (phase !== "active" || !spokenMarks) return null;
   const key = seconds >= 30 && remaining === Math.floor(seconds / 2) ? "halfway"
     : seconds >= 20 && remaining === 10 ? "left_10s" : null;
-  if (!key || spokenMarks.has(key)) return null;
-  spokenMarks.add(key);
-  return key;
+  return spokenMarks.has(key) ? null : key;
 }
 
 // Both clocks count down to the same integer milestones, but a tick can run
@@ -73,44 +80,85 @@ function nextSpeechDeadline(seconds, endsAt, now) {
   return endsAt;
 }
 
-export function guideBreath(clock, seconds, endsAt, elapsed, now, coach = voice) {
-  const key = elapsed % 10 < 4 ? "inhale" : "exhale";
+const MIDS = new Set(["E01","E03","E06","S03","S04"]);
+const replayable = key => /^(setup_|form_|switch_|begin_left$|release$)/.test(key);
+const HALFWAY_KEYS = ["halfway_1", "halfway_2", "halfway_3"];
+
+export async function guideBreath(clock, seconds, endsAt, elapsed, now, coach = voice) {
   const marks = clock.spokenMarks;
-  const milestone = autoCountdownCueKey({phase:"active", seconds,
-    remaining:Math.ceil((endsAt-now)/1000), spokenMarks:marks});
-  const deadline = nextSpeechDeadline(seconds, endsAt, now);
-  if (milestone) {
-    clock.lastBreath = key;
-    return coach.play(milestone, {now, deadline});
+  const rotation = clock.rotation ||= {};
+  const direction = elapsed % 10 < 4 ? "inhale" : "exhale";
+  // On a 30 s hold the shortest Cantonese reminder has just 190 ms of
+  // slack. Queue it one tick ahead but start it exactly at the midpoint.
+  const untilHalf = endsAt - Math.floor(seconds/2)*1000 - now;
+  const lead = seconds === 30 && untilHalf > 0 && untilHalf <= 250 ? untilHalf : 0;
+  const remaining = Math.ceil((endsAt-now-lead)/1000);
+  const milestone = autoCountdownCueKey({phase:"active", seconds, remaining, spokenMarks:marks});
+  // Manual holds have their own clock. A bilateral left hold flows straight into switch.
+  const releaseAt = clock.release ? endsAt - 1000*(coach.cueDuration("release") + .35) : endsAt;
+  const release = clock.release && now >= releaseAt - 1000;
+  if (clock.pendingBreath || marks.has("release")) return;
+  if (!release && (marks.has("left_10s") || (!milestone && now < clock.quietUntil))) return;
+  let deadline = Math.min(nextSpeechDeadline(seconds, endsAt, now+lead), releaseAt);
+  const pool = milestone || direction;
+  let key;
+  if (release) {
+    key = "release";
+    deadline = endsAt;
+  } else if (milestone === "halfway" && MIDS.has(clock.code) && rotation.lastMid !== clock.code) {
+    key = "mid_" + clock.code;
+  } else {
+    if (!milestone) {
+      if (direction === (clock.lastBreath ?? rotation.direction)) return;
+      const change = now + 1000*((direction === "inhale" ? 4 : 10) - elapsed % 10);
+      deadline = Math.min(deadline, change + 350);
+    }
+    key = pool + "_" + ((rotation[pool] || 0) + 1);
   }
-  if (key === clock.lastBreath || clock.pendingBreath) return;
-  clock.lastBreath = null;
-  const duration = coach.cueDuration(key);
-  if (duration + .35 > (deadline-now)/1000) {
-    clock.lastBreath = key;
-    return;
+  const delay = release ? Math.max(0,(releaseAt-now)/1000) : lead/1000;
+  // play() reserves 350 ms again after decoding. Leave 900 ms in total
+  // between the midpoint and the ten-second reminder.
+  if (milestone === "halfway") deadline -= 550;
+  const duckUntil = seconds === 30 && milestone === "halfway" ? endsAt - 10000 : 0;
+  let scheduledEnd;
+  const attempt = async candidate => {
+    // Subtracting Unix millisecond timestamps can round the release by a fraction of a microsecond.
+    if (coach.cueDuration(candidate) + delay + .35 > (deadline-now)/1000 + 1e-6) return false;
+    clock.pendingBreath = candidate;
+    return coach.play(candidate, {now, delay, deadline, duckUntil, optional:true, onScheduled:end => { scheduledEnd = end; }});
+  };
+  try {
+    let played = await attempt(key);
+    if (played === false && milestone === "halfway" && clock.spokenMarks === marks) {
+      // Re-read durations here, since a cold decode can change the estimate.
+      const shortest = HALFWAY_KEYS.reduce((a,b) => coach.cueDuration(a) <= coach.cueDuration(b) ? a : b);
+      if (shortest !== key) {
+        key = shortest;
+        played = await attempt(key);
+      }
+    }
+    if (clock.spokenMarks !== marks || !played) return played;
+    clock.quietUntil = (scheduledEnd ?? now + (delay + coach.cueDuration(key))*1000) + BREATH_COOLDOWN_MS;
+    if (release) marks.add("release");
+    else {
+      if (milestone) marks.add(milestone);
+      if (milestone === "halfway") rotation.lastMid = key.startsWith("mid_") ? clock.code : null;
+      if (!key.startsWith("mid_")) rotation[pool] = Number(key.at(-1)) % (milestone ? 3 : 4);
+      if (!milestone) clock.lastBreath = rotation.direction = direction;
+    }
+    return true;
+  } finally {
+    if (clock.spokenMarks === marks) clock.pendingBreath = null;
   }
-  // A busy opening cue may finish mid-cycle. Never start an inhale just
-  // before the visual exhale (or vice versa).
-  const change = now + 1000*((key === "inhale" ? 4 : 10) - elapsed % 10);
-  if (duration > (change-now)/1000) return;
-  clock.pendingBreath = key;
-  return coach.play(key, {now, deadline:Math.min(deadline, change + 350)}).then(played => {
-    if (clock.spokenMarks !== marks) return;
-    clock.pendingBreath = null;
-    if (played) clock.lastBreath = key;
-  });
 }
 
 export function pickCalmVoice(voices, voiceLang = "en", gender = "female") {
   if (!Array.isArray(voices) || !voices.length) return { voice: null, matchedGender: false };
   const langMatch = voiceLang === "yue"
-    ? v => /^(?:zh[-_]HK|yue(?:[-_]HK|[-_]Hant)?)$/i.test(v.lang) || /cantonese|粵語|廣東話|hong kong/i.test(v.name || "")
+    ? v => !/mandarin|putonghua|普通[話话]|國語|国语|xiaoxiao|yunxi|yunjian|yunyang|xiaoyi|xiaochen|zh[-_]cn|cmn/i.test(`${v.lang} ${v.name} ${v.voiceURI}`) &&
+      (/^(?:zh[-_]HK|yue(?:[-_]HK|[-_]Hant)?)$/i.test(v.lang) || /cantonese|粵語|廣東話/i.test(v.name || ""))
     : v => /^en(?:[-_](?:US|GB|AU|CA|IE|NZ))?/i.test(v.lang);
-  const candidates = voices.filter(langMatch);
-  const pool = candidates.length ? candidates : (
-    voiceLang === "yue" ? voices.filter(v => /^zh/i.test(v.lang)) : voices.filter(v => /^en/i.test(v.lang))
-  );
+  const pool = voices.filter(langMatch);
   if (!pool.length) return { voice: null, matchedGender: false };
 
   const patterns = VOICE_PATTERNS[voiceLang] || VOICE_PATTERNS.en;
@@ -133,7 +181,7 @@ export function createVoiceCoach(
   optionsFn = () => ({ enabled: state?.voiceGuidance !== false }),
   engine = createAudio(host)
 ) {
-  let lastHighPriorityAt = -Infinity, generation = 0, busy = false;
+  let lastHighPriorityAt = -Infinity, generation = 0, busy = false, opening = false;
   let sources = [], utterance, voices = [], speechTimer, voiceGain, onFinish, startsAt;
   const synth = host.speechSynthesis;
 
@@ -148,27 +196,37 @@ export function createVoiceCoach(
   function refreshVoices() {
     try {
       const list = synth?.getVoices?.();
-      if (list?.length) voices = list;
+      if (list) voices = list;
     } catch {}
   }
   synth?.addEventListener?.("voiceschanged", refreshVoices);
 
-  function finish(ticket) {
+  function finish(ticket, duckUntil = 0) {
     if (ticket !== generation) return;
     clearTimeout(speechTimer);
     sources = [];
     utterance = null;
     busy = false;
     voiceGain = null;
-    engine.duckMusic(false);
+    engine.duckMusic(false, duckUntil);
     const done = onFinish;
     onFinish = null;
     done?.();
   }
 
-  function stop() {
+  function queued() {
+    if (utterance?.release && startsAt === Infinity) return ["release"];
+    if (utterance && utterance.cueEnd > Date.now() + (utterance.release ? 800 : 1000)) return utterance.replay;
+    return sources.filter(source => {
+      const now = engine.context.currentTime;
+      if (source.cueStart > now) return opening || source.cueKey === "release";
+      return source.cueEnd > now + (source.cueKey === "release" ? .8 : 1) && replayable(source.cueKey);
+    }).map(source => source.cueKey);
+  }
+
+  function cancelPlayback() {
     // A scheduled source may still be waiting for the chime to finish.
-    const unstarted = busy && (startsAt === Infinity || startsAt > engine.context?.currentTime);
+    const unstarted = opening && busy && (startsAt === Infinity || startsAt > engine.context?.currentTime);
     generation++;
     const end = voiceGain && engine.context.currentTime + .020;
     if (voiceGain) {
@@ -187,6 +245,25 @@ export function createVoiceCoach(
     return unstarted;
   }
 
+  function stop() {
+    const unstarted = cancelPlayback();
+    // A midpoint can have finished while the music is still waiting for left_10s.
+    engine.releaseDuck?.();
+    return unstarted;
+  }
+
+  function warm(ids, withMusic) {
+    const cfg = options();
+    const key = cfg.enabled ? cfg.key : null;
+    engine.select(key);
+    return engine.warm(key, ids, withMusic);
+  }
+
+  function prepare(current, next) {
+    const cfg = options();
+    if (cfg.enabled) return engine.prepare(cfg.key, current, next);
+  }
+
   function unlock() {
     const cfg = options();
     if (!cfg.enabled) return;
@@ -195,29 +272,46 @@ export function createVoiceCoach(
     return engine.pack(cfg.key);
   }
 
-  function fallback(keys, cfg, ticket, delay, deadline) {
+  function fallback(keys, cfg, ticket, delay, deadline, onError, duckUntil) {
     if (!synth?.speak || !host.SpeechSynthesisUtterance) return false;
     const text = keys.map(key => voicePhrase(key, cfg.lang, host)).join(" ").trim();
     if (!text) return false;
     refreshVoices();
     const { voice, matchedGender } = pickCalmVoice(voices, cfg.lang, cfg.gender);
+    if (cfg.lang === "yue" && !voice) return false;
     const u = utterance = new host.SpeechSynthesisUtterance(text);
     u.lang = voice?.lang || (cfg.lang === "yue" ? "zh-HK" : "en-US");
     u.rate = cfg.lang === "yue" ? .90 : .88;
     u.pitch = cfg.gender === "male" ? (matchedGender ? .94 : .84) : (matchedGender ? .98 : 1.04);
     if (voice) u.voice = voice;
-    u.onend = u.onerror = () => finish(ticket);
+    u.release = keys[0] === "release";
+    u.replay = keys.filter(replayable);
+    u.onend = () => {
+      if (ticket !== generation) return;
+      if (!/^(inhale|exhale)_/.test(keys[0])) lastHighPriorityAt = Date.now();
+      finish(ticket, duckUntil);
+    };
+    const fail = u.onerror = () => {
+      if (ticket !== generation) return;
+      stop();
+      onError?.();
+    };
     const speak = () => {
       if (ticket !== generation) return;
-      if (host.document?.hidden || Date.now() >= deadline) return finish(ticket);
+      if (host.document?.hidden || Date.now() >= deadline) return fail();
       try {
         if (synth.paused) synth.resume?.();
         engine.duckMusic(true);
         const timeout = Math.min(deadline - Date.now(), Math.max(4000, text.length * 180));
-        speechTimer = setTimeout(() => { if (ticket === generation) stop(); }, timeout);
+        speechTimer = setTimeout(fail, timeout);
+        // Device TTS has no decoded buffer. Approximate the duration until
+        // the actual end event, including longer setup sentences.
+        const words = cfg.lang === "yue" ? text.length : text.split(/\s+/).length;
+        const estimate = Math.max(words*(cfg.lang === "yue" ? 300 : 450),cueDuration(keys[0])*1000);
+        u.cueEnd = Math.min(deadline,Date.now()+estimate);
         startsAt = -Infinity;
         synth.speak(u);
-      } catch { stop(); }
+      } catch { fail(); }
     };
     if (delay) speechTimer = setTimeout(speak, delay * 1000);
     else speak();
@@ -228,20 +322,21 @@ export function createVoiceCoach(
     return engine.cueDuration?.(options().key, key) ?? 2.5;
   }
 
-  async function play(cues, { now = Date.now(), delay = 0, force = false, deadline = Infinity, onEnd } = {}) {
+  async function play(cues, { now = Date.now(), delay = 0, force = false, deadline = Infinity, duckUntil = 0, optional = false, onScheduled, onEnd, onError } = {}) {
     const cfg = options();
-    const keys = Array.isArray(cues) ? cues : [cues];
+    let keys = Array.isArray(cues) ? cues : [cues];
     if (!cfg.enabled || !keys.length || host.document?.hidden) return false;
-    const breath = keys[0] === "inhale" || keys[0] === "exhale";
+    const breath = /^(inhale|exhale)_/.test(keys[0]);
+    if (optional && busy) return false;
     if (breath && (busy || now - lastHighPriorityAt < BREATH_COOLDOWN_MS)) return false;
-    stop();
+    cancelPlayback();
     const ticket = generation;
-    if (!breath) lastHighPriorityAt = now;
     busy = true;
+    opening = !optional;
     startsAt = Infinity;
     onFinish = onEnd;
     try {
-      const clip = await engine.pack(cfg.key);
+      const clip = await engine.pack(cfg.key,keys);
       if (ticket !== generation) return;
       if (engine.resuming) await engine.resuming;
       if (ticket !== generation) return;
@@ -256,10 +351,15 @@ export function createVoiceCoach(
         // slice(s) before starting any source, including priority reminders.
         const ready = Date.now();
         delay = Math.max(0, delay - (ready - now)/1000);
-        const duration = keys.reduce((sum, key) => {
+        let duration = keys.reduce((sum, key) => {
           const cue = clip?.cues[key];
           return sum + (cue ? (cue.end - cue.start)/clip.playbackRate : cueDuration(key));
         }, .46 * (keys.length - 1));
+        if (keys.length === 2 && keys[1].startsWith("setup_") &&
+            (!clip || ready + (duration + delay + 1.5)*1000 > deadline)) {
+          keys = keys.slice(1);
+          duration = cueDuration(keys[0]);
+        }
         const margin = keys[0] === "switch_sides" ? .25 : .35;
         if (ready + (duration + delay + margin)*1000 > deadline + 1e-6) {
           finish(ticket);
@@ -271,7 +371,10 @@ export function createVoiceCoach(
         return false;
       }
       if (!clip) {
-        if (fallback(keys, cfg, ticket, delay, deadline)) return true;
+        if (fallback(keys, cfg, ticket, delay, deadline, onError, duckUntil)) {
+          onScheduled?.(utterance?.cueEnd ?? Date.now() + (delay + cueDuration(keys[0]))*1000);
+          return true;
+        }
         finish(ticket);
         return false;
       }
@@ -284,14 +387,21 @@ export function createVoiceCoach(
       for (const key of keys) {
         const { start, end } = clip.cues[key];
         const source = ctx.createBufferSource();
-        source.buffer = clip.buffer;
+        source.buffer = clip.cues[key].buffer;
+        source.cueKey = key;
+        source.cueStart = when;
+        source.cueEnd = when + (end - start) / clip.playbackRate;
         source.playbackRate.value = clip.playbackRate;
         source.connect(output);
         sources.push(source);
         source.start(when, start, end - start);
-        when += (end - start) / clip.playbackRate + .46;
+        when = source.cueEnd + .46;
       }
-      sources.at(-1).onended = () => finish(ticket);
+      const ready = Number.isFinite(deadline) ? Date.now() : now;
+      const scheduledEnd = ready + (sources.at(-1).cueEnd - ctx.currentTime)*1000;
+      onScheduled?.(scheduledEnd);
+      if (!breath) lastHighPriorityAt = scheduledEnd;
+      sources.at(-1).onended = () => finish(ticket, duckUntil);
       return true;
     } catch {
       if (ticket === generation) stop();
@@ -299,7 +409,7 @@ export function createVoiceCoach(
     }
   }
 
-  return { unlock, play, stop, cueDuration };
+  return { unlock, play, stop, queued, cueDuration, warm, prepare };
 }
 
 export const voice = createVoiceCoach(undefined, undefined, audio);

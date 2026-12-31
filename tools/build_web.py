@@ -20,8 +20,11 @@ SRC = WEB / "src"
 DIST = ROOT / "dist"
 ICONS = ("icons/logo.svg", "icons/icon-192.png", "icons/icon-512.png")
 WEB_ASSETS = ("icons/social-preview.png",)
-AUDIO = ("audio/manifest.json", "audio/zen-loop.mp3", "audio/voice-en-f.mp3",
-         "audio/voice-en-m.mp3", "audio/voice-yue-f.mp3", "audio/voice-yue-m.mp3")
+EXERCISES = tuple(json.loads((WEB / "data/exercises.json").read_text("utf8"))["exercises"])
+AUDIO = ("audio/manifest.json", "audio/zen-loop.mp3", *(
+    filename for voice in ("en-f", "en-m", "yue-f", "yue-m")
+    for filename in (f"audio/shared-{voice}.mp3", *(f"audio/ex-{voice}-{code}.mp3" for code in EXERCISES))
+))
 
 LOCALE_NAME = r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*\.json"
 

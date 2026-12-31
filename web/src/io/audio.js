@@ -1,4 +1,5 @@
 const MUSIC_LEVEL = .54, DUCK_LEVEL = .28;
+const DUCK_HOLD_MS = 750;
 
 // Browsers can leave resume() pending indefinitely when autoplay is blocked.
 export async function resumeAudio(context) {
@@ -10,7 +11,7 @@ export async function resumeAudio(context) {
 
 // One gesture-unlocked clock for timer chimes, speech and the ambient bed.
 export function createAudio(host = globalThis.window ?? globalThis) {
-  let context, resuming, manifest, selected, music, track, duck, speaking = false;
+  let context, resuming, manifest, voices, selected, music, track, duck, speaking = false;
   let wanted = false, generation = 0, releaseTimer;
 
   function unlock() {
@@ -22,38 +23,88 @@ export function createAudio(host = globalThis.window ?? globalThis) {
     } catch { return null; }
   }
 
+  const decoded = new Map(), transfers = new Map();
+  let plan, controller;
+  const shard = key => /^(?:setup|form|mid)_/.test(key) ? "ex_" + key.split("_")[1] : "shared";
+
   async function request(file, retry) {
     // The worker also honors reload for the manifest and full MP3s.
-    const response = await host.fetch("audio/" + file, retry ? {cache:"reload"} : undefined);
+    const options = retry ? {cache:"reload"} : {};
+    if (host.AbortSignal?.timeout) options.signal = host.AbortSignal.timeout(5000);
+    const response = await host.fetch("audio/" + file, options);
     if (!response.ok) throw Error("Audio unavailable");
     return response;
   }
 
-  async function load(key, retry = false) {
+  function transfer(file, retry) {
+    const id = file + (retry ? ":reload" : "");
+    if (!transfers.has(id)) {
+      transfers.set(id, request(file,retry).then(r => r.arrayBuffer()).finally(() => transfers.delete(id)));
+    }
+    return transfers.get(id);
+  }
+
+  function catalog(retry) {
+    return manifest ||= request("manifest.json",retry).then(r => r.json()).then(data => {
+      voices = data.voices;
+      return data;
+    }).catch(() => (manifest = null));
+  }
+
+  // Warm compressed bytes through the worker. Only gesture playback decodes PCM.
+  async function warm(key, ids, withMusic) {
+    const worker = host.navigator?.serviceWorker?.controller;
+    if (!worker || host.navigator.onLine === false) return;
+    const signature = JSON.stringify([key, ids, withMusic]);
+    if (plan === signature && worker === controller) return;
+    if (worker !== controller) manifest = null;
+    controller = worker;
+    plan = signature;
+    const data = await catalog();
+    const files = key ? ["shared", ...new Set(ids.map(id => "ex_" + id))]
+      .map(group => data?.voices?.[key]?.shards?.[group]?.file) : [];
+    if (withMusic) files.push(data?.music?.file);
+    let failed = false;
+    async function run() {
+      while (plan === signature && controller === worker && files.length) {
+        const file = files.shift();
+        if (!file) { failed = true; continue; }
+        try { await transfer(file); } catch { failed = true; }
+      }
+    }
+    await Promise.all([run(), run()]);
+    if (failed && plan === signature) plan = null;
+  }
+
+  async function load(key, group, retry = false, current = () => true) {
     if (!context?.decodeAudioData || !host.fetch || host.location?.protocol === "file:") return null;
-    const pending = manifest ||= request("manifest.json", retry).then(r => r.json()).catch(() => (manifest = null));
-    const catalog = await pending;
-    const info = key === "music" ? catalog?.music : catalog?.voices?.[key];
-    if (!info) return null;
-    const response = await request(info.file, retry);
-    const bytes = await response.arrayBuffer();
+    const pending = catalog(retry);
+    const data = await pending;
+    if (!current()) return null;
+    const pack = data?.voices?.[key];
+    const info = key === "music" ? data?.music : pack?.shards?.[group];
+    if (!info) return data ? mismatch() : null;
+    const bytes = await transfer(info.file,retry);
     function mismatch() {
+      if (!current()) return null;
       // A worker may have activated between the manifest and MP3 fetches.
       if (manifest === pending) manifest = null;
-      return retry ? null : load(key, true);
+      return retry ? null : load(key, group, true, current);
     }
-    let checkDuration = false;
+    if (!info.bytes || bytes.byteLength !== info.bytes) return mismatch();
     if (host.crypto?.subtle?.digest) {
       const hash = new Uint8Array(await host.crypto.subtle.digest("SHA-256", bytes));
       const hex = Array.from(hash, b => b.toString(16).padStart(2, "0")).join("");
       if (hex !== info.sha256) return mismatch();
-    } else {
-      if (!info.bytes || bytes.byteLength !== info.bytes) return mismatch();
-      checkDuration = true;
     }
-    const buffer = await context.decodeAudioData(bytes);
-    if (checkDuration && (!Number.isFinite(buffer.duration) || !Number.isFinite(info.duration)
-        || Math.abs(buffer.duration - info.duration) > .35 + 1e-9)) return mismatch();
+    if (!current()) return null;
+    let buffer;
+    try {
+      buffer = await context.decodeAudioData(bytes.slice ? bytes.slice(0) : bytes);
+    } catch { return mismatch(); }
+    if (!current()) return null;
+    if (!Number.isFinite(buffer.duration) || !Number.isFinite(info.duration)
+        || Math.abs(buffer.duration - info.duration) > .35 + 1e-9) return mismatch();
     if (key === "music") {
       // The encoder can quantize identical PCM differently. Blend the last
       // 100 ms into the duplicate pre-roll, ending on consecutive samples.
@@ -68,25 +119,62 @@ export function createAudio(host = globalThis.window ?? globalThis) {
         }
       }
     }
-    return { ...info, buffer };
+    return { ...info, playbackRate:pack?.playbackRate, buffer };
   }
 
-  function pack(key) {
-    if (selected?.key !== key) {
-      const entry = { key, ready:load(key).catch(() => null) };
-      selected = entry;
-      entry.ready.then(result => {
-        entry.clip = result;
-        if (!result && selected === entry) selected = null;
+  function select(key) {
+    if (key !== selected) decoded.clear();
+    selected = key;
+  }
+
+  function getShard(key, group) {
+    select(key);
+    let entry = decoded.get(group);
+    if (!entry) {
+      entry = {};
+      const current = () => decoded.get(group) === entry;
+      entry.ready = load(key,group,false,current).catch(() => null).then(clip => {
+        if (!current()) return null;
+        entry.clip = clip;
+        if (!clip) decoded.delete(group);
+        return clip;
       });
     }
-    return selected.ready;
+    decoded.delete(group);
+    decoded.set(group,entry);
+    const exercises = [...decoded.keys()].filter(g => g !== "shared");
+    if (exercises.length > 2) decoded.delete(exercises[0]);
+    return entry.ready;
+  }
+
+  function prepare(key, current, next) {
+    const keep = new Set(["shared", "ex_" + current]);
+    if (next) keep.add("ex_" + next);
+    for (const group of decoded.keys()) if (!keep.has(group)) decoded.delete(group);
+    const essential = Promise.all([getShard(key,"shared"),getShard(key,"ex_" + current)]);
+    if (next) getShard(key,"ex_" + next);
+    return essential;
+  }
+
+  async function pack(key, keys = []) {
+    const groups = [...new Set(keys.length ? keys.map(shard) : ["shared"])];
+    const clips = await Promise.all(groups.map(group => getShard(key,group)));
+    // One group can be evicted while the other is still decoding.
+    if (clips.some((c,i) => !c || decoded.get(groups[i])?.clip !== c)) return null;
+    const cues = {};
+    for (const clip of clips) {
+      for (const [id, cue] of Object.entries(clip.cues)) cues[id] = {...cue, buffer:clip.buffer};
+    }
+    if (keys.some(k => !cues[k])) return null;
+    return {playbackRate:clips[0].playbackRate, cues};
   }
 
   function cueDuration(packKey, key) {
-    const clip = selected?.key === packKey && selected.clip;
-    const cue = clip?.cues?.[key];
-    return cue ? (cue.end - cue.start) / clip.playbackRate : key === "switch_sides" ? 2.4 : 2.5;
+    const clip = selected === packKey && decoded.get(shard(key))?.clip;
+    // A ready screen can appear before its prefetched exercise has decoded.
+    const pack = voices?.[packKey];
+    const cue = clip?.cues?.[key] ?? pack?.shards?.[shard(key)]?.cues?.[key];
+    return cue ? (cue.end - cue.start) / (clip?.playbackRate ?? pack.playbackRate) : key === "switch_sides" ? 2.4 : 2.5;
   }
 
   // Separate gain stages let a cue duck during fade-in, or end during fade-out.
@@ -101,15 +189,29 @@ export function createAudio(host = globalThis.window ?? globalThis) {
     param.linearRampToValueAtTime(value, now + seconds);
   }
 
-  function duckMusic(on) {
+  function releaseDuck() {
+    if (releaseTimer == null) return;
+    clearTimeout(releaseTimer);
+    releaseTimer = null;
+    duck?.gain.setTargetAtTime(MUSIC_LEVEL, context.currentTime, .55);
+  }
+
+  function duckMusic(on, until = 0) {
     speaking = on;
     clearTimeout(releaseTimer);
+    releaseTimer = null;
     if (!duck) return;
-    const gain = duck.gain;
-    if (on) gain.setTargetAtTime(DUCK_LEVEL, context.currentTime, .14);
-    else releaseTimer = setTimeout(() => {
-      gain.setTargetAtTime(MUSIC_LEVEL, context.currentTime, .55);
-    }, 400);
+    if (on) duck.gain.setTargetAtTime(DUCK_LEVEL, context.currentTime, .14);
+    // Keep the normal grace period after the next reminder is due. Its onset
+    // cancels this timer, and a missed reminder cannot leave the bed ducked.
+    else releaseTimer = setTimeout(releaseDuck, Math.max(0, until - Date.now()) + DUCK_HOLD_MS);
+  }
+
+  function prepareMusic() {
+    return music ||= load("music").catch(() => null).then(result => {
+      if (!result) music = null;
+      return result;
+    });
   }
 
   async function setMusic(on, {fadeOut = .5} = {}) {
@@ -117,6 +219,7 @@ export function createAudio(host = globalThis.window ?? globalThis) {
     wanted = on;
     const ticket = ++generation;
     if (!on) {
+      releaseDuck();
       if (track) {
         ramp(track.fade.gain, 0, fadeOut);
         track.source.stop(context.currentTime + fadeOut);
@@ -125,11 +228,7 @@ export function createAudio(host = globalThis.window ?? globalThis) {
       return;
     }
     try {
-      music ||= load("music").catch(() => null).then(result => {
-        if (!result) music = null;
-        return result;
-      });
-      const clip = await music;
+      const clip = await prepareMusic();
       if (ticket !== generation) return;
       if (!clip) { wanted = false; return; }
       const source = context.createBufferSource(), fade = context.createGain();
@@ -147,8 +246,7 @@ export function createAudio(host = globalThis.window ?? globalThis) {
     } catch { wanted = false; }
   }
 
-  return { unlock, pack, cueDuration, setMusic, duckMusic, get context() { return context; }, get resuming() { return resuming; } };
+  return { unlock, pack, prepare, warm, select, cueDuration, prepareMusic, setMusic, duckMusic, releaseDuck, get context() { return context; }, get resuming() { return resuming; } };
 }
 
 export const audio = createAudio();
-

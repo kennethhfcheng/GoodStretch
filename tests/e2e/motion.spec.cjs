@@ -226,12 +226,32 @@ async function hosted(browser, url) {
   await details(page, "E06");
   await playing(page, clip("E06", "female"));
   await page.waitForFunction(async () => !!await caches.match("motion/female/E06-poster.webp"));
+  const audio = require("../../dist/audio/manifest.json");
+  const routine = ["shared","ex_E02","ex_E04","ex_E05","ex_E06","ex_E07","ex_E10"];
+  const warm = async key => page.waitForFunction(async files => {
+    const cached = await Promise.all(files.map(file => caches.match("audio/"+file)));
+    return cached.every(response => response?.status === 200);
+  },[...routine.map(id => audio.voices[key].shards[id].file),audio.music.file]);
+  await warm("en-f");
+  const initial = await page.evaluate(async () => {
+    const name=(await caches.keys()).find(k=>k.startsWith("goodstretch-audio-v"));
+    return (await (await caches.open(name)).keys()).map(req=>req.url.split("/").at(-1));
+  });
+  assert.deepEqual(initial.sort(),[...routine.map(id=>audio.voices["en-f"].shards[id].file),audio.music.file].sort());
+  await click(page,"close");
+  await click(page,"nav","Settings");
+  for (const key of Object.keys(audio.voices)) {
+    const [lang,gender] = key.split("-");
+    await page.selectOption("#voiceLang",lang);
+    await click(page,"voiceGender",gender==="m"?"male":"female");
+    await click(page,"testVoice");
+    await warm(key);
+  }
   await page.context().setOffline(true);
   await page.reload();
   await page.locator(".holdRing").waitFor();
   assert.equal(await page.locator("html").getAttribute("data-figure"), "female");
   assert.ok(await page.evaluate(() => !!window.GOODSTRETCH_LOCALES["zh-Hant"]));
-  const audio = require("../../dist/audio/manifest.json");
   const partial = await page.evaluate(async () => {
     const response = await fetch("audio/zen-loop.mp3",{headers:{Range:"bytes=32-63"}});
     return [response.status, response.headers.get("content-range"), (await response.arrayBuffer()).byteLength];
@@ -255,27 +275,31 @@ async function hosted(browser, url) {
     await click(page,"testVoice");
     await page.waitForFunction(()=>window.audioStarts.length===1);
     const start = await page.evaluate(()=>window.audioStarts[0]);
-    assert.equal(start.offset,pack.cues.preview.start);
-    assert.equal(start.duration,pack.cues.preview.end-pack.cues.preview.start);
+    assert.equal(start.offset,pack.shards.shared.cues.preview.start);
+    assert.equal(start.duration,pack.shards.shared.cues.preview.end-pack.shards.shared.cues.preview.start);
     assert.ok(Math.abs(start.rate-pack.playbackRate)<1e-6);
   }
   await click(page,"nav","Today");
   await click(page,"startAuto");
   await page.waitForFunction(()=>window.audioStarts.some(s=>s.loop));
+  await page.locator('.autoView[data-phase="ready"]').waitFor();
+  await click(page,"skipAuto");
+  await page.locator('.autoView[data-phase="active"]').waitFor();
   await click(page,"pauseAuto");
   await page.evaluate(()=>window.audioStarts.length=0);
   await click(page,"skipAuto");
   const next=await page.locator('.autoView[data-paused="true"][data-phase="ready"] [data-code]').first().getAttribute("data-code");
   assert.deepEqual(await page.evaluate(()=>window.audioStarts),[]);
   await click(page,"pauseAuto");
-  const offset=audio.voices["yue-m"].cues["move_"+next].start;
+  const offset=audio.voices["yue-m"].shards["ex_"+next].cues["setup_"+next].start;
   await page.waitForFunction(offset=>window.audioStarts.some(s=>!s.loop && s.offset===offset),offset);
   await click(page,"pauseAuto");
   await click(page,"pauseAuto");
   await page.waitForFunction(()=>window.audioStarts.filter(s=>s.loop).length===2);
-  assert.equal(await page.evaluate(()=>window.audioStarts.filter(s=>!s.loop).length),1);
+  await page.waitForFunction(offset=>window.audioStarts.filter(s=>!s.loop && s.offset===offset).length===2,offset);
+  assert.equal(await page.evaluate(()=>window.audioStarts.filter(s=>!s.loop).length),2);
   await click(page,"exitAuto");
-  console.log("PASS offline audio ranges, four decoded studio previews, looping music and one intro after paused skip");
+  console.log("PASS offline audio ranges, four decoded studio previews, looping music and interrupted setup replay");
   await click(page, "nav", "Moves");
   await details(page, "E06");
   await playing(page, clip("E06", "female"));

@@ -74,9 +74,12 @@ export function cancelTimers() {
 export async function startTimer(name,seconds,started=Date.now(),meta=null) {
   if (!(seconds>0)) { cancelTimer(name); return tickTimers(); }
   const seq = name === "timer" ? ++timerStartSeq : 0;
-  if (name === "timer") voice.stop();
+  if (name === "timer" && state.timer?.started !== started) voice.stop();
   enableSound();
-  if (name === "timer" && meta?.purpose === "hold") voice.unlock();
+  if (name === "timer" && meta?.purpose === "hold") {
+    voice.unlock();
+    if (meta.moveId) voice.prepare(meta.moveId);
+  }
   const guided = name === "timer" && (meta?.key?.startsWith("g-") ? "shorter" : "standard");
   await save({training:true,guided});
   if (name === "timer" && (seq !== timerStartSeq || !matchesActiveMove(meta) || (meta?.side && meta.side !== practice.activeSide))) return;
@@ -185,8 +188,10 @@ export function tickTimers() {
     if (bEl && bEl.textContent !== bTxt) bEl.textContent = bTxt;
     if (timerEntry?.meta?.purpose==="hold" && timerEntry.endsAt>now && !practice.auto) {
       const totalSec = Math.round((timerEntry.endsAt - (timerEntry.started || now)) / 1000);
-      if (!holdClock || holdClock.gen !== timerEntry.gen) {
-        holdClock = {gen:timerEntry.gen,spokenMarks:new Set()};
+      // Extending the same hold replaces the native alarm, not its coaching clock.
+      if (!holdClock || holdClock.started !== timerEntry.started || holdClock.code !== timerEntry.meta.moveId) {
+        holdClock = {started:timerEntry.started,code:timerEntry.meta.moveId,spokenMarks:new Set(),
+          quietUntil:(timerEntry.started ?? now)+2500};
       }
       if (totalSec >= 10) {
         guideBreath(holdClock,totalSec,timerEntry.endsAt,(now-(timerEntry.started || now))/1000,now);

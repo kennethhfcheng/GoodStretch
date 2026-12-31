@@ -1,79 +1,28 @@
-"""Offline asset builder. Requires edge-tts, numpy, scipy and ffmpeg on PATH.
-
-Only this script contacts the speech service, using fixed coaching lines and
-exercise titles. Re-runs reuse the ignored source cache in assets_src/audio.
-"""
+"""Build sharded speech using local Kokoro and cached Cantonese Edge takes."""
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import re
 import subprocess
+import sys
 from pathlib import Path
 
-import edge_tts
+import edge_cues
 import numpy as np
-from scipy import signal
+from scipy import ndimage, signal
 
-from audio_phrases import lines, source_hash
+from audio_phrases import lines, shards, source_hash
 
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / "assets/audio"
 CACHE = ROOT / "assets_src/audio"
 RATE = 24000
-VOICES = {
-    "en-f": ("en-US-AvaNeural", "-18%", "+0Hz"),
-    "en-m": ("en-US-BrianNeural", "-34%", "+0Hz"),
-    "yue-f": ("zh-HK-HiuGaaiNeural", "-14%", "+0Hz"),
-    "yue-m": ("zh-HK-WanLungNeural", "-24%", "+0Hz"),
-}
+REFERENCE = ROOT / "outputs/audio-lab/v2-r10/pre-encode"
+TARGET_LUFS = {"en-f": -18.5, "en-m": -19.5, "yue-f": -20.1, "yue-m": -19.7}
 PHRASES = lines()
-# Only the service and its sentence marks use phonetic spellings. The
-# manifest fingerprint and device speech use the original exercise names.
-PRONUNCIATIONS = {
-    "en-f": {"move_E10": "Gloot bridge."},
-    # Brian shortens the vowel without a prosodic break before "bridge".
-    "en-m": {"move_E10": "Gloot, bridge."},
-}
-
-
-def spoken_line(pack, key):
-    en, yue = PHRASES[key]
-    return PRONUNCIATIONS.get(pack, {}).get(key, yue if pack.startswith("yue") else en)
-
-
-async def download(packs=VOICES):
-    """One synthesis per voice, keeping sentence marks for slicing."""
-    CACHE.mkdir(parents=True, exist_ok=True)
-    sources = {}
-    for pack in packs:
-        voice, speed, pitch = VOICES[pack]
-        text = "\n".join(spoken_line(pack, key) for key in PHRASES)
-        digest = hashlib.sha256((voice + speed + pitch + text).encode()).hexdigest()[:12]
-        path = CACHE / f"{pack}-{digest}.mp3"
-        meta = path.with_suffix(".json")
-        if not meta.exists() or not path.exists():
-            for attempt in range(6):
-                try:
-                    speech = edge_tts.Communicate(text, voice, rate=speed, pitch=pitch, boundary="SentenceBoundary")
-                    data, marks = bytearray(), []
-                    async for chunk in speech.stream():
-                        if chunk["type"] == "audio":
-                            data.extend(chunk["data"])
-                        elif chunk["type"] == "SentenceBoundary":
-                            marks.append(chunk)
-                    spoken = "".join(mark["text"] for mark in marks)
-                    if not data or "".join(spoken.split()) != "".join(text.split()):
-                        raise ValueError("Incomplete synthesis")
-                    path.write_bytes(data)
-                    meta.write_text(json.dumps(marks, ensure_ascii=False, indent=2), "utf8")
-                    print(pack, len(data), len(marks), flush=True)
-                    break
-                except Exception as exc:
-                    if attempt == 5:
-                        raise
-                    print(f"Retrying {pack}: {exc}", flush=True)
-                    await asyncio.sleep(2 ** attempt)
-        sources[pack] = path, json.loads(meta.read_text("utf8"))
-    return sources
+MUSIC = {"file": "zen-loop.mp3", "bytes": 400749, "duration": 50, "loopStart": 1, "loopEnd": 49,
+         "sha256": "da44a82ef2a1763a1c5df32d4899e7133ec4e5d12193869a856ef021e7128ab6"}
 
 
 def loudness(pcm):
@@ -91,10 +40,14 @@ def encode(name, pcm, target, options):
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-y", "-f", "f32le", "-ar", str(RATE),
            "-ac", str(channels), "-i", "-"]
     raw = pcm.astype("<f4").tobytes()
-    level = loudness(pcm)
-    filters = f"volume={target-level:.3f}dB,alimiter=limit=0.72:attack=5:release=55:level=false:latency=true"
-    subprocess.run(cmd + ["-loglevel", "error", "-af", filters, "-ar", str(RATE),
-                          "-c:a", "libmp3lame", *options, str(path)], input=raw, check=True)
+    gain = target - loudness(pcm) if target is not None else 0
+    filters = f"volume={gain:.3f}dB,alimiter=limit=0.72:attack=5:release=55:level=false:latency=true"
+    limited = subprocess.check_output(cmd + ["-loglevel", "error", "-af", filters, "-f", "f32le", "-"], input=raw)
+    if channels == 1:
+        REFERENCE.mkdir(parents=True, exist_ok=True)
+        np.save(REFERENCE / (path.stem + ".npy"), np.frombuffer(limited, "<f4"))
+    subprocess.run(cmd + ["-loglevel", "error", "-c:a", "libmp3lame", *options, str(path)],
+                   input=limited, check=True)
     payload = path.read_bytes()
     print(name, len(payload), flush=True)
     return {"file": name, "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest(),
@@ -109,6 +62,18 @@ def bell(pcm, hz, db, q):
     mid = -2 * np.cos(omega)
     return signal.lfilter([1 + alpha*a, mid, 1 - alpha*a],
                           [1 + alpha/a, mid, 1 - alpha/a], pcm, axis=0)
+
+
+def high_shelf(pcm, hz, db):
+    """Monotone RBJ high shelf with unit slope and unity DC gain."""
+    a = 10 ** (db / 40)
+    omega = 2 * np.pi * hz / RATE
+    c = np.cos(omega)
+    beta = np.sqrt(2*a) * np.sin(omega)
+    p, m = a + 1, a - 1
+    return signal.lfilter(
+        a * np.array([p + m*c + beta, -2*(m + p*c), p + m*c - beta]),
+        [p - m*c + beta, 2*(m - p*c), p - m*c - beta], pcm, axis=0)
 
 
 def lowpass(pcm, hz):
@@ -242,153 +207,232 @@ def deess(dry, max_db=4.5):
     return dry + (10**(-db/20) - 1)*band
 
 
-def master(take, pack, key):
-    """Close-mic warmth and a short common room with no direct impulse."""
-    cutoff, warmth, boost = {
-        "en-f": (82, 225, 1.55), "en-m": (78, 265, -2.6),
-        "yue-f": (82, 215, 1.4), "yue-m": (88, 185, .5)
-    }[pack]
-    hp = signal.butter(2, cutoff, "highpass", fs=RATE, output="sos")
-    dry = bell(signal.sosfilt(hp, take), warmth, boost, .85)
-    if pack == "en-f":
-        # RBJ high shelf at 6 kHz (RATE / 4), slope 1, gain -0.8 dB.
-        a = 10 ** (-.8 / 40)
-        s = np.sqrt(2 * a)
-        dry = signal.lfilter(a * np.array([a+1+s, -2*(a-1), a+1-s]),
-                             [a+1+s, 2*(a-1), a+1-s], dry)
-    if pack == "yue-m":
-        dry = bell(dry, 3600, 1, .9)
-    if pack == "en-m":
-        dry = bell(dry, 6200, -1.1, 1.2)
-    dry = np.pad(deess(dry, 5.5 if pack == "en-m" else 4.5), (0, round(.320 * RATE)))
-    rng = np.random.default_rng(432)
-    t = np.arange(round(.45 * RATE)) / RATE
-    ir = .032 * rng.normal(size=len(t)) * np.exp(-6.91 * t / .45)
-    ir[t < .012] = 0
-    for ms, level in [(13, .68), (21, -.48), (32, .37), (44, .21), (63, -.14)]:
-        ir[round(ms * RATE / 1000)] += level
-    wet = signal.fftconvolve(dry, lowpass(ir, 3200))[:len(dry)]
-    mix = dry + .07 * np.sqrt(np.sum(dry**2) / np.sum(wet**2)) * wet
-    # Preserve 250 ms of headroom in the three-second side change. Only
-    # HiuGaai's room decay reaches this limit. Never trim the recorded words.
-    if key == "switch_sides":
-        limit = round(2.4 * RATE)
-        assert len(take) + round(.07 * RATE) <= limit
-        mix = mix[:limit]
-    fade = round(.070 * RATE)
-    mix[-fade:] *= .5 + .5 * np.cos(np.linspace(0, np.pi, fade))
-    return mix
-
-
-def phrasing(take, boundaries, key, pack):
-    # Work from actual quiet intervals. Synthesizer marks include trailing silence.
-    pauses = {"halfway": (.47,), "left_10s": (.45,), "switch_right": (.53,),
-              "halfway_routine": (.61,), "left_2": (.56,), "last_stretch": (.64,),
-              "preview": (.68, .73), "complete": (.75,)}
-    if pack == "en-m":
-        # The soft /ft/ in "left" adds perceived space before the next word.
-        pauses.update(left_10s=(.35,), complete=(.74,))
-    active = np.flatnonzero(np.abs(take) > .0015)
+def phrasing(take, text, marks=None, pack=None):
+    """Change only quiet gaps, leaving the synthesizer's vowels and consonants intact."""
+    active = np.flatnonzero(np.abs(take) > .001)
     if not active.size:
-        raise ValueError("Silent recording")
-    first, last = max(0, active[0]-480), active[-1]+480
-    if boundaries:
-        # Count quiet consonant tails toward the perceived pause. Edit only
-        # the silent middle and leave at least 180 ms around the two words.
-        hop = RATE // 100
-        rms = np.sqrt(np.mean(take[:len(take)//hop*hop].reshape(-1, hop)**2, axis=1))
-        voiced = np.flatnonzero(rms > .025*np.percentile(rms, 98)) * hop
-    for index in reversed(np.flatnonzero(np.diff(active) > .08*RATE)):
-        left, right = active[index:index+2]
-        gap = right - left
-        mid = (left + right)//2
-        seconds = next((pause for b, pause in zip(boundaries, pauses.get(key, ()))
-                        if left <= b <= right), None)
-        if seconds is not None:
-            split = np.searchsorted(voiced, mid)
-            heard = voiced[split] - voiced[split-1] - hop
-            change = max(round(.18*RATE) - gap, round(seconds*RATE) - heard)
-        elif pack == "yue-m" and "，" in PHRASES[key][1] and .22*RATE < gap < .60*RATE:
-            # Leave more breathing room at WanLung's existing clause breaks.
-            change = round(.10*RATE)
-        elif gap > .850*RATE:
-            change = round(.65*RATE) - gap
-        else:
-            continue
-        if change < 0:
-            start = mid + change//2
-            take = np.concatenate((take[:start], take[start-change:]))
-        elif change:
-            take = np.concatenate((take[:mid], np.zeros(change), take[mid:]))
-        last += change
-    take = take[first:last].copy()
-    take[:120] *= np.linspace(0, 1, 120)
-    return take
+        raise ValueError("Silent cue")
+    comma, period = {"yue-f": (260, 460), "yue-m": (280, 480)}.get(pack, (340, 520))
+    pauses = [period if c in ".。" else comma for c in re.findall(r"[.,;。，]", text[:-1])]
+    # Kokoro supplies token positions. For one Edge take per cue, punctuation
+    # separates syllable groups with clear gaps in the 5 ms RMS envelope.
+    hop = RATE // 200
+    power = np.mean(take[:len(take)//hop*hop].reshape(-1, hop)**2, axis=1)
+    frames = np.flatnonzero(power > .0025**2)
+    gaps = [((a+1)*hop, b*hop) for a, b in zip(frames, frames[1:]) if b-a >= 9]
+    if len(gaps) < len(pauses):
+        raise ValueError(f"Missing pause in {text!r}")
+    if marks is None:
+        cuts = sorted(sorted(gaps, key=lambda g: g[1]-g[0], reverse=True)[:len(pauses)])
+    else:
+        cuts = []
+        for start, end in marks:
+            where = (start + end)*RATE/2
+            def score(gap):
+                lo, hi = gap
+                return min(.3*RATE, hi-lo) - 3*max(0, lo-where, where-hi)
+            lo, hi = max(gaps, key=score)
+            if max(lo-where, where-hi) > .10*RATE:
+                raise ValueError(f"No quiet punctuation boundary in {text!r}")
+            cuts.append((lo, hi))
+    if len(cuts) != len(pauses) or cuts != sorted(set(cuts)):
+        raise ValueError(f"Unresolved speech boundaries in {text!r}: {cuts}")
+    # Preserve both edges of the quiet interval, fading only its centre.
+    parts = []
+    offset = max(0, active[0]-480)
+    for (lo, hi), ms in zip(cuts, pauses):
+        guard = min(960, (hi-lo)//2)
+        part = take[offset:lo+guard].astype(float)
+        part[-240:] *= np.linspace(1, 0, 240)
+        parts.extend([part, np.zeros(ms*24-2*guard)])
+        offset = hi-guard
+    parts.append(take[offset:active[-1]+481].astype(float))
+    for part in parts[::2]:
+        part[:120] *= np.linspace(0, 1, 120)
+    return np.concatenate(parts)
 
 
-def level_cues(takes):
-    """Apply one gain per cue, preserving articulation and intra-phrase dynamics."""
-    levels = {key: loudness(take) for key, take in takes.items()}
-    center = np.median(list(levels.values()))
-    for key, db in levels.items():
-        delta = db - center
-        takes[key] *= 10**((np.clip(delta * .1, -.25, .25) - delta) / 20)
+def master(x, pack):
+    """55% soft controls on Kokoro, softdsp2 close-mic controls on Cantonese."""
+    def envelope(ms):
+        power = ndimage.uniform_filter1d(x*x, round(ms * RATE/1000))
+        return 10*np.log10(np.maximum(1e-14, power))
+
+    hk = pack.startswith("yue")
+    female = pack.endswith("f")
+    if pack == "en-m":
+        x = bell(bell(x, 180, 1.25, .85), 3500, -1.1, .8)
+    x = signal.sosfilt(signal.butter(2, 72, "highpass", fs=RATE, output="sos"), x)
+    if hk:
+        x = bell(x, 250 if female else 215, 2.2 if female else 1.8, .85)
+        x = bell(x, 3354, -3.2, .80)
+    else:
+        x = bell(x, 235 if female else 168, .55*(1.8 if female else 1.25), .85)
+        x = bell(x, 3180, -2.6*.55, .8)
+        x = bell(x, 7850, .55, 1.25)
+    x = deess(x, 5.)
+    env = envelope(34)
+    over = env - (np.percentile(env, 90)-4)
+    knee = np.where(over < -5, 0, np.where(over > 5, over, (over+5)**2/20))
+    if hk:
+        comp = ndimage.uniform_filter1d(np.minimum(4, knee/3), round(.007*RATE))
+        trans = np.clip((envelope(3)-envelope(44)-3)*.65, 0, 2.8)
+        reduction = comp + ndimage.uniform_filter1d(trans, round(.003*RATE))
+    else:
+        trans = np.clip((envelope(4)-envelope(44)-3)*.6, 0, 2.4)
+        reduction = .55*ndimage.uniform_filter1d(np.minimum(4, knee*.32)+trans, round(.007*RATE))
+    x *= 10**(-reduction/20)
+    t = np.arange(round((.35 if hk else .32)*RATE))/RATE
+    ir = np.random.default_rng(328).normal(size=len(t))*np.exp(-6.91*t/(.35 if hk else .3))
+    ir[t < .017] = 0
+    x = np.pad(x, (0, len(t)))
+    wet = signal.fftconvolve(x, lowpass(ir, 3200 if hk else 3400))[:len(x)]
+    x += wet*(.05 if hk else .038)*np.linalg.norm(x)/np.linalg.norm(wet)
+    # Retain audible room decay, taper the low-level tail into the shard guard.
+    x = x[:max(len(x)-len(t)+1920, np.flatnonzero(abs(x) > .0005)[-1]+480)]
+    x[-480:] *= np.linspace(1, 0, 480)
+    return x
 
 
-def voice_sprite(pack, path, marks):
-    # Service offsets are in 100 ns ticks, at native speech speed.
-    raw = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", str(path),
-                                   "-ar", str(RATE), "-ac", "1", "-f", "f32le", "-"])
-    samples = np.frombuffer(raw, dtype="<f4")
-    pending = iter(marks)
-    takes = {}
-    for key in PHRASES:
-        # Keep the internal pause in multi-sentence cues.
-        sentence = next(pending)
-        text = sentence["text"]
-        start = sentence["offset"]
-        boundaries = []
-        target = spoken_line(pack, key)
-        while text != target and target.startswith(text):
-            sentence = next(pending)
-            if pack != "yue-f":
-                boundaries.append(round((sentence["offset"] - start) * RATE / 1e7))
-            text += (" " if target.startswith(text + " ") else "") + sentence["text"]
-        if text != target:
-            raise ValueError(f"Unexpected sentence in {pack}/{key}: {text!r}")
-        end = sentence["offset"] + sentence["duration"]
-        take = samples[round(start * RATE / 1e7):round(end * RATE / 1e7)]
-        takes[key] = master(phrasing(take, boundaries, key, pack), pack, key)
-    if next(pending, None):
-        raise ValueError("Unconsumed sentence")
+def tail_lift(dry, x):
+    """Use the last voiced frame, excluding room decay and final unvoiced sounds."""
+    import parselmouth
+    pitch = parselmouth.Sound(dry, sampling_frequency=RATE).to_pitch(
+        time_step=.01, pitch_floor=65, pitch_ceiling=425)
+    end = pitch.xs()[pitch.selected_array["frequency"] > 0][-1] + .015
+    t = np.arange(len(x))/RATE
+    env = np.sqrt(np.maximum(1e-14, ndimage.uniform_filter1d(x*x, round(.04*RATE))))
+    ref = np.percentile(env, 85)
+    lift = np.clip((ref-env)/ref*1.8, 0, 1)
+    lift *= np.clip(np.minimum((t-end+.35)/.055, (end+.05-t)/.05), 0, 1)
+    return x * 10**(lift*1.5/20)
 
-    level_cues(takes)
-    gap = np.zeros(round(.1 * RATE))
-    parts = [np.zeros(RATE // 10)]
-    cursor = len(parts[0])
+
+def room_floor(x, key):
+    """Blend in deterministic -65 dBFS room tone only where speech has fallen away."""
+    seed = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8])
+    floor = lowpass(np.random.default_rng(seed).normal(size=len(x)), 3400)
+    floor *= 10**(-65/20) / np.std(floor)
+    rms = np.sqrt(np.maximum(1e-18, ndimage.uniform_filter1d(x*x, 960)))
+    gain = ndimage.uniform_filter1d(np.clip((.006-rms)/.005, 0, 1), 720)
+    gain[:240] *= np.linspace(0, 1, 240)
+    gain[-480:] *= np.linspace(1, 0, 480)
+    return x + floor*gain
+
+
+def trim_ready_decay(x):
+    """Keep 30 ms beyond the last -60 dBFS frame, preserving every spoken sample."""
+    hop = RATE // 200
+    frames = x[:len(x)//hop*hop].reshape(-1, hop)
+    last = np.flatnonzero(np.mean(frames**2, axis=1) > 1e-6)[-1]
+    end = (last+1)*hop + round(.030*RATE)
+    if end < len(x):
+        x = x[:end].copy()
+        x[-480:] *= np.linspace(1, 0, 480)
+    return x
+
+
+def voice_sprite(pack, group, takes, options):
+    gap = np.zeros(RATE // 10)
+    parts = [gap]
+    cursor = len(gap)
     cues = {}
     for key, take in takes.items():
         end = cursor + len(take)
         cues[key] = {"start": cursor / RATE, "end": end / RATE}
         parts.extend((take, gap))
         cursor = end + len(gap)
-    # Mono speech is duplicated into both Web Audio channels (+3 LU).
-    # A file-wide 36k ABR spends too many bits on the room tails. Target
-    # ~36 kbps on active speech with VBR, retaining the full sibilance band.
-    quality = {"en-m": "7.0", "yue-m": "8.4"}.get(pack, "8.2")
-    options = ["-compression_level", "0", "-q:a", quality, "-cutoff", "8800"]
-    info = encode(f"voice-{pack}.mp3", np.concatenate(parts), -18.5, options)
-    voice, rate, pitch = VOICES[pack]
-    return {**info, "voice": voice, "rate": rate, "pitch": pitch, "tempo": 1,
-            "playbackRate": 1, "cues": cues}
+    filename = f"shared-{pack}.mp3" if group == "shared" else f"ex-{pack}-{group[3:]}.mp3"
+    # Individual gains were already matched. Keep unity gain through the limiter.
+    pcm = np.concatenate(parts)
+    info = encode(filename, pcm, None, options)
+    decoded = np.frombuffer(subprocess.check_output(
+        ["ffmpeg", "-v", "error", "-i", str(DEST / filename), "-f", "f32le", "-"]), "<f4")
+    # LAME can retain up to 47 extra samples of encoder padding at 24 kHz.
+    if not 0 <= len(decoded) - len(pcm) < 48:
+        raise ValueError(f"Gapless decode failed for {filename}")
+    info["duration"] = len(decoded) / RATE
+    clips = [decoded[round(c["start"]*RATE):round(c["end"]*RATE)] for c in cues.values()]
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        for key, db in zip(cues, workers.map(loudness, clips)):
+            if not (-20.5 if pack == "yue-f" else -20.1) <= db <= -18.0:
+                raise ValueError(f"{filename}/{key} decoded at {db} LUFS")
+    return {**info, "cues": cues}
+
+
+def build_pack(pack, raw, identity, marks=None):
+    lang = int(pack.startswith("yue"))
+    def prepare(key):
+        x = raw[key]
+        dry = phrasing(x, PHRASES[key][lang], None if marks is None else marks[key], pack)
+        take = master(dry, pack)
+        if pack == "en-f":
+            take = tail_lift(dry, take)
+        else:
+            take = bell(take, 2800, -2.2 if pack == "yue-f" else -1.8, .85)
+        if pack == "yue-f":
+            take = high_shelf(take, 4800, -1.8)
+        elif pack == "yue-m":
+            take = high_shelf(take, 5000, -1.0)
+        level = loudness(take)
+        if not np.isfinite(level):
+            raise ValueError(f"Invalid level {pack} {key}")
+        take *= 10**((TARGET_LUFS[pack]-level)/20)
+        # HiuGaai's longest ready pairs otherwise need a 17 s countdown.
+        if pack == "yue-f" and key in {"left_2", "left_3", "setup_S03_ankle"}:
+            take = trim_ready_decay(take)
+        return room_floor(take, pack+key) if lang else take
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        takes = dict(zip(raw, pool.map(prepare, raw)))
+    for key, take in takes.items():
+        if key.startswith("mid_") or key in {"halfway_1", "halfway_2", "halfway_3"}:
+            if len(take) > 3.5*RATE:
+                raise ValueError(f"{pack}/{key} leaves less than 1.5 s before the ten-second reminder")
+    longest = max(len(t) for k, t in takes.items() if k.startswith("setup_"))
+    for key in ("halfway_routine", "left_3", "left_2", "last_stretch"):
+        if (len(takes[key]) + longest)/RATE + .5 + .46 + 1.5 > 15:
+            raise ValueError(f"{pack}/{key} exceeds the standard ready window")
+    # Per-voice VBR settings include the 23 individual Xing headers and guards.
+    quality = {"en-f": 4.7, "en-m": 6.7, "yue-f": 6.9, "yue-m": 6.9}[pack]
+    # Spend Nicole's available bits on quiet voiced detail below 8.5 kHz.
+    cutoff = "8500" if pack == "en-f" else "10500"
+    options = ["-compression_level", "0", "-q:a", str(quality), "-cutoff", cutoff]
+    files = {group: voice_sprite(pack, group, {k: takes[k] for k in keys}, options)
+             for group, keys in shards(PHRASES).items()}
+    total = sum(f["bytes"] for f in files.values())
+    seconds = sum(f["duration"] for f in files.values())
+    print(pack, total, seconds, flush=True)
+    if seconds > 620 or total > 2_500_000:
+        raise ValueError(f"{pack} exceeds shipping budget")
+    return {**identity, "tempo": 1, "playbackRate": 1,
+            "bytes": total, "duration": seconds, "shards": files}
 
 
 def main():
-    DEST.mkdir(parents=True, exist_ok=True)
-    sources = asyncio.run(download())
-    voices = {pack: voice_sprite(pack, *source) for pack, source in sources.items()}
-    manifest = {"sourceHash": source_hash(PHRASES), "voices": voices, "music": zen()}
+    if hashlib.sha256((DEST / MUSIC["file"]).read_bytes()).hexdigest() != MUSIC["sha256"]:
+        raise ValueError("Restore the locked music loop")
+    # praat-parselmouth 0.4.7 is also available in the local audition environment.
+    sys.path.append(str(ROOT / "outputs/audio-lab/v2-r7/auditions/work/lib"))
+    python = ROOT / "outputs/audio-lab/v2-r1/.venv/Scripts/python.exe"
+    subprocess.run([str(python), str(ROOT / "tools/kokoro_cues.py")], check=True)
+    voices = {}
+    for pack in ("en-f", "en-m"):
+        base = CACHE / "kokoro"
+        meta = json.loads((base / (pack + ".json")).read_text("utf8"))
+        paths = {k: base / path for k, path in meta.pop("paths").items()}
+        raw = {k: np.load(path) for k, path in paths.items()}
+        marks = {k: json.loads(path.with_suffix(".json").read_text("utf8")) for k, path in paths.items()}
+        voices[pack] = build_pack(pack, raw, {"voice": "Kokoro-v1.0-int8", **meta}, marks)
+    for pack, (voice, rate, pitch) in edge_cues.VOICES.items():
+        raw = asyncio.run(edge_cues.download(pack))
+        voices[pack] = build_pack(pack, raw, dict(voice=voice, rate=rate, pitch=pitch))
+    if sum(v["bytes"] for v in voices.values()) > 9_400_000:
+        raise ValueError("Combined voice budget exceeded")
+    manifest = {"sourceHash": source_hash(PHRASES), "voices": voices, "music": MUSIC}
     (DEST / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":")) + "\n", "utf8", newline="\n")
+    for pack in voices:
+        (DEST / f"voice-{pack}.mp3").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

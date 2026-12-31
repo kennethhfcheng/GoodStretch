@@ -4,6 +4,7 @@
 import argparse
 from array import array
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from graphlib import TopologicalSorter
 import hashlib
@@ -40,73 +41,186 @@ def verify_icons():
     print("[PASS] 192/512 PNG icons and 1200x630 social preview verified.")
 
 
+DAY_ONE = ("shared", "ex_E02", "ex_E04", "ex_E05", "ex_E06", "ex_E07", "ex_E10")
+MUSIC_HASH = "da44a82ef2a1763a1c5df32d4899e7133ec4e5d12193869a856ef021e7128ab6"
+SYMMETRIC_SETUP = {"E07", "E09"}
+
+
 def check_audio_timing(manifest):
     phrases = audio_phrases.lines()
     assert manifest["sourceHash"] == audio_phrases.source_hash(phrases), "Stale audio script"
-    assert len(phrases) == 43
+    groups = audio_phrases.shards(phrases)
+    shared = ("begin begin_left switch_sides switch_right halfway_routine left_3 left_2 last_stretch "
+              "rest_15 rest_20 rest_30 rest_generic set_2_2 set_2_3 set_3_3 release complete preview").split()
+    for pool, size in (("inhale", 4), ("exhale", 4), ("halfway", 3), ("left_10s", 3)):
+        shared.extend(f"{pool}_{n+1}" for n in range(size))
+    assert len(phrases) == 83 and len(groups) == 23 and groups["shared"] == shared
+    for code in build_web.EXERCISES:
+        expected = [f"setup_{code}", f"form_{code}"]
+        if code == "S03":
+            expected.insert(1, "setup_S03_ankle")
+        if code == "E11":
+            expected.append("form_E11_full_reach")
+        if code in {"E01", "E03", "E06", "S03", "S04"}:
+            expected.append(f"mid_{code}")
+        assert groups["ex_" + code] == expected
+    assert set(manifest["voices"]) == {"en-f", "en-m", "yue-f", "yue-m"}
     for name, pack in manifest["voices"].items():
-        assert list(pack["cues"]) == list(phrases)
-        assert pack["playbackRate"] == 1, "Unexpected sprite rate change"
-        limit = 122 if name.startswith("yue") else 104
-        assert 0 < pack["duration"] <= limit, "Voice duration out of range"
-        previous = -.10
-        for key, cue in pack["cues"].items():
-            assert previous + .10 - 1e-9 <= cue["start"] < cue["end"] <= pack["duration"], f"Invalid cue {key}"
-            previous = cue["end"]
-        # Auto changes sides after three seconds, including the initial chime.
-        switch = pack["cues"]["switch_sides"]
-        assert .35 + (switch["end"] - switch["start"]) / pack["playbackRate"] <= 2.75 + 1e-9, "Late switch"
+        if name.startswith("en"):
+            assert pack["voice"] == "Kokoro-v1.0-int8"
+            assert pack["weights"] == ({"af_nicole": .6, "af_heart": .4} if name == "en-f" else {"am_echo": .74, "af_nicole": .26})
+            assert pack["speed"] == (.89 if name == "en-f" else .86)
+        else:
+            assert pack["voice"] == ("zh-HK-HiuGaaiNeural" if name == "yue-f" else "zh-HK-WanLungNeural")
+            assert pack["rate"] == ("-10%" if name == "yue-f" else "-25%")
+            assert pack["pitch"] == ("-2Hz" if name == "yue-f" else "-1Hz")
+        assert pack["tempo"] == pack["playbackRate"] == 1, "Unexpected sprite rate change"
+        files = pack["shards"]
+        assert list(files) == list(groups)
+        assert abs(sum(x["duration"] for x in files.values()) - pack["duration"]) < .000001
+        assert sum(x["bytes"] for x in files.values()) == pack["bytes"]
+        lengths = {}
+        for group, keys in groups.items():
+            shard = files[group]
+            filename = f"shared-{name}.mp3" if group == "shared" else f"ex-{name}-{group[3:]}.mp3"
+            assert shard["file"] == filename
+            assert list(shard["cues"]) == keys
+            previous = -.10
+            for key, cue in shard["cues"].items():
+                assert previous + .10 - 1e-9 <= cue["start"] < cue["end"] <= shard["duration"], f"Invalid cue {key}"
+                previous = cue["end"]
+                lengths[key] = cue["end"] - cue["start"]
+        assert lengths["switch_sides"] <= 4.5 + 1e-9, "Late switch"
+        for key, duration in lengths.items():
+            if key.startswith("setup_"):
+                assert duration <= 13.5 + 1e-9, f"Late setup {key}"
+            if key.startswith("form_"):
+                side = lengths["begin_left"] + .46 if key.split("_")[1] in SYMMETRIC_SETUP else 0
+                # These bilateral sets last at least 30 s, so even their
+                # earliest halfway reminder is 15 s in. Unit tests replay
+                # each actual prescription at three timer cadences.
+                window = 15 if key.split("_")[1] in {"E07", "E09", "E11", "E12"} else 10
+                assert .35 + duration + side + .35 <= window, f"Late opening {key}"
+            if key.startswith(("inhale_", "exhale_")):
+                assert duration <= (2.4 if key.startswith("inhale_") else 3.8) + 1e-9, f"Late breath {key}"
     music = manifest["music"]
+    assert music["sha256"] == MUSIC_HASH and music["bytes"] == 400_749
     assert .1 <= music["loopStart"] < music["loopEnd"] <= music["duration"] - .1, "Invalid loop guards"
     assert music["loopEnd"] - music["loopStart"] == 48
 
 
+def check_pack_size(name, size, seconds, day_one):
+    assert 0 < size <= 2_500_000, name
+    assert 0 < seconds <= 620, name
+    assert 0 < day_one <= 1_650_000
+
+
 def check_audio_size(voice_bytes, music_bytes, manifest_bytes):
-    assert voice_bytes <= 1_570_000, "Voice budget exceeded"
-    assert music_bytes <= 410_000, "Music exceeds 410 KB"
+    assert voice_bytes <= 9_400_000, "Voice budget exceeded"
+    assert music_bytes <= 410_000 and manifest_bytes <= 80_000
     total = voice_bytes + music_bytes + manifest_bytes
-    assert total <= 1_980_000, "Audio budget exceeded"
+    assert total <= 9_890_000, "Audio budget exceeded"
     return total
 
 
 def verify_audio_mutations():
     original = json.loads((build_web.DIST / "audio/manifest.json").read_text("utf8"))
     case = unittest.TestCase()
-    bad = deepcopy(original)
-    pack = bad["voices"]["yue-m"]
-    pack["cues"]["move_U04"]["end"] = pack["duration"] + .01
-    with case.assertRaisesRegex(AssertionError, "Invalid cue"):
-        check_audio_timing(bad)
-    bad = deepcopy(original)
-    pack = bad["voices"]["yue-f"]
-    pack["cues"]["exhale"]["start"] = pack["cues"]["inhale"]["end"] + .099
-    with case.assertRaisesRegex(AssertionError, "Invalid cue"):
-        check_audio_timing(bad)
-    for field, value, message in [("duration", 123, "Voice duration"), ("playbackRate", .91, "sprite rate")]:
+    for fault in ("missing", "duplicate", "extra", "reordered", "gap", "interval", "wrong", "script",
+                  "speed", "rate", "duration", "bytes", "loop", "switch", "setup", "voice", "tempo", "inhale", "exhale"):
         bad = deepcopy(original)
-        bad["voices"]["yue-m"][field] = value
-        with case.assertRaisesRegex(AssertionError, message):
+        pack = bad["voices"]["yue-m"]
+        files = pack["shards"]
+        shared = files["shared"]["cues"]
+        if fault == "missing":
+            del shared["preview"]
+        elif fault == "duplicate":
+            files["ex_E01"]["cues"]["release"] = shared["release"]
+        elif fault == "extra":
+            shared["unknown"] = shared["release"]
+        elif fault == "reordered":
+            shared["begin"] = shared.pop("begin")
+        elif fault == "gap":
+            shared["inhale_2"]["start"] = shared["inhale_1"]["end"] + .099
+        elif fault == "interval":
+            files["ex_U04"]["cues"]["form_U04"]["end"] = float("nan")
+        elif fault == "wrong":
+            files["ex_E02"], files["ex_E03"] = files["ex_E03"], files["ex_E02"]
+        elif fault == "script":
+            bad["sourceHash"] = "0"*64
+        elif fault == "speed":
+            pack["playbackRate"] = .91
+        elif fault == "tempo":
+            pack["tempo"] = 1.01
+        elif fault == "rate":
+            pack["rate"] = "-29%"
+        elif fault == "duration":
+            pack["duration"] += .1
+        elif fault == "bytes":
+            files["shared"]["bytes"] += 1
+        elif fault == "loop":
+            bad["music"]["loopStart"] = .09
+        elif fault == "voice":
+            pack["voice"] = "en-US"
+        else:
+            # Move later offsets too, so the timing gate alone rejects this cue.
+            group, key, duration = {
+                "switch": ("shared", "switch_sides", 4.501),
+                "setup": ("ex_E02", "setup_E02", 13.501),
+                "inhale": ("shared", "inhale_1", 2.401),
+                "exhale": ("shared", "exhale_1", 3.801),
+            }[fault]
+            delta = 0
+            for cue_key, cue in files[group]["cues"].items():
+                cue["start"] += delta
+                if cue_key == key:
+                    delta = duration - (cue["end"] - cue["start"])
+                cue["end"] += delta
+            files[group]["duration"] += delta
+            pack["duration"] += delta
+        with case.assertRaises(AssertionError, msg=fault):
             check_audio_timing(bad)
-    bad = deepcopy(original)
-    bad["music"]["loopStart"] = .09
-    with case.assertRaisesRegex(AssertionError, "Invalid loop guards"):
-        check_audio_timing(bad)
-    with case.assertRaisesRegex(AssertionError, "Stale audio script"):
-        check_audio_timing({**original, "sourceHash": "0" * 64})
-    for sizes in [(1_570_001, 1, 1), (1, 410_001, 1), (1_570_000, 410_000, 1)]:
+    for name in original["voices"]:
+        caps = [2_500_000, 620, 1_650_000]
+        check_pack_size(name, *caps)
+        for i in range(3):
+            sizes = caps.copy()
+            sizes[i] += 1
+            with case.assertRaises(AssertionError):
+                check_pack_size(name, *sizes)
+    caps = [9_400_000, 410_000, 80_000]
+    assert check_audio_size(*caps) == 9_890_000
+    for i in range(3):
+        sizes = caps.copy()
+        sizes[i] += 1
         with case.assertRaises(AssertionError):
             check_audio_size(*sizes)
+    with case.assertRaisesRegex(AssertionError, "Voice budget"):
+        check_audio_size(4*2_350_001, 400_749, 41_000)
 
 
 def verify_audio():
     root = build_web.DIST
     manifest = json.loads((root / "audio/manifest.json").read_text("utf8"))
     worker = (root / "sw.js").read_text("utf8")
-    assert "audio/manifest.json" in worker
+    assert "audio/manifest.json" in worker and "installShell(audio" not in worker
+    assert worker.count("cacheable(response)") == 4
+    for folder in (build_web.ROOT / "assets/audio", root / "audio"):
+        assert {"audio/" + p.name for p in folder.glob("*.mp3")} == set(build_web.AUDIO[1:])
     assert json.loads(re.search(r"const AUDIO_ASSETS = (.*?);", worker)[1]) == list(build_web.AUDIO[1:])
     assert set(build_web.AUDIO) <= set(build_apk.web_bundle_files())
     assert set(manifest["voices"]) == {"en-f", "en-m", "yue-f", "yue-m"}
     check_audio_timing(manifest)
+
+    def verify_level(item):
+        label, samples = item
+        cmd = ["ffmpeg", "-hide_banner", "-nostats", "-f", "s16le", "-ar", "24000", "-ac", "1",
+               "-i", "-", "-af", "loudnorm=print_format=json", "-f", "null", "-"]
+        scan = subprocess.run(cmd, input=samples, stderr=subprocess.PIPE, check=True).stderr.decode()
+        level = float(json.JSONDecoder().raw_decode(scan[scan.index("{"):])[0]["input_i"])
+        # Allow the same 0.4 LUFS of codec headroom below HiuGaai's new target.
+        minimum = -20.5 if "-yue-f" in label else -20.1
+        assert minimum <= level <= -18.0, f"{label} at {level} LUFS"
 
     def verify_track(track, filename):
         assert track["file"] == filename
@@ -119,7 +233,12 @@ def verify_audio():
             pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-ac", str(channels),
                                            "-ar", "24000", "-f", "s16le", "-"])
             assert abs(len(pcm) / (48000 * channels) - track["duration"]) < .001, f"Wrong duration for {filename}"
-            if channels == 2:
+            if channels == 1:
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    list(pool.map(verify_level, (
+                        (f"{filename}/{key}", pcm[2*round(c["start"]*24000):2*round(c["end"]*24000)])
+                        for key, c in track["cues"].items())))
+            else:
                 # Compare phase-aligned guard copies before the runtime blend.
                 samples = array("h", pcm)
                 if sys.byteorder == "big":
@@ -135,11 +254,16 @@ def verify_audio():
 
     size = 0
     for name, pack in manifest["voices"].items():
-        size += verify_track(pack, f"voice-{name}.mp3")
+        files = pack["shards"]
+        voice_bytes = sum(verify_track(track, track["file"]) for track in files.values())
+        day_one = sum(files[group]["bytes"] for group in DAY_ONE)
+        day_one += manifest["music"]["bytes"] + (root / "audio/manifest.json").stat().st_size
+        check_pack_size(name, voice_bytes, pack["duration"], day_one)
+        size += voice_bytes
     music = manifest["music"]
     music_size = verify_track(music, "zen-loop.mp3")
     size = check_audio_size(size, music_size, (root / "audio/manifest.json").stat().st_size)
-    print(f"[PASS] 4 voice packs with 43 cues each, music loop and SHA-256 verified ({size:,} bytes).")
+    print(f"[PASS] 4 voice packs with 83 cues and 23 shards each, music loop and SHA-256 verified ({size:,} bytes).")
 
 
 def verify_pwa_and_js():
