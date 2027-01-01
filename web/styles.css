@@ -685,24 +685,24 @@ section > .row:last-child {
 }
 .stageBar .autoStart {
   width: 100%;
-  min-height: 38px;
-  height: 38px;
-  padding: 0 18px;
-  gap: 6px;
+  min-height: 46px;
+  height: 46px;
+  padding: 0 22px;
+  gap: 8px;
   border-radius: var(--r-pill);
   color: var(--action);
   background: var(--teal-soft);
   border: 1px solid color-mix(in srgb, var(--action) 34%, transparent);
   font-weight: 650;
-  font-size: 13.5px;
+  font-size: 16.5px;
 }
 .stageBar .autoStart:hover {
   background: color-mix(in srgb, var(--action) 22%, var(--surface));
   color: var(--action);
 }
 .autoStart .icon {
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
 }
 .figureRow {
   margin-top: 12px;
@@ -805,19 +805,19 @@ section > .row:last-child {
   border: var(--b);
   border-radius: var(--r-pill);
   color: var(--fg);
-  min-height: 44px;
-  padding: 4px 14px;
-  font-size: 13.5px;
+  min-height: 52px;
+  padding: 6px 18px;
+  font-size: 16.5px;
 }
 .sideToggle {
   display: inline-flex;
-  gap: 6px;
+  gap: 7px;
 }
 .sideToggle .chip {
-  min-height: 36px;
-  padding: 4px 12px;
+  min-height: 44px;
+  padding: 6px 15px;
   border-radius: var(--r-pill);
-  font-size: 12px;
+  font-size: 15px;
 }
 .mono {
   font-family: var(--font-mono);
@@ -845,13 +845,19 @@ section > .row:last-child {
   border-radius: var(--r-inner);
   background: var(--inset);
 }
+.player > .row:first-child {
+  font-size: 18px;
+}
 .exercise {
   margin-top: 12px;
   flex-wrap: wrap;
   gap: 4px;
 }
+.player .exercise h2 {
+  font-size: 22px;
+}
 .rx {
-  font-size: 13.5px;
+  font-size: 16.5px;
   color: var(--teal);
 }
 .cueArea {
@@ -862,16 +868,16 @@ section > .row:last-child {
 }
 .cue {
   color: var(--muted);
-  font-size: 15px;
-  line-height: 1.55;
+  font-size: 18px;
+  line-height: 1.5;
   margin: 0;
 }
 .tools {
-  gap: 6px;
+  gap: 8px;
   margin: 2px 0 4px;
 }
 .tools button {
-  padding: 4px 14px;
+  padding: 6px 18px;
   border-radius: var(--r-pill);
   background: var(--surface-2);
   border: 1px solid transparent;
@@ -881,9 +887,9 @@ section > .row:last-child {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   margin: 4px 0 8px;
-  padding: 5px 7px 5px 6px;
+  padding: 6px 9px 6px 7px;
   border-radius: var(--r-pill);
   background: var(--surface-2);
   border: var(--b);
@@ -892,17 +898,17 @@ section > .row:last-child {
 .timerRest {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 .timerRest:empty {
   display: none;
 }
 .player .timerRest .chip {
-  min-height: 36px;
-  height: 36px;
-  padding: 0 13px;
-  font-size: 13px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 16px;
+  font-size: 16px;
   background: var(--surface);
   border: var(--b);
 }
@@ -910,24 +916,24 @@ section > .row:last-child {
   border-radius: var(--r-pill);
 }
 .actions button {
-  min-height: 46px;
-  font-size: 15px;
+  min-height: 56px;
+  font-size: 18px;
   border-radius: var(--r-pill);
 }
 .actions .primary {
   flex: 1;
 }
 .actions .arrow {
-  font-size: 26px;
-  width: 46px;
+  font-size: 30px;
+  width: 56px;
   background: var(--surface-2);
   color: var(--fg);
   border: 1px solid transparent;
 }
 .holdRing {
   position: relative;
-  width: 46px;
-  height: 46px;
+  width: 56px;
+  height: 56px;
   flex: none;
   border-radius: 50%;
   color: var(--fg);
@@ -954,7 +960,7 @@ section > .row:last-child {
 }
 .holdRing .holdVal {
   position: absolute;
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 700;
 }
 .breathPill,
@@ -974,6 +980,7 @@ section > .row:last-child {
   background: none;
   padding: 0;
   color: var(--muted);
+  font-size: 14.5px;
 }
 .riskPill,
 .prBadge,
@@ -2460,33 +2467,49 @@ dialog:has([data-action="bodyTab"]) #toast {
   .today:not(:has(.limitPrompt)):has(.player) {
     display: flex;
     flex-direction: column;
-    min-height: calc(100dvh - var(--bottom) - var(--sat) - 8px);
+    min-height: calc(100dvh - var(--bottom) - var(--sat) - 10px);
   }
   body:has(#browserHint:not([hidden])) .today:not(:has(.limitPrompt)):has(.player) {
-    min-height: calc(100dvh - var(--bottom) - var(--sat) - 56px);
+    min-height: calc(100dvh - var(--bottom) - var(--sat) - 58px);
   }
   .today:not(:has(.limitPrompt)) > .player {
     flex: 1 1 auto;
     display: flex;
     flex-direction: column;
+    padding: 12px 10px;
     margin-bottom: 0;
   }
-  .today:not(:has(.limitPrompt)) .cueArea {
+  .today:not(:has(.limitPrompt)) .stageWrap {
     flex: 1 1 auto;
-    min-height: 26px;
-    padding: 2px 2px;
-    margin: 4px 0;
+    min-height: 0;
+    gap: 10px;
+  }
+  .today:not(:has(.limitPrompt)) .stage:not(.videoActive) {
+    flex: 1 1 auto;
+    aspect-ratio: auto;
+    min-height: 196px;
+    max-height: 360px;
+  }
+  .today:not(:has(.limitPrompt)) .cueArea {
+    flex: 0 1 auto;
+    min-height: 54px;
+    max-height: 84px;
+    padding: 4px 2px;
+    margin: 6px 0;
+  }
+  .today:not(:has(.limitPrompt)) .timers {
+    margin: 8px 0 12px;
   }
   .quickCheck {
-    margin: 0 0 4px;
+    margin: 2px 0 8px;
   }
   .quickCheck button {
-    min-height: 38px;
+    min-height: 46px;
   }
   .today .tools button {
-    min-height: 36px;
-    padding: 4px 12px;
-    font-size: 13px;
+    min-height: 44px;
+    padding: 6px 16px;
+    font-size: 16px;
   }
   dialog {
     width: 100%;
@@ -2510,8 +2533,8 @@ dialog:has([data-action="bodyTab"]) #toast {
     margin-top: 6px;
   }
   .cue {
-    font-size: 14.5px;
-    line-height: 1.5;
+    font-size: 17.5px;
+    line-height: 1.48;
   }
   .chip {
     font-size: 13.5px;
@@ -2540,6 +2563,21 @@ dialog:has([data-action="bodyTab"]) #toast {
     font-size: 11.5px;
   }
 }
+@media (max-height: 760px) {
+  .today:not(:has(.limitPrompt)) > .player {
+    padding: 10px 8px;
+  }
+  .today:not(:has(.limitPrompt)) .stage:not(.videoActive) {
+    min-height: 176px;
+  }
+  .today:not(:has(.limitPrompt)) .cueArea {
+    min-height: 42px;
+    margin: 4px 0;
+  }
+  .today:not(:has(.limitPrompt)) .timers {
+    margin: 4px 0 8px;
+  }
+}
 @media (max-height: 700px) {
   main {
     margin-block: 4px;
@@ -2552,6 +2590,9 @@ dialog:has([data-action="bodyTab"]) #toast {
   }
   .player .exercise {
     margin-top: 4px;
+  }
+  .today:not(:has(.limitPrompt)) .cueArea {
+    min-height: 36px;
   }
   .player .tools {
     margin-bottom: 0;
@@ -2605,14 +2646,32 @@ body.kbOpen #rest:not(:empty) {
 /* Motion and move library */
 .mirrored .stage :is(video, img) { transform: scaleX(-1); }
 .motionPoster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.stage:has(.posterCaption) .motionPoster { padding-top: 50px; }
+.stage:has(.posterPlay) .motionPoster { padding-top: 66px; }
 .posterPlay, .posterCaption {
   position: absolute;
-  bottom: 48px;
-  padding: 6px 14px;
-  background: var(--surface);
-  color: var(--fg);
+  top: 10px;
+  max-width: calc(100% - 20px);
+  padding: 6px 15px;
+  background: rgba(20, 25, 34, 0.78);
+  color: #f7fafb;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--r-pill);
-  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: center;
+}
+.posterPlay {
+  padding: 8px 18px;
+  font-size: 16px;
+}
+[data-theme="light"] .posterPlay,
+[data-theme="light"] .posterCaption {
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--fg);
+  border-color: rgba(18, 22, 30, 0.12);
 }
 .moveGrid {
   display: grid;

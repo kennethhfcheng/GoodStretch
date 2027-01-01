@@ -161,6 +161,41 @@ async function localLibrary(browser, colorScheme) {
   await page.close();
 }
 
+async function posterOverlayClearance(browser) {
+  for (const [lang, colorScheme] of [["en", "dark"], ["zh-Hant", "dark"], ["en", "light"], ["zh-Hant", "light"]]) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme, reducedMotion: "reduce" });
+    page.setDefaultTimeout(10000);
+    await page.goto(file);
+    if (lang !== "en") await click(page, "welcomeLang", lang);
+    await page.check("#understandSafety");
+    if (lang === "en") await page.getByRole("button", { name: "Start stretching", exact: true }).click();
+    else await click(page, "setMode", "full");
+    await page.locator(".holdRing").waitFor();
+    const check = async selector => {
+      await page.locator(selector).waitFor();
+      const box = await page.locator(".player .stageWrap").evaluate((wrap, sel) => {
+        const rect = s => wrap.querySelector(s)?.getBoundingClientRect().toJSON();
+        const img = wrap.querySelector(".motionPoster");
+        return {
+          stage: rect(".stage"),
+          pill: rect(sel),
+          controls: rect(".stageOverlay"),
+          padTop: img ? parseFloat(getComputedStyle(img).paddingTop) : 0
+        };
+      }, selector);
+      const info = JSON.stringify({ lang, colorScheme, selector, ...box });
+      assert.ok(box.pill.top >= box.stage.top, info);
+      assert.ok(box.pill.bottom <= box.stage.top + box.padTop, info);
+      assert.ok(box.pill.bottom < box.controls.top, info);
+    };
+    await check(".posterPlay");
+    await click(page, "move", "5");
+    await check(".posterCaption");
+    await page.close();
+  }
+  console.log("PASS poster overlay clearance above motionPoster in EN and zh-Hant (dark and light)");
+}
+
 async function reducedAndMirrored(browser) {
   const {page, errors, requests} = await open(browser, file, { reducedMotion:"reduce" });
   await click(page, "sessions");
@@ -401,6 +436,7 @@ async function plateChanges(browser,url) {
   const browser = await chromium.launch({headless:true, channel});
   try {
     await require("./v5.cjs")(browser);
+    await posterOverlayClearance(browser);
     for (const theme of ["dark", "light"]) await localLibrary(browser, theme);
     await reducedAndMirrored(browser);
     const {server, url} = await serve();
