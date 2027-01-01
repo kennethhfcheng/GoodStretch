@@ -21,8 +21,8 @@ const routineName = row => String(row?.name || "").trim().toLowerCase();
 // Both Lift journal formats may coexist after an offline upgrade.
 const libraryKey = {custom:customKey,routines:routineKey,stretchRoutines:r=>r.id};
 const libraryRows = (key,rows) => new Map((rows || []).map(row=>[libraryKey[key](row),row]));
-// Keep bare IDs readable by older clients. Reserve name: for ID-less rows
-// and escape IDs that already begin with either namespace.
+// Older clients wrote bare IDs. Resolve ambiguous legacy deletions against
+// primary rows only when recovering the journal.
 function journalKeys(key,ids,deletedFrom) {
   if (key==="custom") return ids?.map(customKey);
   if (key==="routines") return ids?.map(id=>{
@@ -64,29 +64,36 @@ function journalLibrary(saved,next,key,edited,deleted) {
   const legacy = key!=="stretchRoutines" && saved.fallbackEdits;
   const journal = journalKeys(key,saved[edited]);
   const edits = new Set(journal ?? (legacy ? [] : before.keys()));
-  const removed = new Set(deleted && journalKeys(key,saved[deleted]));
+  // Carry forward ambiguous legacy tombstones until primary rows are available.
+  const prior = deleted && saved[deleted] || [];
+  const removed = new Map(journalKeys(key,prior).map((id,i)=>[id,prior[i]]));
   for (const id of priorEdits(saved,key)) {
     if (before.has(id)) edits.add(id);
-    else removed.add(id);
+    else removed.set(id,id);
   }
-  for (const id of before.keys()) if (!after.has(id)) removed.add(id);
-  for (const [id,row] of after)
+  for (const id of before.keys()) if (!after.has(id)) removed.set(id,id);
+  for (const [id,row] of after) {
+    removed.delete(id);
     if (JSON.stringify(before.get(id))!==JSON.stringify(row)) edits.add(id);
+  }
   const encode = id => key==="routines" ? id.replace(/^id:(?!(id|name):)/,"") : id;
   next[edited] = [...edits].filter(id=>after.has(id)).map(encode);
-  if (deleted) next[deleted] = [...removed].filter(id=>!after.has(id)).map(encode);
+  // A replay must not reinterpret a deleted ID as an ID-less name.
+  if (deleted) next[deleted] = [...removed.values()];
 }
 
 const sessionKey = e => JSON.stringify([e.date,e.src,e.meta?.key]);
 
-function sessionTotal({src,meta:{total,moves,day,gentle,key}}) {
+function dailyMoves({day,gentle,key}) {
+  return (gentle || key.startsWith("g-") ? DATA.gentleDay :
+    DATA.weeks.find(w=>day>=w.days[0] && day<=w.days[1]))?.moves;
+}
+
+function sessionTotal({src,meta}) {
+  const {total,moves} = meta;
   for (const count of [total,Array.isArray(moves) ? moves.length : moves])
     if (Number.isInteger(count) && count>0) return count;
-  if (src==="lb" && day) {
-    const plan = gentle || key.startsWith("g-") ? DATA.gentleDay :
-      DATA.weeks.find(w=>day>=w.days[0] && day<=w.days[1]);
-    return plan?.moves.length;
-  }
+  if (src==="lb" && meta.day) return dailyMoves(meta)?.length;
 }
 
 function coversMoves(indices,total) {
@@ -126,15 +133,19 @@ function mergeCompletions(next,incoming,prefs) {
   }
   const credits = [];
   for (const {session,indices,template,touched,last} of groups.values()) {
+    if (session ? !added.has(session) : !touched || !template) continue;
+    // v2 checks have no move events and belong only to the original round.
+    const source = session || template;
+    const checked = next.checkedMoves?.[source.meta.key];
+    if (source.src==="lb" && Array.isArray(checked) && /^[dg]-\d+$/.test(source.meta.key))
+      dailyMoves(source.meta)?.forEach((move,i)=>{ if (checked.includes(move.id)) indices.add(i); });
     if (session) {
-      if (!added.has(session)) continue;
       // An Undo on the other backend can invalidate an offline completion.
       const total = template?.meta.total ?? sessionTotal(session);
       if (total && !coversMoves(indices,total)) skipped.add(session);
       else completed.push(session);
       continue;
     }
-    if (!touched || !template) continue;
     const {key,total,sessionRef,title,day,gentle,sessionSeconds} = template.meta;
     if (!coversMoves(indices,total)) continue;
     const {date,src,ts} = last;
@@ -212,7 +223,7 @@ export async function openDatabase() {
     try {
       const rows = db && delta || s;
       const flexion = pendingFlexion(s), sensitivityChanged = delta?.prefs?.sensitivity!==undefined;
-      if (!flexion && !sensitivityChanged && !validSafetyAck(s?.safetyAck) && delta?.prefs?.safetyAck===undefined &&
+      if (!s?.swipeAt && !flexion && !sensitivityChanged && !validSafetyAck(s?.safetyAck) && delta?.prefs?.safetyAck===undefined &&
           !rows?.events?.length && !rows?.sets?.length && !rows?.prefs?.safetyReport && !s?.assessments?.length &&
           !s?.safetyReport && !s?.restoreId && !Object.keys(s?.completedDays || {}).length) return;
       const previous = marker();
@@ -224,7 +235,13 @@ export async function openDatabase() {
       latestSafety = safety(a);
       if (latestSafety) delete latestSafety.id;
       const primary = db ? s : previous;
-      localStorage.setItem(safetyKey,JSON.stringify({initialized:true,latestSafety,latestSafetyId:a?.id,
+      // Reads and unrelated writes can come from the older backend.
+      let swipe = previous?.swipe;
+      if (s?.swipeAt && s.swipeAt>=(swipe?.ts || 0)) {
+        const {date,baseKey,round} = s.swipeSession || {};
+        swipe = {date,baseKey,round,cleared:!s.swipeSession,ts:s.swipeAt};
+      }
+      localStorage.setItem(safetyKey,JSON.stringify({initialized:true,latestSafety,latestSafetyId:a?.id,swipe,
         safetyAck:replace ? (validSafetyAck(s?.safetyAck) ? s.safetyAck : undefined) : newestAck(s,previous),
         flexion:flexion || (!db && delta && !sensitivityChanged ? previous?.flexion : undefined),
         restoreId:primary?.restoreId,restoreGen:primary?.restoreGen,replacedAt:primary?.replacedAt}));
@@ -420,8 +437,10 @@ export async function openDatabase() {
           prefs.sensitivity=next.sensitivity=fallback.sensitivity;
         let sets = [], events = [];
         if (!safetyOnly) {
-          if (fallback.swipeEdited)
+          if (fallback.swipeEdited && (fallback.swipeAt || 0)>=(next.swipeAt || 0)) {
             prefs.swipeSession = next.safetyAck?.mode==="tracking_only" ? null : fallback.swipeSession;
+            prefs.swipeAt = fallback.swipeAt || 0;
+          }
           prefs.stretchRoutines = recoverLibrary(next,fallback,"stretchRoutines",fallback.stretchEdits,fallback.stretchDeleted);
           prefs.custom = recoverLibrary(next,fallback,"custom",fallback.customEdits);
           prefs.routines = recoverLibrary(next,fallback,"routines",fallback.routineEdits,fallback.routineDeleted);
@@ -500,6 +519,7 @@ export async function openDatabase() {
     const guided = !full && !mergingHistory && (changes.guided || changes.events?.some(e=>["move","session"].includes(e.k)));
     const deletes = !full && changes.events?.filter(e=>e.k==="delete");
     const undoSwipe = deletes?.length && changes.prefs?.swipeSession;
+    const swipeWrite = full ? replace || state.swipeSession!==undefined : changes.prefs?.swipeSession!==undefined;
     const guarded = training || guided || undoSwipe || replace || flagReview !== undefined;
     const conflict = () => Object.assign(Error(t("Set has changed. Reopen the day.")),{name:"SetConflict"});
     const checkInChanged = () => Object.assign(Error(t("Check-in changed")),{name:"SafetyChanged"});
@@ -517,8 +537,8 @@ export async function openDatabase() {
       if ((!replace || replacedGen) && (gen !== expectedRestoreGen ||
           saved?.restoreId && saved.restoreId !== (replacedGen && replace ? priorId : state.restoreId)))
         throw Object.assign(Error(t("History restored")),{name:"AbortError"});
-      const m = guarded && marker();
-      const fallback = db && guarded ? JSON.parse(localStorage.getItem(fallbackKey)) : null;
+      const m = (guarded || swipeWrite) && marker();
+      const fallback = db && (guarded || swipeWrite || deletes?.length) ? JSON.parse(localStorage.getItem(fallbackKey)) : null;
       const pendingFallback = fallback?.fallbackDirty!==false ? fallback : null;
       const ack = (guided || undoSwipe) && newestAck(saved,pendingFallback,m);
       const primary = guarded && storedAssessment(saved,history);
@@ -588,12 +608,16 @@ export async function openDatabase() {
       if (deletes?.length) {
         if (undoSwipe && (ack?.mode==="tracking_only" || flagged(a)))
           throw Object.assign(Error(t("Safety alert active")),{name:"SafetyAlert"});
-        const current = saved?.swipeSession;
-        if (undoSwipe && (!current || undoSwipe.baseKey!==current.baseKey ||
-            undoSwipe.date!==current.date || (undoSwipe.round || 0)!==(current.round || 0)))
-          throw Object.assign(Error("Swipe changed"),{name:"AbortError"});
+        if (undoSwipe) {
+          const changed = current => !current || current.cleared || undoSwipe.baseKey!==current.baseKey ||
+            undoSwipe.date!==current.date || (undoSwipe.round || 0)!==(current.round || 0);
+          const at = saved?.swipeAt || 0;
+          if (changed(saved?.swipeSession) || m?.swipe?.ts>at && changed(m.swipe) ||
+              pendingFallback?.swipeEdited && (pendingFallback.swipeAt || 0)>=at && changed(pendingFallback.swipeSession))
+            throw Object.assign(Error("Swipe changed"),{name:"AbortError"});
+        }
         const ids = new Set(deletes.map(e=>e.ref));
-        const active = activeRecords(history,[]).events;
+        const active = activeRecords(history.concat(pendingFallback?.events || []),[]).events;
         const completed = new Set(active.filter(e=>e.k==="session" && !ids.has(e.id)).map(sessionKey));
         if (active.some(e=>e.k==="move" && ids.has(e.id) && completed.has(sessionKey(e))))
           throw Object.assign(Error("Session completed"),{name:"AbortError"});
@@ -601,6 +625,10 @@ export async function openDatabase() {
       if (sourceId != null && (!original || history.some(e => e.k==="delete" && e.ref===sourceId))) throw conflict();
       if (saved) changes.edit?.(saved);
       changes.checkImport?.(saved || prefs,history,storedSets);
+      // Sequence explicit writes under the same lock, even within one millisecond.
+      // History recovery keeps the original timestamp instead of minting a new one.
+      if (swipeWrite) (full ? prefs : changes.prefs).swipeAt = Math.max(Date.now(),
+        (saved?.swipeAt || 0)+1,(pendingFallback?.swipeAt || 0)+1,(m?.swipe?.ts || 0)+1);
     }
     if (!db) {
       const prior = JSON.parse(localStorage.getItem(fallbackKey));
@@ -615,6 +643,7 @@ export async function openDatabase() {
       }
       const saved = !full && durable;
       const next = full ? state : mergePrefs(saved);
+      if (full && swipeWrite) next.swipeAt = prefs.swipeAt;
       if (saved) {
         if (changes.prefs?.sensitivity!==undefined)
           next.sensitivityAt = Math.max(Date.now(),(marker()?.replacedAt || 0)+1);
@@ -645,6 +674,7 @@ export async function openDatabase() {
       if (!replace) reconcile(next,storedAssessment(durable));
       checkCancelled(changes);
       localStorage.setItem(fallbackKey,JSON.stringify({...next,fallbackDirty:true}));
+      if (swipeWrite) state.swipeAt = next.swipeAt;
       rememberSafety(next,full ? null : changes,replace);
       if (!full) {
         reconcile(state,storedAssessment(next));
@@ -698,7 +728,8 @@ export async function openDatabase() {
     }
     try { await finished(tx,() => { aborted = true; }); }
     catch (error) { throw failure || error; }
-    if (full || changes.events?.length || changes.sets?.length || changes.prefs?.safetyReport ||
+    if (swipeWrite) state.swipeAt = full ? prefs.swipeAt : changes.prefs.swipeAt;
+    if (full || swipeWrite || changes.events?.length || changes.sets?.length || changes.prefs?.safetyReport ||
         changes.prefs?.sensitivity!==undefined || changes.prefs?.safetyAck!==undefined)
       rememberSafety(full ? state : (mergedPrefs || mergePrefs(prior.result?.value)),full ? null : changes,replace);
     if (replace) remember(state.restoreGen);

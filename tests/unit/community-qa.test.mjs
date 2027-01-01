@@ -156,7 +156,7 @@ test("RT1-6 mixed Lift journals retain both edits and both deletions through an 
       const tab = await offline();
       await tab.editPref("routines",list=>list.concat(routine("e")));
       await tab.editPref("custom",list=>list.concat(custom("Z")));
-      assert.ok(JSON.parse(env.storage.getItem(fallback)).routineDeleted.includes("c"));
+      assert.ok(JSON.parse(env.storage.getItem(fallback)).routineDeleted.includes("id:c"));
     }
     const {state} = await reload();
     assert.deepEqual(state.routines.map(r=>r.name),editAgain ? ["First","Second","e"] : ["First","Second"]);
@@ -646,7 +646,7 @@ test("F1 pending overnight Welcome blocks stale E03 Save & Open and Done before 
   }
 });
 
-test("F2 primary Undo invalidates offline Swipe and daily completion in either order",async()=>{
+test("F2 primary Undo invalidates a later offline completion but cannot break a pending session",async()=>{
   for (const swipe of [true,false]) for (const mode of ["undo-first","undo-last","legacy","session-total"]) {
     const {a,snapshot,offline,reload,env} = await setup();
     if (swipe) await a.startSwipe(sequence(["E04","E01"]),5);
@@ -655,10 +655,17 @@ test("F2 primary Undo invalidates offline Swipe and daily completion in either o
     snapshot();
     const tab = await offline();
     if (swipe) tab.practice.selection = "swipe";
-    if (mode==="undo-first") await a.ui.undo();
+    if (mode!=="undo-last") await a.ui.undo();
     await tab.todayActions.done();
     assert.ok(tab.live.events.some(e=>e.k==="session" && e.meta.key===key));
-    if (mode!=="undo-first") await a.ui.undo();
+    if (mode==="undo-last") {
+      await assert.rejects(a.ui.undo(),{name:"AbortError"});
+      const app = await reload();
+      assert.equal(app.live.events.filter(e=>e.k==="session" && e.meta.key===key).length,1);
+      assert.equal(app.live.events.filter(e=>e.k==="move" && e.meta.key===key).length,moves.length);
+      assert.equal(app.state.currentDay,swipe ? 1 : 2);
+      continue;
+    }
     // Replay older journal shapes without per-move totals as well.
     if (mode==="legacy" || mode==="session-total") {
       const pending = JSON.parse(env.storage.getItem(fallback));
@@ -684,9 +691,13 @@ test("F2 primary Undo invalidates offline Swipe and daily completion in either o
 
 test("F3 legacy bare routine deletion falls back to a name only when no ID matches",async()=>{
   const one = {name:"One",names:["Squat"]}, replacement = {id:"new",name:"One",names:["Bench Press"]};
-  const {snapshot,reload} = await setup({routines:[one]});
-  snapshot({fallbackDirty:true,routineDeleted:["one"],routineEdits:["new"],routines:[replacement]});
-  for (let pass=0;pass<2;pass++) assert.deepEqual((await reload()).state.routines,[replacement]);
+  for (const editAgain of [false,true]) {
+    const {snapshot,offline,reload} = await setup({routines:[one]});
+    snapshot({fallbackDirty:true,routineDeleted:["one"],routineEdits:["new"],routines:[replacement]});
+    const updated = {...replacement,names:["Row"]};
+    if (editAgain) await (await offline()).editPref("routines",()=>[updated]);
+    for (let pass=0;pass<2;pass++) assert.deepEqual((await reload()).state.routines,[editAgain ? updated : replacement]);
+  }
 });
 
 test("F4 stale completion Undo respects a cleared Swipe, tracking only and red flags",async()=>{
@@ -706,5 +717,77 @@ test("F4 stale completion Undo respects a cleared Swipe, tracking only and red f
     const app = await reload();
     assert.equal(app.state.swipeSession,null);
     assert.equal(app.live.events.filter(e=>e.k==="session").length,1);
+  }
+});
+
+test("S1 migrated v2 checks count toward offline and split daily completions",async()=>{
+  for (const gentleMode of [false,true]) for (const split of [false,true]) {
+    const key = gentleMode ? "g-1" : "d-1";
+    const ids = gentleMode ? ["E01","E02","E03","E04","E05"] : ["E02","E04","E05","E06","E07"];
+    const env = {indexedDB:memoryIDB(),storage:recoveryStorage()};
+    env.storage.setItem("goodstretch_v2_state",JSON.stringify({gentleMode,checkedMoves:{[key]:ids.slice(0,split ? 4 : 5)}}));
+    const primary = client(env);
+    await primary.loadStore();
+    primary.document.checked = true;
+    await primary.settingsActions.setMode("full");
+    env.storage.setItem(fallback,JSON.stringify({...primary.state,fallbackDirty:false}));
+    const {app:tab} = await openTab({storage:env.storage});
+    if (split) {
+      await primary.todayActions.done();
+      tab.todayActions.move(5);
+    }
+    assert.equal(tab.activeSession().move.id,"E10");
+    await tab.todayActions.done();
+    for (let pass=0;pass<2;pass++) {
+      const app = client(env);
+      await app.loadStore();
+      assert.equal(app.live.events.filter(e=>e.k==="session" && e.meta.key===key).length,1);
+      assert.equal(app.activeSession().completedDay,1);
+      assert.equal(app.state.currentDay,2);
+    }
+  }
+});
+
+test("S2 replay and concurrent Push deduplication cannot retarget a routine ID deletion to a name",async()=>{
+  const push = {id:"one",name:"Push",names:["Bench Press"]}, one = {name:"One",names:["Squat"]};
+  for (const concurrent of [false,true]) {
+    const kept = {...push,id:"keep"};
+    const routines = concurrent ? [kept,push,one] : [push,one];
+    const {a,snapshot,offline,reload,env:{storage}} = await setup({routines,liftQueue:{[date]:["Back Squat"]}});
+    snapshot();
+    const tab = await offline();
+    if (concurrent) await Promise.all([tab.saveRoutine("Push"),a.saveRoutine("Push")]);
+    else await tab.editPref("routines",rows=>rows.filter(r=>r.id!=="one"));
+    const pending = storage.getItem(fallback);
+    for (let pass=0;pass<2;pass++) {
+      if (pass) storage.setItem(fallback,pending);
+      const {state} = await reload();
+      assert.deepEqual(state.routines,concurrent ? [{...kept,names:["Back Squat"]},one] : [one]);
+    }
+    assert.deepEqual(JSON.parse(pending).routineDeleted,["id:one"]);
+  }
+});
+
+test("S3 cross-backend completion Undo cannot reverse a newer Swipe or clear in either direction",async t=>{
+  const now = Date.now();
+  t.mock.method(Date,"now",()=>now);
+  for (const offlineFirst of [true,false]) for (const clear of [false,true]) {
+    const {a,snapshot,offline,reload} = await setup();
+    snapshot();
+    const tab = await offline();
+    const [first,second] = offlineFirst ? [tab,a] : [a,tab];
+    await first.startSwipe(sequence(["E04"]),5);
+    await first.todayActions.done();
+    const undo = first.ui.undo;
+    if (clear) await second.save({prefs:{swipeSession:null}});
+    else await second.startSwipe(sequence(["U03"]),5);
+    await first.save({prefs:{sensitivity:"standard"}});
+    await assert.rejects(undo(),{name:"AbortError"});
+    for (let pass=0;pass<2;pass++) {
+      const app = await reload();
+      if (clear) assert.equal(app.state.swipeSession,null);
+      else assert.equal(app.activeSession().key,"swipe-U03");
+      assert.equal(app.live.events.filter(e=>e.k==="session" && e.meta.key==="swipe-E04").length,1);
+    }
   }
 });
