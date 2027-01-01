@@ -787,6 +787,49 @@ test("S1-Undo stale offline move Undo cannot break a recovered daily or Swipe se
   }
 });
 
+test("P2-A offline Swipe redo replaces the undone move so a second Undo survives recovery",async()=>{
+  const {a,snapshot,offline,reload} = await setup();
+  await a.startSwipe(sequence(["E04","E01"]),5);
+  snapshot();
+  const tab = await offline();
+  tab.practice.selection = "swipe";
+  await tab.todayActions.done();
+  await tab.todayActions.done();
+  await tab.ui.undo();
+  await tab.todayActions.done();
+  const redo = tab.live.events.find(e=>e.k==="move" && e.ref==="E01");
+  const recovered = await reload();
+  assert.ok(recovered.activeSession().complete);
+  assert.deepEqual(recovered.live.events.filter(e=>e.ref==="E01").map(e=>e.id),[redo.id]);
+  await tab.ui.undo();
+  for (let pass=0;pass<2;pass++) {
+    const app = await reload();
+    assert.deepEqual(app.live.events.filter(e=>e.k==="move").map(e=>e.ref),["E04"]);
+    assert.deepEqual(app.activeSession().checked,[true,false]);
+    assert.equal(app.activeSession().complete,false);
+  }
+});
+
+test("P2-B offline Day 1 completion Undo before or after recovery reopens d-1 on both reloads",async()=>{
+  for (const recoverFirst of [false,true]) {
+    const {snapshot,offline,reload} = await setup();
+    snapshot();
+    const tab = await offline();
+    const {moves} = tab.activeSession();
+    for (let i=0;i<moves.length;i++) await tab.todayActions.done();
+    assert.equal(tab.state.currentDay,2);
+    if (recoverFirst) assert.equal((await reload()).state.currentDay,2);
+    await tab.ui.undo();
+    for (let pass=0;pass<2;pass++) {
+      const app = await reload();
+      assert.equal(app.live.events.some(e=>e.k==="session"),false);
+      assert.equal(app.state.currentDay,1);
+      assert.equal(app.activeSession().key,"d-1");
+      assert.deepEqual(app.activeSession().checked.map(Boolean),moves.map((_,i)=>i<moves.length-1));
+    }
+  }
+});
+
 test("S2 replay and concurrent Push deduplication cannot retarget a routine ID deletion to a name",async()=>{
   const push = {id:"one",name:"Push",names:["Bench Press"]}, one = {name:"One",names:["Squat"]};
   for (const concurrent of [false,true]) {

@@ -84,12 +84,19 @@ function journalLibrary(saved,next,key,edited,deleted) {
 
 const sessionKey = e => JSON.stringify([e.date,e.src,e.meta?.key]);
 
-// Undoing a move in a completed session must also remove the session.
+// A surviving session needs coverage at each index, possibly from a redo.
 function protectedMoveIds(history,deletes) {
   const ids = new Set(deletes.map(e=>e.ref));
   const active = activeRecords(history,[]).events;
-  const completed = new Set(active.filter(e=>e.k==="session" && !ids.has(e.id)).map(sessionKey));
-  return new Set(active.filter(e=>e.k==="move" && ids.has(e.id) && completed.has(sessionKey(e))).map(e=>e.id));
+  const completed = new Map();
+  for (const e of active) if (e.k==="session" && !ids.has(e.id)) completed.set(sessionKey(e),new Set());
+  for (const e of active) if (e.k==="move" && !ids.has(e.id)) completed.get(sessionKey(e))?.add(e.meta?.index);
+  const blocked = new Set();
+  for (const e of active) if (e.k==="move" && ids.has(e.id)) {
+    const indices = completed.get(sessionKey(e));
+    if (indices && !indices.has(e.meta?.index)) blocked.add(e.id);
+  }
+  return blocked;
 }
 
 function dailyMoves({day,gentle,key}) {
@@ -108,6 +115,11 @@ function coversMoves(indices,total) {
   if (indices.size<total) return false;
   for (let i=0;i<total;i++) if (!indices.has(i)) return false;
   return true;
+}
+
+function dailySession({k,src,ref,meta}) {
+  return k==="session" && src==="lb" && ref!=="lb-done" && meta?.day &&
+    (meta.key==="d-"+meta.day || meta.key==="g-"+meta.day);
 }
 
 // IDs identify writes, not completions. Apply tombstones before matching
@@ -168,14 +180,27 @@ function mergeCompletions(next,incoming,prefs) {
     completed.push(credit);
     credits.push(credit);
   }
-  for (const {date,src,ref,meta:{key,day}} of completed.sort((a,b)=>a.date.localeCompare(b.date))) {
-    if (src==="lb" && ref!=="lb-done" && !days.has(date) && day===next.currentDay &&
-        (key==="d-"+day || key==="g-"+day)) {
+  const merged = incoming.filter(e=>!skipped.has(e)).concat(credits);
+  if (deletes.length) {
+    // Only reverse an advance already committed by an earlier recovery.
+    const removed = new Set(deletes.map(e=>e.ref));
+    const undone = activeRecords(next.events,[]).events.find(e=>removed.has(e.id) && dailySession(e) &&
+      e.meta.day<next.currentDay && next.currentDay===Math.min(30,e.meta.day+1));
+    if (undone) {
+      const day = undone.meta.day;
+      const remaining = activeRecords(next.events.concat(merged),[]).events;
+      if (!remaining.some(e=>e.k==="session" && e.src==="lb" && e.meta?.day>=day))
+        prefs.currentDay = next.currentDay = day;
+    }
+  }
+  for (const session of completed.sort((a,b)=>a.date.localeCompare(b.date))) {
+    const {date,meta:{day}} = session;
+    if (dailySession(session) && !days.has(date) && day===next.currentDay) {
       days.add(date);
       prefs.currentDay = next.currentDay = Math.min(30,day+1);
     }
   }
-  return incoming.filter(e=>!skipped.has(e)).concat(credits);
+  return merged;
 }
 
 // A legacy marker and its snapshot can both lack the trigger. Same-day
@@ -626,7 +651,8 @@ export async function openDatabase() {
           const changed = current => !current || current.cleared || undoSwipe.baseKey!==current.baseKey ||
             undoSwipe.date!==current.date || (undoSwipe.round || 0)!==(current.round || 0);
           const at = saved?.swipeAt || 0;
-          if (changed(saved?.swipeSession) || m?.swipe?.ts>at && changed(m.swipe) ||
+          const current = !db && !saved?.swipeSession && !saved?.swipeAt ? m?.swipe : saved?.swipeSession;
+          if (changed(current) || m?.swipe?.ts>at && changed(m.swipe) ||
               pendingFallback?.swipeEdited && (pendingFallback.swipeAt || 0)>=at && changed(pendingFallback.swipeSession))
             throw Object.assign(Error("Swipe changed"),{name:"AbortError"});
         }
