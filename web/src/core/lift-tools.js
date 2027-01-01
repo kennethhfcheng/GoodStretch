@@ -1,4 +1,5 @@
 export const plateSizes = [25,20,15,10,5,2.5,1.25,.5];
+export const standardPlates=Object.fromEntries(plateSizes.map(kg=>[kg,kg===.5 ? 0 : 99]));
 export const setTags = {dropset:"Drop",failure:"Fail",amrap:"AMRAP"};
 export const validRpe = n => Number.isFinite(n) && n>=6 && n<=10 && Number.isInteger(n*2);
 

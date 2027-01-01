@@ -9,21 +9,28 @@ import { autoFill, moveDuration, picker, swipeDuration, swipeKey, swipeMove } fr
 import { nativeBridge } from "../io/native.js";
 import { voice } from "../io/voice.js";
 import { compactRx, todayActions } from "../views/today.js";
-import { autoActions } from "./auto-session.js";
+import { autoActions, stopAuto } from "./auto-session.js";
+import { sheetGen } from "./sheets.js";
 import { mountStages, stage } from "./stage.js";
 import { enableSound, formatTime } from "./timers.js";
 
 export async function startSwipe(moves,targetMin,auto) {
+  const token = sheetGen;
   if (auto) { enableSound(); voice.unlock(); }
   const safe = flexionSensitive(context()) ? moves.filter(m=>m.id!=="E03") : moves;
   if (!safe.length || !canChooseSessions()) return;
   const baseKey = swipeKey(safe);
   let round = currentRound(baseKey,state.swipeSession);
   while (live.today.events.some(e=>e.k==="session" && e.src==="mobility" &&
-    e.meta?.key===roundKey(baseKey,round))) round++;
+    e.meta?.key===roundKey(baseKey,round))) {
+    if (round>=99) return;
+    round++;
+  }
   const next = {date:localDay(),targetMin,moves:safe,baseKey,round};
-  await save({training:true,guided:"standard",prefs:{swipeSession:next}});
-  if (!canChooseSessions()) return;
+  await save({training:true,guided:"standard",prefs:{swipeSession:next},edit(){
+    if (token!==sheetGen) throw new DOMException("","AbortError");
+  }});
+  if (token!==sheetGen || !canChooseSessions()) return;
   state.swipeSession = next;
   if (round) replayRound[baseKey] = round;
   todayActions.choose("swipe");
@@ -87,6 +94,7 @@ function dragCard(card,commit,onFly) {
 
 export function swipeBuilder() {
   if (!canChooseSessions()) return;
+  stopAuto();
   const deck = picker(context());
   let targetMin = 8, focus = "", flying = false;
   effects.sheet(t("Swipe Builder"),`<div class="swipeBuilder">
@@ -156,6 +164,8 @@ export function swipeBuilder() {
     }
   }
   dialog.onkeydown = e => {
+    if (e.repeat && (e.key==="Enter" || e.key===" ") && e.target.closest('[data-action="pick"]'))
+      return e.preventDefault();
     if (flying || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input,select,textarea,[contenteditable]")) return;
     const key = e.key.length===1 ? e.key.toLowerCase() : e.key;
     const action = {ArrowLeft:"skip",ArrowRight:"like",z:"undo",Backspace:"undo"}[key];

@@ -8,11 +8,13 @@ import { activeSession, canChooseSessions } from "../core/session.js";
 import { clearVideo, externalVideo, mountStages, videoSpec } from "./stage.js";
 
 let sheetDismissTimer;
-export let sheetGen = 0;
+export let sheetGen = 0, swipeClosedAt = -Infinity;
 export function closeSheet(gen) {
   if (typeof gen === "number" && gen !== sheetGen) return;
   clearTimeout(sheetDismissTimer);
   if (!dialog.open || !validSafetyAck(state?.safetyAck)) return;
+  sheetGen++;
+  if ($(".swipeBuilder",dialog)) swipeClosedAt = performance.now();
   dialog.onkeydown = null;
   if ($(".stage",dialog)) clearVideo();
   dialog.classList.remove("dragging");
@@ -34,6 +36,7 @@ export function sheet(title,html,kind = "") {
   const required = !validSafetyAck(state?.safetyAck);
   if (required && kind!=="onboarding") return;
   sheetGen++;
+  effects.cancelAutoLaunch();
   dialog.onkeydown = null;
   clearTimeout(sheetDismissTimer);
   clearVideo();

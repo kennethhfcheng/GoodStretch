@@ -3,7 +3,7 @@ import { openDatabase } from "./db.js";
 import { checkBackupSize, serializeBackup } from "./backup.js";
 import { occurrences, signature } from "./csv.js";
 import { t } from "./i18n.js";
-import { latestCheckIn, migrateV2, uid } from "./model.js";
+import { latestCheckIn, migrateV2, uid, withMarker } from "./model.js";
 import { activeRecords, normalizeAssessment, localDay, setOrder, updateBest } from "./rules.js";
 
 let writeQueue;
@@ -48,7 +48,7 @@ export function buildLive(state) {
   };
   for (const e of live.events) {
     if (e.date === today) live.today.events.push(e);
-    if (e.k === "assess" && e.meta?.date) history.set(e.meta.id || e.ref,latestCheckIn(history.get(e.meta.id || e.ref),e.meta));
+    if (e.k === "assess" && e.meta?.date) history.set(e.meta.id || e.ref,withMarker(history.get(e.meta.id || e.ref),e.meta));
     if (e.k === "session" && e.src === "lb" && e.meta?.day) state.completedDays[e.meta.day] = e.meta.gentle ? "gentle" : "standard";
   }
   if (state.safetyReport) state.safetyReport = normalizeAssessment(state.safetyReport);
@@ -137,7 +137,7 @@ export function newEvent(k,src,ref,meta = {},date = localDay()) {
   return {id:uid(),ts:new Date().toISOString(),date,k,src,ref,meta};
 }
 
-export function record(events,sets = [],prefs,sourceId,training = !!sets.length || events.some(e => ["move","session","set"].includes(e.k)),flagReview,importFrom) {
+export function record(events,sets = [],prefs,sourceId,training = !!sets.length || events.some(e => ["move","session","set"].includes(e.k)),flagReview,importFrom,completeMove) {
   const gen = state.restoreGen;
   const welcomeFrom = prefs?.lastWelcomeDate && events.length ? context().latestAssessment ?? null : undefined;
   return enqueueWrite(async () => {
@@ -149,7 +149,7 @@ export function record(events,sets = [],prefs,sourceId,training = !!sets.length 
     if (sourceId != null && !live.sets.some(s => s.id === sourceId))
       throw Object.assign(Error(t("Set has changed. Reopen the day.")),{name:"SetConflict"});
     const next = {...state,...prefs,events:state.events.concat(events),sets:state.sets.concat(sets)};
-    const changes={events,sets,prefs,sourceId,training,flagReview,welcomeFrom};
+    const changes={events,sets,prefs,sourceId,training,flagReview,welcomeFrom,completeMove};
     if (importFrom) {
       const before=occurrences(importFrom), additions=prefs.custom;
       // Refuse a stale preview if another writer changed any incoming set count.
@@ -220,7 +220,7 @@ export function undoRecords(rows,prefs) {
 }
 
 export function context() {
-  return {...state,...live.today,latestAssessment:latestCheckIn(live.checkIn,state.safetyReport)};
+  return {...state,...live.today,latestAssessment:withMarker(live.checkIn,state.safetyReport)};
 }
 
 export { migrateV2, latestCheckIn } from "./model.js";

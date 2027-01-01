@@ -66,14 +66,21 @@ module.exports = async function swipe(browser) {
     await top("U03");
     await pick("").first().click();
     await pick("5").click();
-    await pick("fill").click();
+    // RT2-5: the second keydown follows focus from Auto-fill to Start.
+    await pick("fill").focus();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
     assert.ok(await pick("fill").isDisabled());
     assert.ok(await page.evaluate(()=>document.activeElement.matches('.swipeBuilder .two button:enabled')));
     await fits();
     const count = await page.locator(".swipeTray button").count();
     assert.ok(count>=3);
-    await pick("manual").click();
+    // RT2-6: a second tap can land on Lift as soon as the sheet closes.
+    await pick("manual").tap();
     await page.waitForSelector("dialog",{state:"hidden"});
+    await page.locator('#tabs [data-value="Lift"]').tap();
+    assert.equal(await page.locator("#tabs [aria-current]").getAttribute("data-value"),"Today");
     assert.equal(await page.locator(".segments button").count(),count);
     await page.click('[data-action="done"]');
     await page.waitForSelector(".segments .checked");

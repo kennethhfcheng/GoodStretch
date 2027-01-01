@@ -4,10 +4,10 @@ import { exName, t } from "../core/i18n.js";
 import { uid, usesYoutube } from "../core/model.js";
 import { canChooseSessions } from "../core/session.js";
 import { DATA } from "../core/data.js";
-import { context, editPref } from "../core/store.js";
+import { context, editPref, save } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
 import { cleanMove, generateRoutine, parseAgentRoutine, parseYoutube, routineLimit, stretchBounds, stretchSeconds, timedMove } from "../core/stretch-builder.js";
-import { closeSheet, sheetActions } from "../ui/sheets.js";
+import { closeSheet, sheetActions, sheetGen } from "../ui/sheets.js";
 import { findMoves } from "./moves.js";
 import { compactRx, todayActions } from "./today.js";
 
@@ -154,12 +154,15 @@ export const stretchActions = {
     input.click();
   },
   previewRoutine() { preview($("#routineJson").value); },
-  acceptRoutine(mode) {
+  async acceptRoutine(mode) {
     if (!canChooseSessions()) return effects.navigate("Today");
     const r={...draft,id:uid(),useYoutubeInAuto:enabled()};
     if (mode==="save") return persist(r,true);
+    const token = sheetGen;
+    await save({training:true,guided:"standard",e03:r.moves.some(m=>m.id==="E03"),prefs:{swipeSession:null}});
+    if (token!==sheetGen || !canChooseSessions()) return;
     practice.generated=r;
-    todayActions.choose("custom:"+r.id);
+    todayActions.choose("custom:"+r.id,null,true);
   },
   async shareRoutine(id) {
     const saved=state.stretchRoutines.find(r=>r.id===id);

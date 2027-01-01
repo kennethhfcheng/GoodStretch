@@ -1,6 +1,6 @@
 import { effects, navigation, practice, state } from "../core/context.js";
 import { DATA } from "../core/data.js";
-import { $, btn, copy, esc, icon } from "../core/dom.js";
+import { $, btn, copy, dialog, esc, icon } from "../core/dom.js";
 import { exName, rxLabel, t, tKey } from "../core/i18n.js";
 import { validSafetyAck } from "../core/model.js";
 import { prescription } from "../core/prescription.js";
@@ -29,8 +29,10 @@ function cue(done=false) {
   nativeBridge.haptic(done ? "done" : "tick");
 }
 
+export function cancelAutoLaunch() { launch++; }
+
 export function stopAuto() {
-  launch++;
+  cancelAutoLaunch();
   clearTimeout(pulse);
   ending = null;
   voice.stop();
@@ -159,6 +161,29 @@ export function reconcileAuto() {
   if (!valid(a,s) || a.code!==s.move.id || a.variant!==s.variant) stopAuto();
 }
 
+// The next exercise can become ineligible before a sibling notification arrives.
+// Keep the old cursor until the transaction succeeds, including Skip and Prev.
+async function guardKneeHug(a,s,enterMove) {
+  a.saving = true;
+  try {
+    await save({training:true,guided:s.gentle ? "shorter" : "standard",e03:true});
+    if (practice.auto===a) enterMove();
+  } catch (error) {
+    if (practice.auto!==a) return;
+    autoActions.exitAuto();
+    if (error.name!=="AbortError") effects.toast(t(error.message));
+  } finally {
+    a.saving = false;
+    if (practice.auto===a) syncAuto();
+  }
+}
+
+function changeMove(a,cursor,preview=true,delay=0) {
+  const s = activeSession();
+  const go = () => moveTo(a,cursor,preview,delay);
+  return s.moves?.[a.order[cursor]]?.id==="E03" ? guardKneeHug(a,s,go) : go();
+}
+
 async function advance(a) {
   const s = activeSession();
   if (!valid(a,s) || s.move.id!==a.code || s.variant!==a.variant) return autoActions.exitAuto();
@@ -166,6 +191,8 @@ async function advance(a) {
   const prevPhase = a.phase;
   const next = nextPhase(a,p);
   if (next.phase!=="log") {
+    if (prevPhase==="ready" && a.code==="E03")
+      return guardKneeHug(a,s,()=>{ cue(); enter(a,next,activeKeys(a),.35); });
     cue();
     const keys = next.phase==="switch" ? "switch_sides" :
       prevPhase==="switch" ? "switch_right" :
@@ -188,7 +215,7 @@ async function advance(a) {
       effects.render();
       return;
     }
-    moveTo(a,a.cursor+1,true,.5);
+    await changeMove(a,a.cursor+1,true,.5);
   } catch (error) {
     if (practice.auto!==a) return;
     autoActions.exitAuto();
@@ -285,17 +312,19 @@ export const autoActions = {
     if (!video && state.zenMusic !== false) audio.prepareMusic();
     const options = () => [state.voiceLang,state.voiceGender,state.lang,state.figure].join();
     const selection = options();
-    await save({training:true,guided:s.gentle ? "shorter" : "standard",e03:order.some(i=>s.moves[i].id==="E03")});
     let timeout;
     try {
       await Promise.race([prepared,new Promise(resolve => { timeout = setTimeout(resolve,3000); })]);
     } finally { clearTimeout(timeout); }
+    if (token!==launch || dialog.open) return;
+    await save({training:true,guided:s.gentle ? "shorter" : "standard",e03:order.some(i=>s.moves[i].id==="E03")});
     const current = activeSession();
-    if (token !== launch || current.index !== s.index || current.variant !== s.variant ||
+    if (dialog.open || token !== launch || current.index !== s.index || current.variant !== s.variant ||
         current.move?.id !== s.move.id || selection !== options()) return;
     if (practice.auto || document.hidden || current.key!==s.key || navigation.page!=="Today" ||
         current.moves.length!==s.moves.length || current.moves.some((move,i) =>
           move.id!==s.moves[i].id || current.checked[i]!==s.checked[i])) return;
+    cancelTimer("timer");
     const a = practice.auto = {date:localDay(),key:s.key,order,paused:false};
     moveTo(a,0,true);
     window.scrollTo(0,0);
@@ -355,13 +384,12 @@ export const autoActions = {
   skipAuto() {
     const a = practice.auto;
     if (a && !a.saving) {
-      if (a.phase==="ready") moveTo(a,a.cursor,false);
-      else moveTo(a,a.cursor+1);
+      return a.phase==="ready" ? changeMove(a,a.cursor,false) : changeMove(a,a.cursor+1);
     }
   },
   prevAuto() {
     const a = practice.auto;
-    if (a && !a.saving) moveTo(a,Math.max(0,a.cursor-1),true);
+    if (a && !a.saving) return changeMove(a,Math.max(0,a.cursor-1),true);
   },
   exitAuto() { stopAuto(); effects.render(); }
 };

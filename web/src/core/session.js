@@ -1,6 +1,6 @@
 import { effects, practice, state } from "./context.js";
 import { DATA } from "./data.js";
-import { usesYoutube, validSafetyAck } from "./model.js";
+import { usesYoutube, validRound, validSafetyAck } from "./model.js";
 import { checkInLimit, dailyCard, flexionSensitive, localDay, planToday, quickCard, quickRoutines, racketCard, skiCard } from "./rules.js";
 import { prescribedSeconds } from "./prescription.js";
 import { stretchSeconds, timedMove } from "./stretch-builder.js";
@@ -16,10 +16,11 @@ export function clearReplayRounds() {
 }
 
 export function currentRound(baseKey,swipe) {
-  return replayRound[baseKey] || (swipe?.baseKey===baseKey && swipe.date===localDay() && swipe.round) || 0;
+  const round = replayRound[baseKey] || (swipe?.baseKey===baseKey && swipe.date===localDay() && swipe.round);
+  return validRound(round) ? round : 0;
 }
 
-export const roundKey = (baseKey,round) => round ? `${baseKey}-r${round}` : baseKey;
+export const roundKey = (baseKey,round) => validRound(round) ? `${baseKey}-r${round}` : baseKey;
 
 export function canChooseSessions() {
   const first = planToday(context())[0];
@@ -64,6 +65,12 @@ export function swipeCard(ctx) {
   if (!moves.length) return;
   const card = {id:"swipe",src:"mobility",moves,minutes:Math.max(1,Math.round(swipeDuration(moves)/60))};
   return {...card,title:cardTitle(card),baseKey:swipeKey(moves)};
+}
+
+function checkedMoves(saved,records,moves,src,key,round,date) {
+  return moves.map((m,i) => records.some(e => e.k === "move" && e.meta.index === i && e.ref === m.id)
+    || !round && src === "posture" && saved.postureChecked?.[date]?.includes(m.id)
+    || !round && src === "lb" && saved.checkedMoves?.[key]?.includes(m.id));
 }
 
 export function activeSession() {
@@ -116,9 +123,7 @@ export function activeSession() {
     return {id:code,hold,variant,rest:ex.defaultRest,rx:rx+side};
   });
   const records = ctx.events.filter(e => e.src === src && e.meta?.key === key);
-  const checked = moves.map((m,i) => records.some(e => e.k === "move" && e.meta.index === i && e.ref === m.id)
-    || !round && src === "posture" && state.postureChecked?.[ctx.date]?.includes(m.id)
-    || !round && src === "lb" && state.checkedMoves?.[key]?.includes(m.id));
+  const checked = checkedMoves(state,records,moves,src,key,round,ctx.date);
   let index = state.positions[key] ?? Math.max(0,checked.findIndex(v => !v));
   if (practice.auto?.key===key) index = practice.auto.index;
   if (index >= moves.length) index = 0;
@@ -138,19 +143,30 @@ export async function finishMove(s) {
   const {move,src,index,key,gentle} = s;
   const routineId=src==="custom" && s.id.slice(7)!==practice.generated?.id ? s.id.slice(7) : undefined;
   const rows = [newEvent("move",src,move.id,{key,index,hold:move.hold,seconds:prescribedSeconds(move),routineId})];
-  const left = s.checked.filter(done=>!done).length-1;
   const day = state.currentDay, prefs = {};
-  if (!left) {
-    const seconds = src==="custom" ? stretchSeconds(s.moves) : swipeDuration(s.moves);
-    rows.push(newEvent("session",src,s.id,{key,title:s.card.title,gentle,seconds,day:src==="lb" ? s.dayNum : undefined}));
-    if (src==="lb" && !s.card.replayDay) prefs.currentDay = Math.min(30,day+1);
-  } else {
-    let next = (index+1)%s.moves.length;
-    while (s.checked[next]) next = (next+1)%s.moves.length;
-    prefs.positions = {...state.positions,[key]:next};
+  let left;
+  // Build the local proposal, then recompute against active records under the
+  // write lock. A sibling may have logged or undone any other index.
+  function completeMove(saved,records) {
+    const checked = records ? checkedMoves(saved,records,s.moves,src,key,key!==s.baseKey,rows[0].date) : [...s.checked];
+    checked[index] = true;
+    left = checked.filter(done=>!done).length;
+    rows.length = 1;
+    delete prefs.positions;
+    delete prefs.currentDay;
+    if (!left) {
+      const seconds = src==="custom" ? stretchSeconds(s.moves) : swipeDuration(s.moves);
+      rows.push(newEvent("session",src,s.id,{key,title:s.card.title,gentle,seconds,day:src==="lb" ? s.dayNum : undefined},rows[0].date));
+      if (src==="lb" && !s.card.replayDay && day===saved.currentDay) prefs.currentDay = Math.min(30,day+1);
+    } else {
+      let next = (index+1)%s.moves.length;
+      while (checked[next]) next = (next+1)%s.moves.length;
+      prefs.positions = {...saved.positions,[key]:next};
+    }
   }
+  completeMove(state);
   logging = true;
-  try { await record(rows,[],prefs); }
+  try { await record(rows,[],prefs,null,true,undefined,undefined,completeMove); }
   finally { logging = false; }
   return {rows,left,day};
 }

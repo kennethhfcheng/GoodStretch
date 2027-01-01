@@ -158,6 +158,23 @@ module.exports=async function agentRoutines(browser) {
     for (let i=0;i<4;i++) await action("skipAuto");
     await page.waitForSelector('.autoView [data-code="E06"][data-view="motion"]');
     assert.equal(await page.locator("iframe").count(),0);
+    // RT2-7: the last of 100 segments must be reachable without widening the page.
+    await action("exitAuto");
+    const long = {schema:"goodstretch.routine.v1",name:"Long",moves:Array.from({length:100},()=>({id:"E04"}))};
+    await page.evaluate(h=>location.hash=h,"#routine="+Buffer.from(JSON.stringify(long)).toString("base64url"));
+    await action("acceptRoutine","");
+    await page.waitForSelector('.segments [data-value="99"]');
+    for (const [width,height] of [[390,844],[360,740]]) {
+      await page.setViewportSize({width,height});
+      const segments = page.locator(".segments");
+      assert.ok(await segments.evaluate(el=>el.scrollWidth>el.clientWidth &&
+        [...el.children].every(b=>b.getBoundingClientRect().width>=24) &&
+        document.documentElement.scrollWidth<=document.documentElement.clientWidth));
+      await segments.locator("button").last().click();
+      await page.waitForSelector('.segments .current[data-value="99"]');
+      assert.ok(await segments.evaluate(el=>el.lastElementChild.getBoundingClientRect().right<=el.getBoundingClientRect().right+1));
+      await segments.locator("button").first().click();
+    }
     assert.deepEqual(errors,[]);
     console.log("PASS agent handoff, consent, manual video, mixed Auto media, pause/resume, offline, custom editor and file import");
   } finally { await ctx.close(); }

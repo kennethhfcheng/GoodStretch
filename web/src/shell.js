@@ -8,7 +8,7 @@ import { activeSession, canChooseSessions, clearReplayRounds, motion, reconcileR
 import { context, enqueueWrite, loadStore, refreshRecords, savePrefs, sharedPrefs } from "./core/store.js";
 import { voice } from "./io/voice.js";
 import { nativeBridge } from "./io/native.js";
-import { closeSheet, dismissSheet, sheet, sheetActions } from "./ui/sheets.js";
+import { closeSheet, dismissSheet, sheet, sheetActions, swipeClosedAt } from "./ui/sheets.js";
 import { swipeBuilder } from "./ui/swipe-builder.js";
 import { showWelcome, welcomeActions } from "./ui/welcome.js";
 import {
@@ -20,7 +20,7 @@ import { liftActions, liftView } from "./views/lift/index.js";
 import { lift, openLift } from "./views/lift/state.js";
 import { movesActions, movesView } from "./views/moves.js";
 import { progressActions, progressView, scrollGrid } from "./views/progress.js";
-import { autoActions, pauseAuto, pendingOrder, reconcileAuto, stopAuto, syncAuto, syncMusic } from "./ui/auto-session.js";
+import { autoActions, cancelAutoLaunch, pauseAuto, pendingOrder, reconcileAuto, stopAuto, syncAuto, syncMusic } from "./ui/auto-session.js";
 import { safetySheet, settingsActions, settingsView } from "./views/settings.js";
 import { jumpMove, todayActions, todayView } from "./views/today.js";
 import { routineLink, stretchActions } from "./views/stretch.js";
@@ -162,6 +162,11 @@ function render() {
   reconcileAuto();
   document.body.classList.toggle("autoMode",!!practice.auto);
   renderMain($("main"),views[navigation.page]());
+  const strip = $(".segments");
+  if (strip && strip.scrollWidth>strip.clientWidth) {
+    const current = $(".current",strip);
+    if (current) strip.scrollLeft = current.offsetLeft+(current.offsetWidth-strip.clientWidth)/2;
+  }
   if (navigation.page === "Progress") scrollGrid();
   tickTimers();
   syncAuto();
@@ -225,6 +230,7 @@ document.addEventListener("click",async e => {
   const b = e.target.closest("[data-action]");
   if (!validSafetyAck(state?.safetyAck) && !["setMode","welcomeLang","dismissBrowserHint","dismissInstallHint","installPwa"].includes(b?.dataset.action)) return;
   if (!b || b.disabled || !Object.hasOwn(actions,b.dataset.action)) return;
+  if (b.dataset.action==="nav" && (e.detail || e.pointerType==="touch") && b.closest("#tabs") && performance.now()-swipeClosedAt<350) return;
   try { await actions[b.dataset.action](b.dataset.value,b); }
   catch (err) { if (err.name !== "AbortError") toast(t(err.message)); }
 });
@@ -261,6 +267,16 @@ export async function refreshDurable() {
   }
   const previous = state;
   const changedJSON = key => JSON.stringify(previous[key])!==JSON.stringify(saved[key]);
+  const newDay = previous.lastDate && saved.lastDate && previous.lastDate!==saved.lastDate;
+  if (newDay) {
+    clearReplayRounds();
+    practice.completed = practice.selection = null;
+    stopAuto();
+    cancelTimer("timer");
+    saved.timer = null;
+    if (dialog.open && $(".swipeBuilder",dialog)) closeSheet();
+  }
+  if (newDay || changedJSON("swipeSession")) hideToast();
   replaceState(saved);
   refreshRecords();
   if (dialog.open && $("#dailyWelcome") && state.lastWelcomeDate===localDay()) closeSheet();
@@ -302,7 +318,7 @@ export async function refreshDurable() {
   if (changedJSON("routines") && dialog.open && $('[data-action="template"]',dialog) &&
       !document.activeElement?.matches("input,textarea,select")) liftActions.routines();
   if (voiceChanged) voice.stop();
-  const changed = prefsChanged || swipeCleared || musicChanged || voiceChanged || previous.sensitivity!==saved.sensitivity ||
+  const changed = newDay || prefsChanged || swipeCleared || musicChanged || voiceChanged || previous.sensitivity!==saved.sensitivity ||
     previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
     previous.sportPacks?.ski!==saved.sportPacks?.ski || previous.sportPacks?.racket!==saved.sportPacks?.racket ||
     previous.theme!==saved.theme || previous.limitDecision?.choice!==saved.limitDecision?.choice || changedJSON("safetyReport");
@@ -394,6 +410,6 @@ window.__goodstretchHandleBack = () => {
 
 Object.assign(effects, {
   cancelGuidance() { stopAuto(); cancelTimer("timer"); },
-  render, toast, showStorageWarning, sheet, pauseAuto, navigate: actions.nav,
+  render, toast, hideToast, showStorageWarning, sheet, pauseAuto, cancelAutoLaunch, navigate: actions.nav,
   refreshDurable, notifyTabs, rollover
 });

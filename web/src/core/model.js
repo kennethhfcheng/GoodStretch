@@ -1,3 +1,4 @@
+import { DATA } from "./data.js";
 import { activeRecords, pauseGuidance, shorterRoutine } from "./rules.js";
 
 export function uid() {
@@ -5,6 +6,8 @@ export function uid() {
 }
 // Legacy routines have no media preference. Only explicit consent enables it.
 export const usesYoutube = routine => routine?.useYoutubeInAuto === true;
+
+export const validRound = r => Number.isInteger(r) && r>0 && r<=99;
 
 // Strip obsolete preferences from earlier local databases.
 export function localState(value) {
@@ -18,6 +21,14 @@ export function localState(value) {
   if (!["auto","en","yue"].includes(local.voiceLang)) local.voiceLang = "auto";
   if (!["female","male"].includes(local.voiceGender)) local.voiceGender = "female";
   if (!["auto","light","dark"].includes(local.theme)) local.theme = "auto";
+  const swipe = local.swipeSession;
+  if (swipe!=null) {
+    if (typeof swipe.date!=="string" || typeof swipe.baseKey!=="string" ||
+        !Array.isArray(swipe.moves) || !swipe.moves.length ||
+        !swipe.moves.every(m=>typeof m?.id==="string" && Object.hasOwn(DATA.exercises,m.id)))
+      local.swipeSession = null;
+    else if (!validRound(swipe.round)) local.swipeSession = {...swipe,round:0};
+  }
   local.stretchRoutines ??= [];
   local.exerciseNotes ??= {};
   local.plateInventory ??= null;
@@ -82,8 +93,15 @@ export function latestCheckIn(local,remote) {
   return severity(remote) >= severity(local) && severity(remote) ? remote : local;
 }
 
+export const sameReport = (a,b) => a && b && a.id===b.id && a.ts===b.ts && a.date===b.date;
+export function withMarker(a,b) {
+  const win = latestCheckIn(a,b), other = win === a ? b : a;
+  // Either copy may come from a legacy marker that omitted the trigger.
+  return sameReport(win,other) && !win.trigger && other.trigger ? {...win,trigger:other.trigger} : win;
+}
+
 export function storedAssessment(s,events=s?.events || []) {
-  let a = (s?.assessments || []).reduce(latestCheckIn,s?.safetyReport);
-  for (const e of activeRecords(events,[]).events) if (e.k==="assess") a=latestCheckIn(a,e.meta);
+  let a = (s?.assessments || []).reduce(withMarker,s?.safetyReport);
+  for (const e of activeRecords(events,[]).events) if (e.k==="assess") a=withMarker(a,e.meta);
   return a;
 }

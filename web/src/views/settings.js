@@ -1,7 +1,7 @@
 import { backupFilename, checkBackupSize, parseBackup, serializeBackup } from "../core/backup.js";
 import { effects, live, navigation, practice, replaceState, state } from "../core/context.js";
 import { exportLiftCsvParts, MAX_CSV_BYTES, parseImportCsv } from "../core/csv.js";
-import { plateSizes } from "../core/lift-tools.js";
+import { plateSizes, standardPlates } from "../core/lift-tools.js";
 import { DATA } from "../core/data.js";
 import { $, btn, copy, dialog, esc, icon } from "../core/dom.js";
 import {
@@ -37,7 +37,6 @@ function importSets(sets,existing) {
   return logSets(rows,{custom},[],existing);
 }
 
-const standardPlates=Object.fromEntries(plateSizes.map(kg=>[kg,kg===.5 ? 0 : 99]));
 function inventory() {
   return plateSizes.map(kg=>`<label>${kg} kg<input type="number" min="0" max="99" required inputmode="numeric" data-plate="${kg}"
     value="${(state.plateInventory ?? standardPlates)[kg] ?? 0}"></label>`).join("");

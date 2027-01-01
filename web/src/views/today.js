@@ -173,11 +173,12 @@ export const todayActions = {
     return todayActions.repeat();
   },
   side(v) { practice.activeSide = v === "R" ? "R" : "L"; cancelTimer("timer"); effects.render(); },
-  choose(id) {
+  choose(id,button,cleared=false) {
+    effects.hideToast();
     practice.missing=false;
     if (id!=="swipe") {
       state.swipeSession = null;
-      savePrefs("swipeSession");
+      if (!cleared) savePrefs("swipeSession");
     }
     practice.completed = null;
     practice.selection = id;
@@ -189,9 +190,11 @@ export const todayActions = {
     if (replaying) return;
     const {safety,baseKey,id,moves} = card || activeSession();
     if (safety || !baseKey) return;
+    effects.hideToast();
     let round = replayRound[baseKey] || 0;
     do { round++; } while (live.today.events.some(e=>e.k==="session" && e.meta?.key===`${baseKey}-r${round}`));
     if (id==="swipe") {
+      if (round>99) return;
       const next = {...(card ? practice.completed.swipeSession : state.swipeSession),moves,baseKey,round};
       replaying = true;
       try { await save({training:true,guided:"standard",prefs:{swipeSession:next}}); }
@@ -238,6 +241,7 @@ export const todayActions = {
     if (keyShown && keyShown!==s.key) return;
     if (practice.auto || s.safety || s.completedDay || s.complete) return;
     if (s.checked[s.index]) return jumpMove(1);
+    const swipe = s.id==="swipe" && state.swipeSession;
     const result = await finishMove(s);
     if (!result) return;
     const {rows,left,day} = result;
@@ -256,7 +260,9 @@ export const todayActions = {
     if (message) effects.toast(message,async () => {
       const restore = {positions:{...state.positions,[key]:index}};
       if (!left && src === "lb" && !s.card.replayDay) restore.currentDay = day;
+      if (swipe) restore.swipeSession = swipe;
       await undoRecords(rows,restore);
+      if (swipe) replayRound[swipe.baseKey] = swipe.round || 0;
       practice.completed = null;
       practice.selection = s.id;
       effects.navigate("Today");

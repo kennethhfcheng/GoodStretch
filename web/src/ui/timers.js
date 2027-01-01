@@ -77,6 +77,10 @@ export function cancelTimers() {
 
 export async function startTimer(name,seconds,started=Date.now(),meta=null) {
   if (!(seconds>0)) { cancelTimer(name); return tickTimers(); }
+  if (name==="timer") {
+    if (practice.auto) return;
+    effects.cancelAutoLaunch();
+  }
   const seq = name === "timer" ? ++timerStartSeq : 0;
   if (name === "timer" && state.timer?.started !== started) voice.stop();
   enableSound();

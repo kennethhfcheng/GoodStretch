@@ -1,9 +1,10 @@
 import { effects } from "./context.js";
 import { consumeOccurrence, occurrences } from "./csv.js";
 import { t } from "./i18n.js";
+import { standardPlates } from "./lift-tools.js";
 import {
   latestCheckIn, localState, migrateV2, safetyAcknowledgment, storedAssessment, uid,
-  validSafetyAck
+  validSafetyAck, sameReport, withMarker
 } from "./model.js";
 import { activeRecords, checkInLimit, flexionSensitive } from "./rules.js";
 
@@ -16,33 +17,59 @@ function offlinePlateEdits(saved) {
 const routineKey = r => r?.id || String(r?.name || "").trim().toLowerCase();
 const customKey = x => String(typeof x === "string" ? x : x?.exercise || "").toLowerCase();
 const routineName = row => String(row?.name || "").trim().toLowerCase();
-function libraryRows(key,rows) {
-  return new Map((rows || []).map(row => [key==="custom" ? customKey(row) :
-    row.id || "name:"+routineName(row),row]));
+// Both Lift journal formats may coexist after an offline upgrade.
+const libraryKey = {custom:customKey,routines:routineKey,stretchRoutines:r=>r.id};
+const libraryRows = (key,rows) => new Map((rows || []).map(row=>[libraryKey[key](row),row]));
+function priorEdits(s,key) {
+  const ids = s.fallbackEdits?.[key] || [];
+  return key==="custom" ? ids.map(customKey) : ids.map(k=>String(k).replace(/^name:/,""));
 }
-function recoverLibrary(next,fallback,keys) {
-  const legacy = !fallback.fallbackEdits || fallback.fallbackEdits.legacy;
-  for (const key of keys) {
-    const edits = new Set(fallback.fallbackEdits?.[key]);
-    if (!edits.size && !(legacy && fallback[key]?.length)) continue;
-    const saved = libraryRows(key,next[key]), offline = libraryRows(key,fallback[key]);
-    for (const id of edits) {
-      if (!offline.has(id)) saved.delete(id);
-      else if (saved.has(id)) saved.set(id,offline.get(id));
-    }
-    const names = key==="routines" ? new Map([...saved].map(([id,row])=>[routineName(row),id])) : null;
-    for (const [id,row] of offline) {
-      if (saved.has(id) || !legacy && !edits.has(id)) continue;
-      const match = names?.get(routineName(row));
-      if (match !== undefined) {
-        if (edits.has(id)) saved.set(match,{...row,id:saved.get(match).id ?? row.id});
-      } else {
-        saved.set(id,row);
-        names?.set(routineName(row),id);
-      }
-    }
-    next[key] = [...saved.values()];
+function recoverLibrary(base,fallback,key,journal,deleted) {
+  const saved = libraryRows(key,base[key]), offline = libraryRows(key,fallback[key]);
+  const old = key!=="stretchRoutines" && fallback.fallbackEdits;
+  const edits = new Set(priorEdits(fallback,key));
+  for (const id of journal ?? (old ? [] : offline.keys())) edits.add(key==="custom" ? customKey(id) : id);
+  for (const id of edits) {
+    if (!offline.has(id)) saved.delete(id);
+    else if (saved.has(id)) saved.set(id,offline.get(id));
   }
+  for (const id of deleted || []) { saved.delete(id); offline.delete(id); }
+  const names = key==="routines" ? new Map([...saved].map(([id,row])=>[routineName(row),id])) : null;
+  for (const [id,row] of offline) {
+    if (saved.has(id) || !old?.legacy && !edits.has(id)) continue;
+    const match = names?.get(routineName(row));
+    if (match !== undefined) {
+      if (edits.has(id)) saved.set(match,{...row,id:saved.get(match).id ?? row.id});
+    } else {
+      saved.set(id,row);
+      names?.set(routineName(row),id);
+    }
+  }
+  return [...saved.values()];
+}
+
+function journalLibrary(saved,next,key,edited,deleted) {
+  const before = libraryRows(key,saved[key]), after = libraryRows(key,next[key]);
+  const legacy = key!=="stretchRoutines" && saved.fallbackEdits;
+  const journal = key==="custom" ? saved[edited]?.map(customKey) : saved[edited];
+  const edits = new Set(journal ?? (legacy ? [] : before.keys()));
+  const removed = new Set(deleted && saved[deleted]);
+  for (const id of priorEdits(saved,key)) {
+    if (before.has(id)) edits.add(id);
+    else removed.add(id);
+  }
+  for (const id of before.keys()) if (!after.has(id)) removed.add(id);
+  for (const [id,row] of after)
+    if (JSON.stringify(before.get(id))!==JSON.stringify(row)) edits.add(id);
+  next[edited] = [...edits].filter(id=>after.has(id));
+  if (deleted) next[deleted] = [...removed].filter(id=>!after.has(id));
+}
+
+function cleanJournals(s) {
+  for (const key of ["fallbackDirty","fallbackEdits","replacedGen","sensitivityEdited","sensitivityAt",
+    "swipeEdited","customEdits","routineEdits","routineDeleted","stretchEdits","stretchDeleted","plateEdits","noteEdits"])
+    delete s[key];
+  return s;
 }
 
 export async function openDatabase() {
@@ -55,12 +82,6 @@ export async function openDatabase() {
     (!validSafetyAck(saved?.safetyAck) || other.safetyAck.ts > saved.safetyAck.ts);
   const newestAck = (...sources) => sources.reduce((best,s) => newerAck(best,s) ? s : best,undefined)?.safetyAck;
   const pendingFlexion = s => s?.sensitivity==="flexion" && s.sensitivityEdited!==false;
-  const sameReport = (a,b) => a && b && a.id===b.id && a.ts===b.ts && a.date===b.date;
-  function withMarker(a,b) {
-    const win = latestCheckIn(a,b), other = win === a ? b : a;
-    // Either copy may come from a legacy marker that omitted the trigger.
-    return sameReport(win,other) && !win.trigger && other.trigger ? {...win,trigger:other.trigger} : win;
-  }
   const safety = a => a ? {id:a.id,date:a.date,ts:a.ts,scale:a.scale,trigger:a.trigger,redFlags:a.redFlags || [],backPain:a.backPain ?? a.pain,priorBackPain:a.priorBackPain,morningStiffness:a.morningStiffness ?? a.stiffness} : null;
   // Retain the original compact marker shape. The ID is needed to distinguish
   // reports with identical timestamps and symptoms, even without IndexedDB.
@@ -80,9 +101,10 @@ export async function openDatabase() {
   function reconcile(s,external) {
     if (!s || !external) return s;
     const current = storedAssessment(s);
-    if (latestCheckIn(current,external) === external &&
-        (!sameReport(current,external) || JSON.stringify(current.redFlags) !== JSON.stringify(external.redFlags))) {
-      s.safetyReport = external;
+    const latest = withMarker(current,external);
+    if (latest!==current && (!sameReport(current,latest) || current.trigger!==latest.trigger ||
+        JSON.stringify(current.redFlags)!==JSON.stringify(latest.redFlags))) {
+      s.safetyReport = latest;
     }
     return s;
   }
@@ -271,13 +293,23 @@ export async function openDatabase() {
     delete merged.fallbackDirty;
     // Older fallback snapshots have no dirty marker. Treat them as pending too.
     async function mergeHistory(safetyOnly) {
-      const applyMerge = base => {
+      const applyMerge = (base,primaryReport) => {
         const next = {...base};
         delete next.fallbackDirty;
         const baseGen = base.restoreGen ?? gen;
         next.restoreGen = safetyOnly ? baseGen : Math.max(baseGen,fallback.restoreGen || 0);
         const prefs = {restoreGen:next.restoreGen};
-        const assessment = safetyOnly ? safety(storedAssessment(fallback)) : fallback.safetyReport;
+        // A legacy safety marker and an offline copy can both lack the trigger.
+        // A Welcome edit reuses the report ID but advances its timestamp.
+        const welcome = storedAssessment(fallback);
+        if (primaryReport?.trigger && welcome && !welcome.trigger && welcome.id===primaryReport.id &&
+            welcome.date===primaryReport.date && welcome.date===fallback.lastWelcomeDate &&
+            welcome.morningStiffness!=null) {
+          for (const a of [welcome,fallback.safetyReport,...fallback.events.filter(e=>e.k==="assess").map(e=>e.meta)])
+            if (sameReport(a,welcome)) a.trigger = primaryReport.trigger;
+          next.safetyReport = withMarker(next.safetyReport,safety(welcome));
+        }
+        const assessment = safetyOnly ? safety(welcome) : fallback.safetyReport;
         if (assessment || next.safetyReport) {
           next.safetyReport = withMarker(next.safetyReport || safety(storedAssessment(next)),assessment);
           prefs.safetyReport = next.safetyReport;
@@ -288,53 +320,24 @@ export async function openDatabase() {
           prefs.lastWelcomeDate = next.lastWelcomeDate = fallback.lastWelcomeDate;
         if (!safetyOnly && fallback.limitDecision?.decidedAt > (next.limitDecision?.decidedAt || 0))
           prefs.limitDecision = next.limitDecision = fallback.limitDecision;
+        if (pendingFlexion(fallback) && (!safetyOnly || fallback.sensitivityAt>(base.replacedAt || 0)))
+          prefs.sensitivity=next.sensitivity=fallback.sensitivity;
         let sets = [], events = [];
         if (!safetyOnly) {
-          if (pendingFlexion(fallback)) prefs.sensitivity=next.sensitivity=fallback.sensitivity;
-          const routines=new Map([...(next.stretchRoutines || []),...(fallback.stretchRoutines || [])].map(r=>[r.id,r]));
-          prefs.stretchRoutines=next.stretchRoutines=[...routines.values()];
-          prefs.exerciseNotes=next.exerciseNotes={...next.exerciseNotes,...fallback.exerciseNotes};
-          if (fallback.plateInventory || fallback.plateEdits===null) {
-            const edits=offlinePlateEdits(fallback);
-            const inventory=edits && next.plateInventory
-              ? {...next.plateInventory,...edits} : fallback.plateInventory;
-            prefs.plateInventory=next.plateInventory=inventory;
+          if (fallback.swipeEdited)
+            prefs.swipeSession = next.safetyAck?.mode==="tracking_only" ? null : fallback.swipeSession;
+          prefs.stretchRoutines = recoverLibrary(next,fallback,"stretchRoutines",fallback.stretchEdits,fallback.stretchDeleted);
+          prefs.custom = recoverLibrary(next,fallback,"custom",fallback.customEdits);
+          prefs.routines = recoverLibrary(next,fallback,"routines",fallback.routineEdits,fallback.routineDeleted);
+          prefs.exerciseNotes = {...next.exerciseNotes};
+          for (const key of fallback.noteEdits ?? Object.keys(fallback.exerciseNotes)) {
+            if (Object.hasOwn(fallback.exerciseNotes,key)) prefs.exerciseNotes[key] = fallback.exerciseNotes[key];
+            else delete prefs.exerciseNotes[key];
           }
-          if (fallback.fallbackEdits && fallback.customEdits === undefined) {
-            recoverLibrary(next,fallback,["custom"]);
-            prefs.custom = next.custom;
-          } else {
-            const offlineCustomKeys = fallback.customEdits !== undefined
-              ? new Set(fallback.customEdits.map(customKey)) : null;
-            const offlineCustom = offlineCustomKeys !== null
-              ? (fallback.custom || []).filter(ex => offlineCustomKeys.has(customKey(ex)))
-              : (fallback.custom || []);
-            if (offlineCustom.length) {
-              const custom = new Map((next.custom || []).map(ex => [customKey(ex),ex]));
-              for (const ex of offlineCustom) custom.set(customKey(ex),ex);
-              prefs.custom = next.custom = [...custom.values()];
-            }
-          }
-          if (fallback.fallbackEdits && fallback.routineEdits === undefined && fallback.routineDeleted === undefined) {
-            recoverLibrary(next,fallback,["routines"]);
-            prefs.routines = next.routines;
-          } else {
-            const offlineRoutines = fallback.routineEdits !== undefined
-              ? (fallback.routines || []).filter(r => fallback.routineEdits.includes(routineKey(r)))
-              : (fallback.routines || []);
-            const deletedRoutines = new Set(fallback.routineDeleted || []);
-            if (offlineRoutines.length || deletedRoutines.size) {
-              const list = (next.routines || []).filter(r => !deletedRoutines.has(routineKey(r)));
-              for (const r of offlineRoutines) {
-                const byId = r.id ? list.findIndex(x => x.id === r.id) : -1;
-                const byName = list.findIndex(x => x.name.trim().toLowerCase() === r.name.trim().toLowerCase());
-                const idx = byId >= 0 ? byId : byName;
-                if (idx >= 0) list[idx] = {...r,id:list[idx].id ?? r.id};
-                else list.push(r);
-              }
-              prefs.routines = next.routines = list;
-            }
-          }
+          const edits = offlinePlateEdits(fallback);
+          if (edits===null) prefs.plateInventory = fallback.plateInventory;
+          else if (Object.keys(edits).length)
+            prefs.plateInventory = {...(next.plateInventory ?? standardPlates),...edits};
 
           // Shared IDs already match one-to-one. Only independent imports need
           // occurrence matching, since identical manual sets may be intentional.
@@ -374,8 +377,7 @@ export async function openDatabase() {
       const latest = localStorage.getItem(fallbackKey);
       if (latest === raw) {
         localStorage.removeItem(fallbackKey);
-        delete merged.fallbackEdits;
-        delete merged.sensitivityEdited;
+        cleanJournals(merged);
         rememberSafety(merged,null,true);
         return merged;
       }
@@ -398,12 +400,13 @@ export async function openDatabase() {
     const conflict = () => Object.assign(Error(t("Set has changed. Reopen the day.")),{name:"SetConflict"});
     const checkInChanged = () => Object.assign(Error(t("Check-in changed")),{name:"SafetyChanged"});
     state.figure = state.figure === "female" ? "female" : "male";
-    const {events,sets,fallbackDirty,fallbackEdits,sensitivityEdited,replacedGen,plateEdits,customEdits,routineEdits,routineDeleted,...prefs} = state;
+    const {events,sets,replacedGen,...prefs} = state;
+    cleanJournals(prefs);
     const mergePrefs = saved => {
       const next = {...(saved || prefs),...changes.prefs};
       if (changes.prefs?.safetyReport && saved?.safetyReport)
         next.safetyReport = withMarker(saved.safetyReport,next.safetyReport);
-      return localState(next);
+      return localState(db ? cleanJournals(next) : next);
     };
     function check(saved,history,original,storedSets) {
       const gen = saved?.restoreGen ?? generation();
@@ -420,7 +423,7 @@ export async function openDatabase() {
         prefs.restoreGen = state.restoreGen = replacedGen || Math.max(gen,expectedRestoreGen)+1;
         prefs.restoreId = state.restoreId = replacedGen && state.restoreId || uid();
         prefs.replacedAt = state.replacedAt = replacedGen && state.replacedAt ||
-          Math.max(Date.now(),(saved?.replacedAt || 0)+1,(fallback?.replacedAt || 0)+1);
+          Math.max(Date.now(),(saved?.replacedAt || 0)+1,(fallback?.replacedAt || 0)+1,(fallback?.sensitivityAt || 0)+1);
         if (a && latestCheckIn(storedAssessment(state),a) === a)
           prefs.safetyReport = state.safetyReport = safety(a);
       }
@@ -437,6 +440,8 @@ export async function openDatabase() {
           throw Object.assign(Error(t("Already welcomed")),{name:"AbortError"});
         if (hold || a?.id !== changes.welcomeFrom?.id || a?.ts !== changes.welcomeFrom?.ts)
           throw checkInChanged();
+        const partial = changes.events.find(e=>e.k==="assess")?.meta;
+        if (partial && a?.trigger) partial.trigger ??= a.trigger;
       }
       const checkingIn = changes.prefs?.storageSafetyHold === false && !changes.sets?.length &&
         changes.events?.length === 1 && changes.events[0].k === "assess" && changes.events[0].meta?.date;
@@ -465,9 +470,16 @@ export async function openDatabase() {
       const move = guided && changes.events?.find(e=>e.k==="move" && e.meta?.key);
       if (move?.meta?.routineId && !saved?.stretchRoutines?.some(r=>r.id===move.meta.routineId))
         throw Object.assign(Error(t("Routine removed")),{name:"AbortError"});
-      if (move && activeRecords(history || [],[]).events.some(e=>e.k==="move" && e.date===move.date &&
-          e.src===move.src && e.meta?.key===move.meta.key && e.meta.index===move.meta.index && e.ref===move.ref))
-        throw Object.assign(Error(t("Move already recorded")),{name:"AbortError"});
+      if (move) {
+        const records = activeRecords(history || [],[]).events.filter(e=>e.date===move.date &&
+          e.src===move.src && e.meta?.key===move.meta.key);
+        if (records.some(e=>e.k==="session" || e.k==="move" && e.meta.index===move.meta.index && e.ref===move.ref))
+          throw Object.assign(Error(t("Move already recorded")),{name:"AbortError"});
+        if (changes.completeMove) {
+          changes.completeMove(saved || prefs,records);
+          state.events = history.concat(changes.events);
+        }
+      }
       if (sourceId != null && (!original || history.some(e => e.k==="delete" && e.ref===sourceId))) throw conflict();
       if (saved) changes.edit?.(saved);
       changes.checkImport?.(saved || prefs,history,storedSets);
@@ -478,9 +490,16 @@ export async function openDatabase() {
       const durable = fallbackState(prior,true);
       if (!prior && full && !replace && !state.restoreId) state.restoreId = durable.restoreId;
       check(durable,durable.events,sourceId != null && durable.sets.some(s => s.id === sourceId),durable.sets);
+      if (!prior || prior.fallbackDirty===false) {
+        cleanJournals(durable);
+        Object.assign(durable,{customEdits:[],routineEdits:[],routineDeleted:[],stretchEdits:[],
+          stretchDeleted:[],plateEdits:{},noteEdits:[]});
+      }
       const saved = !full && durable;
       const next = full ? state : mergePrefs(saved);
       if (saved) {
+        if (changes.prefs?.sensitivity!==undefined)
+          next.sensitivityAt = Math.max(Date.now(),(marker()?.replacedAt || 0)+1);
         next.sensitivityEdited = !!(saved.sensitivityEdited || changes.prefs?.sensitivity!==undefined ||
           prior?.fallbackDirty!==false && saved.sensitivityEdited===undefined && saved.sensitivity==="flexion");
         for (const key of ["events","sets"]) {
@@ -488,36 +507,21 @@ export async function openDatabase() {
           for (const row of changes[key] || []) rows.set(row.id,row);
           next[key] = [...rows.values()];
         }
-      }
-      // An offline editor starts with standard counts, not the primary gym's
-      // inventory. Only an explicit reset (null) replaces the entire map.
-      if (!full && changes.prefs?.plateInventory!==undefined)
-        next.plateEdits=changes.plate && saved.plateEdits!==null
-          ? {...offlinePlateEdits(saved),[changes.plate]:next.plateInventory[changes.plate]} : null;
-      if (!full && changes.prefs?.custom!==undefined) {
-        const prev = new Map((saved.custom || []).map(x => [customKey(x),JSON.stringify(x)]));
-        const edited = (next.custom || []).filter(x => prev.get(customKey(x)) !== JSON.stringify(x)).map(customKey);
-        const baseEdits = saved.customEdits !== undefined
-          ? saved.customEdits.map(customKey)
-          : (saved.fallbackEdits && !saved.fallbackEdits.legacy
-            ? (saved.fallbackEdits.custom || []).map(customKey)
-            : (prior && saved.fallbackDirty !== false ? (saved.custom || []).map(customKey) : []));
-        next.customEdits = [...new Set([...baseEdits,...edited])];
-      }
-      if (!full && changes.prefs?.routines!==undefined) {
-        const prev = new Map((saved.routines || []).map(r => [routineKey(r),JSON.stringify(r)]));
-        const nextKeys = new Set((next.routines || []).map(routineKey));
-        const edited = (next.routines || []).filter(r => prev.get(routineKey(r)) !== JSON.stringify(r)).map(routineKey);
-        const removed = [...prev.keys()].filter(k => !nextKeys.has(k));
-        const legacyRoutines = saved.fallbackEdits && !saved.fallbackEdits.legacy
-          ? (saved.fallbackEdits.routines || []).map(k => String(k).replace(/^name:/,"")) : null;
-        const baseEdits = saved.routineEdits !== undefined
-          ? saved.routineEdits
-          : (legacyRoutines ? legacyRoutines.filter(k => prev.has(k))
-            : (prior && saved.fallbackDirty !== false ? (saved.routines || []).map(routineKey) : []));
-        const legacyDeleted = legacyRoutines ? legacyRoutines.filter(k => !prev.has(k)) : [];
-        next.routineEdits = [...new Set([...baseEdits,...edited])].filter(k => nextKeys.has(k));
-        next.routineDeleted = [...new Set([...[...(saved.routineDeleted || []),...legacyDeleted].filter(k => !nextKeys.has(k)),...removed])];
+        const p = changes.prefs || {};
+        if (p.swipeSession!==undefined) next.swipeEdited = true;
+        if (p.custom!==undefined) journalLibrary(saved,next,"custom","customEdits");
+        if (p.routines!==undefined) journalLibrary(saved,next,"routines","routineEdits","routineDeleted");
+        if (p.stretchRoutines!==undefined) journalLibrary(saved,next,"stretchRoutines","stretchEdits","stretchDeleted");
+        if (p.exerciseNotes!==undefined) {
+          const edits = new Set(saved.noteEdits ?? Object.keys(saved.exerciseNotes));
+          for (const k of Object.keys({...saved.exerciseNotes,...next.exerciseNotes}))
+            if (saved.exerciseNotes[k]!==next.exerciseNotes[k]) edits.add(k);
+          next.noteEdits = [...edits];
+        }
+        // A reset (null) replaces the map. Otherwise record just the edited weight.
+        if (p.plateInventory!==undefined)
+          next.plateEdits=changes.plate && saved.plateEdits!==null
+            ? {...offlinePlateEdits(saved),[changes.plate]:next.plateInventory[changes.plate]} : null;
       }
       if (replace) next.replacedGen = next.restoreGen;
       if (!replace) reconcile(next,storedAssessment(durable));
@@ -548,7 +552,7 @@ export async function openDatabase() {
             ? reconcile({...localState(saved),events:history.result,sets:storedSets.result},m?.latestSafety)
             : {...state,events:history.result,sets:storedSets.result};
           if (m?.corrupt && saved) latest.storageSafetyHold = true;
-          const delta = mergingHistory(latest);
+          const delta = mergingHistory(latest,storedAssessment(saved,history.result));
           changes.prefs = delta.prefs;
           changes.sets = delta.sets;
           changes.events = delta.events;
