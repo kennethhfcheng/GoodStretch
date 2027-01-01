@@ -3,8 +3,8 @@ import { DATA } from "../core/data.js";
 import { $, btn, copy, dialog, esc, icon } from "../core/dom.js";
 import { cardTitle, exField, exName, rxLabel, t, tKey } from "../core/i18n.js";
 import { checkInLimit, localDay } from "../core/rules.js";
-import { activeSession, replayRound, celebrate, chooseCheckInLimit, finishMove } from "../core/session.js";
-import { context, savePrefs, undoRecords } from "../core/store.js";
+import { activeSession, canChooseSessions, replayRound, celebrate, chooseCheckInLimit, finishMove, swipeCard } from "../core/session.js";
+import { context, save, savePrefs, undoRecords } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
 import { autoView } from "../ui/auto-session.js";
 import { stage } from "../ui/stage.js";
@@ -114,6 +114,7 @@ export function todayView() {
   return `<div class="today">
     ${banner}
     ${card.caution ? "" : `<div class="quickCheck row spread">${btn(esc(routine)+icon("ChevronRight"),"sessions","","routinePicker link")}
+      ${canChooseSessions() ? btn(esc(t("Swipe")),"swipeBuilder","","",`aria-label="${esc(t("Swipe Builder"))}"`) : ""}
       ${btn(esc(check),"checkIn","","chip")}</div>`}
     <section class="player">
       <div class="row spread"><span class="muted">${esc(s.src==="custom" ? t("Custom routine") : t("Day {n} of 30",{n:s.dayNum}))} · ${index+1} / ${moves.length}</span></div>
@@ -149,6 +150,7 @@ export function jumpMove(delta) {
   practice.activeSide = "L";
   todayActions.move((s.index + delta + s.moves.length) % s.moves.length,null,delta);
 }
+let replaying = false;
 export const todayActions = {
   async checkInLimit(choice) {
     try { await chooseCheckInLimit(choice); }
@@ -157,27 +159,52 @@ export const todayActions = {
     $(".limitStatus b")?.focus?.({preventScroll:true});
   },
   replayDay() {
+    if (replaying) return;
     const prev = practice.completed;
     const id = !prev || prev.day ? "lb-done" : prev.id;
+    if (id==="swipe") {
+      const card = canChooseSessions() && swipeCard({...context(),swipeSession:prev.swipeSession});
+      if (card) return todayActions.repeat(card);
+      practice.completed = practice.selection = null;
+      return effects.render();
+    }
     practice.completed = null;
     practice.selection = id;
-    todayActions.repeat();
+    return todayActions.repeat();
   },
   side(v) { practice.activeSide = v === "R" ? "R" : "L"; cancelTimer("timer"); effects.render(); },
   choose(id) {
     practice.missing=false;
+    if (id!=="swipe") {
+      state.swipeSession = null;
+      savePrefs("swipeSession");
+    }
     practice.completed = null;
     practice.selection = id;
     practice.activeSide = "L";
     cancelTimer("timer");
     effects.navigate("Today");
   },
-  repeat() {
-    const s = activeSession();
-    if (s.safety || !s.baseKey) return;
-    let round = replayRound[s.baseKey] || 0;
-    do { round++; } while (live.today.events.some(e=>e.k==="session" && e.meta?.key===`${s.baseKey}-r${round}`));
-    replayRound[s.baseKey] = round;
+  async repeat(card) {
+    if (replaying) return;
+    const {safety,baseKey,id,moves} = card || activeSession();
+    if (safety || !baseKey) return;
+    let round = replayRound[baseKey] || 0;
+    do { round++; } while (live.today.events.some(e=>e.k==="session" && e.meta?.key===`${baseKey}-r${round}`));
+    if (id==="swipe") {
+      const next = {...(card ? practice.completed.swipeSession : state.swipeSession),moves,baseKey,round};
+      replaying = true;
+      try { await save({training:true,guided:"standard",prefs:{swipeSession:next}}); }
+      catch (err) {
+        if (practice.selection==="swipe" && activeSession().id!=="swipe") practice.selection = null;
+        if (err.name!=="AbortError") effects.toast(t(err.message));
+        return effects.render();
+      } finally { replaying = false; }
+      practice.completed = null;
+      practice.selection = "swipe";
+      state.swipeSession = next;
+    }
+    replayRound[baseKey] = round;
     practice.activeSide = "L";
     cancelTimer("timer");
     effects.render();

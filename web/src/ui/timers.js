@@ -45,6 +45,10 @@ export function formatTime(n) {
 }
 
 export const slot = name => name==="timer" ? "hold" : "rest";
+
+export function cancelNativeTimers(previous) {
+  for (const name of ["timer","rest"]) if (previous[name]) nativeBridge.cancelTimer(slot(name),previous[name].gen);
+}
 let keepAwake, lastTick, pulse, timerStartSeq = 0, holdClock;
 function matchesActiveMove(m) {
   if (!m || m.date !== localDay()) return false;
@@ -81,7 +85,8 @@ export async function startTimer(name,seconds,started=Date.now(),meta=null) {
     if (meta.moveId && !meta.moveId.startsWith("custom:")) voice.prepare(meta.moveId);
   }
   const guided = name === "timer" && (meta?.key?.startsWith("g-") ? "shorter" : "standard");
-  await save({training:true,guided});
+  const e03 = name === "timer" && meta?.moveId === "E03";
+  await save({training:true,guided,e03});
   if (name === "timer" && (seq !== timerStartSeq || !matchesActiveMove(meta) || (meta?.side && meta.side !== practice.activeSide))) return;
   const old = state[name];
   if (old) {
@@ -95,7 +100,7 @@ export async function startTimer(name,seconds,started=Date.now(),meta=null) {
   state[name] = meta ? {started,endsAt,gen,native,meta} : {started,endsAt,gen,native};
   tickTimers();
   try {
-    await save({training:true,guided,prefs:{[name]:state[name],timerGen}});
+    await save({training:true,guided,e03,prefs:{[name]:state[name],timerGen}});
   } catch (err) {
     nativeBridge.cancelTimer(kind,gen);
     if (state[name]?.gen === gen) state[name] = null;

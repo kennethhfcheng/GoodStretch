@@ -10,12 +10,13 @@ import {
 } from "../core/i18n.js";
 import { uid, validSafetyAck } from "../core/model.js";
 import { liftTags, localDay } from "../core/rules.js";
+import { clearReplayRounds } from "../core/session.js";
 import { buildLive, editPref, logSets, persist, save, savePrefs } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
 import { resolveVoiceGender, voice } from "../io/voice.js";
 import { closeSheet } from "../ui/sheets.js";
 import { refreshFigure } from "../ui/stage.js";
-import { cancelTimer, cancelTimers, slot, startTimer } from "../ui/timers.js";
+import { cancelNativeTimers, cancelTimer, cancelTimers, startTimer } from "../ui/timers.js";
 import { decimal, liftLibrary, options, units } from "./lift/state.js";
 
 let importing=false, csvExportParts=[];
@@ -509,9 +510,10 @@ export const settingsActions = {
     const derived=buildLive(next);
     await persist(next, next, true);
     effects.pauseAuto?.();
-    for (const name of ["timer","rest"]) if (state[name]) nativeBridge.cancelTimer(slot(name),state[name].gen);
+    cancelNativeTimers(state);
     replaceState(next,derived);
     practice.missing=false;
+    clearReplayRounds();
     cancelTimers();
     practice.selection = practice.completed = null;
     closeSheet();
@@ -524,7 +526,7 @@ export const settingsActions = {
     const safetyAck = {version:1,mode,ts:Date.now()};
     if (!validSafetyAck(safetyAck)) return;
     // Onboarding takes the place of the first day's greeting.
-    const prefs = {safetyAck};
+    const prefs = {safetyAck,swipeSession:null};
     if (!validSafetyAck(state.safetyAck)) prefs.lastWelcomeDate = localDay();
     await save({prefs});
     Object.assign(state,prefs);

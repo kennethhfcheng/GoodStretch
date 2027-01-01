@@ -13,6 +13,7 @@ export function closeSheet(gen) {
   if (typeof gen === "number" && gen !== sheetGen) return;
   clearTimeout(sheetDismissTimer);
   if (!dialog.open || !validSafetyAck(state?.safetyAck)) return;
+  dialog.onkeydown = null;
   if ($(".stage",dialog)) clearVideo();
   dialog.classList.remove("dragging");
   dialog.style.transform = "";
@@ -33,6 +34,7 @@ export function sheet(title,html,kind = "") {
   const required = !validSafetyAck(state?.safetyAck);
   if (required && kind!=="onboarding") return;
   sheetGen++;
+  dialog.onkeydown = null;
   clearTimeout(sheetDismissTimer);
   clearVideo();
   dialog.classList.remove("dragging");
@@ -132,10 +134,11 @@ export const sheetActions = {
     const packs = [];
     if (state.sportPacks?.ski) packs.push({id:"ski",title:t("Ski Prep")});
     if (state.sportPacks?.racket) packs.push({id:"tennis",title:t("Racket Sports Recovery")});
+    const builder = btn(`<span>${esc(t("Swipe Builder"))} <span class="riskPill">${esc(t("Experimental"))}</span><small>${esc(t("Swipe right to build a 5–10 min routine"))}</small></span>${icon("ChevronRight")}`,"swipeBuilder","","listRow");
     effects.sheet(t("Quick Routines"),`<div class="row wrap">${btn(esc(t("Build by Time & Area")),"buildStretch","","primary")+
       btn(esc(t("Create routine")),"editStretch")+btn(esc(t("Import JSON")),"importRoutine")}</div>`+
       state.stretchRoutines.map(r=>`<div class="row">${row({id:"custom:"+r.id,title:r.name})+btn(esc(t("Edit")),"editStretch",r.id,"chip")}</div>`).join("")+
-      quickRoutines.map(r => row({id:r.id,title:routineField(r,"title"),summary:routineField(r,"summary")})).join("")+
+      builder+quickRoutines.map(r => row({id:r.id,title:routineField(r,"title"),summary:routineField(r,"summary")})).join("")+
       `<h3>${esc(t("Daily Mobility · 30 days"))}</h3>`+row({id:"lb",title:t("Day {n}",{n:state.currentDay})})+row({id:"gentle",title:t("Gentle Day")})+
       (packs.length ? `<h3>${esc(t("Sport Packs"))}</h3>`+packs.map(row).join("") : ""));
   },

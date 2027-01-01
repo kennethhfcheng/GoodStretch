@@ -1,13 +1,25 @@
 import { effects, practice, state } from "./context.js";
 import { DATA } from "./data.js";
 import { usesYoutube, validSafetyAck } from "./model.js";
-import { checkInLimit, dailyCard, localDay, planToday, quickCard, quickRoutines, racketCard, skiCard } from "./rules.js";
+import { checkInLimit, dailyCard, flexionSensitive, localDay, planToday, quickCard, quickRoutines, racketCard, skiCard } from "./rules.js";
 import { prescribedSeconds } from "./prescription.js";
 import { stretchSeconds, timedMove } from "./stretch-builder.js";
+import { sequence, swipeDuration, swipeKey } from "./swipe.js";
+import { cardTitle } from "./i18n.js";
 import { context, newEvent, record } from "./store.js";
 
 export const motion = window.StretchMotion;
 export const replayRound = {}, moveVariants = {};
+
+export function clearReplayRounds() {
+  for (const key of Object.keys(replayRound)) delete replayRound[key];
+}
+
+export function currentRound(baseKey,swipe) {
+  return replayRound[baseKey] || (swipe?.baseKey===baseKey && swipe.date===localDay() && swipe.round) || 0;
+}
+
+export const roundKey = (baseKey,round) => round ? `${baseKey}-r${round}` : baseKey;
 
 export function canChooseSessions() {
   const first = planToday(context())[0];
@@ -19,7 +31,9 @@ export async function chooseCheckInLimit(choice) {
   const limit = checkInLimit(ctx.latestAssessment,ctx.limitDecision,ctx.date);
   if (!limit || ctx.storageSafetyHold || !["accept","ignore"].includes(choice) || limit.date !== localDay()) return;
   const limitDecision = {date:limit.date,reportKey:limit.reportKey,choice,decidedAt:Date.now()};
-  await record([],[],{limitDecision},null,true);
+  const prefs = {limitDecision};
+  if (choice === "accept" || limit.choice === "ignore") prefs.swipeSession = null;
+  await record([],[],prefs,null,true);
   if (choice === "ignore" || limit.choice === "ignore") {
     practice.selection = practice.completed = null;
     practice.activeSide = "L";
@@ -40,13 +54,28 @@ export function reconcileRoutine() {
   return true;
 }
 
+export function swipeCard(ctx) {
+  const saved = ctx.swipeSession;
+  if (saved?.date!==localDay() || !Array.isArray(saved.moves) || !validSafetyAck(ctx.safetyAck)) return;
+  const ids = saved.moves.map(m=>m?.id);
+  if (!ids.every(id=>typeof id==="string" && Object.hasOwn(DATA.exercises,id))) return;
+  // Recreate prescriptions from the catalog, never trust persisted markup or variants.
+  const moves = sequence(ids.filter(id=>id!=="E03" || !flexionSensitive(ctx)),motion);
+  if (!moves.length) return;
+  const card = {id:"swipe",src:"mobility",moves,minutes:Math.max(1,Math.round(swipeDuration(moves)/60))};
+  return {...card,title:cardTitle(card),baseKey:swipeKey(moves)};
+}
+
 export function activeSession() {
   reconcileRoutine();
   const ctx = context(), cards = planToday(ctx);
   if (!cards[0].src) return {safety:true,...cards[0]};
   if (practice.missing && !cards[0].caution && !practice.selection) return {safety:true,id:"missing"};
   const done = ctx.events.filter(e => e.k === "session" && e.src === "lb" && e.meta?.day).at(-1);
-  const disabled = practice.selection === "ski" && ctx.sportPacks?.ski !== true || practice.selection === "tennis" && ctx.sportPacks?.racket !== true;
+  const swipe = practice.selection==="swipe" && swipeCard(ctx);
+  const disabled = practice.selection==="swipe" && !swipe ||
+    practice.selection === "ski" && ctx.sportPacks?.ski !== true ||
+    practice.selection === "tennis" && ctx.sportPacks?.racket !== true;
   const replayCaution = !!(cards[0].caution && done && practice.selection === "lb-done");
   const chosen = !disabled && (replayCaution || !cards[0].caution) && practice.selection;
   const id = chosen || cards[0].id;
@@ -58,6 +87,7 @@ export function activeSession() {
   }
   const week = DATA.weeks.find(w => dayNum >= w.days[0] && dayNum <= w.days[1]) || DATA.weeks[0];
   const presets = {
+    swipe,
     lb:dailyCard(ctx),
     "lb-done":{id:"lb-done",src:"lb",title:"Day "+dayNum+" · Replay",gentle:cards[0].caution ? true : !!done?.meta?.gentle,
       replayDay:dayNum,...(cards[0].caution ? {caution:true} : {})},
@@ -71,10 +101,10 @@ export function activeSession() {
     (quickRoutines.some(r=>r.id===id) ? quickCard(id,ctx) : cards[0]);
   const src = card.src;
   const gentle = !!card.gentle;
-  const baseKey = src === "lb" ? `${gentle ? "g" : "d"}-${dayNum}` : src === "ski" ? card.phase : card.id || id;
-  const round = replayRound[baseKey] || 0;
-  const key = round ? `${baseKey}-r${round}` : baseKey;
-  const flexion = state.sensitivity === "flexion" || ctx.latestAssessment?.trigger === "flexion";
+  const baseKey = src === "lb" ? `${gentle ? "g" : "d"}-${dayNum}` : src === "ski" ? card.phase : card.baseKey || card.id || id;
+  const round = currentRound(baseKey,card.id==="swipe" && ctx.swipeSession);
+  const key = roundKey(baseKey,round);
+  const flexion = flexionSensitive(ctx);
   const moves = (card.moves || (gentle ? DATA.gentleDay : week).moves).map(m => {
     if (custom) return timedMove(m.id==="E03" && flexion ? {...m,id:"E01",video:undefined} : m);
     if (typeof m !== "string" && !(m.id === "E03" && flexion)) return m;
@@ -111,8 +141,7 @@ export async function finishMove(s) {
   const left = s.checked.filter(done=>!done).length-1;
   const day = state.currentDay, prefs = {};
   if (!left) {
-    const seconds = src==="custom" ? stretchSeconds(s.moves) :
-      s.moves.reduce((sum,m) => sum + prescribedSeconds(m),15*(s.moves.length-1));
+    const seconds = src==="custom" ? stretchSeconds(s.moves) : swipeDuration(s.moves);
     rows.push(newEvent("session",src,s.id,{key,title:s.card.title,gentle,seconds,day:src==="lb" ? s.dayNum : undefined}));
     if (src==="lb" && !s.card.replayDay) prefs.currentDay = Math.min(30,day+1);
   } else {
@@ -129,4 +158,5 @@ export async function finishMove(s) {
 export function celebrate(s) {
   practice.selection = null;
   practice.completed = {date:localDay(),key:s.key,baseKey:s.baseKey,id:s.id,day:s.src==="lb" ? s.dayNum : null};
+  if (s.id==="swipe") practice.completed.swipeSession = state.swipeSession;
 }

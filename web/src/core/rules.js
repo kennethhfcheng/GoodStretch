@@ -25,16 +25,16 @@ export function isWarmup(set) {
   return set.warmup || set.type === "warmup" || set.type === "W";
 }
 
-function recoveryTags(sets) {
+export function recoveryTags(sets) {
   const logged = new Set();
   for (const set of sets) {
     if (isWarmup(set)) continue;
     const tags = new Set([...(set.tags || []),...liftTags(set.exercise)]);
     const lower = tags.has("squat") || tags.has("hinge");
-    if (lower || tags.has("axial")) logged.add("lower");
+    if (lower || tags.has("axial") || tags.has("lower")) logged.add("lower");
     if (tags.has("rotational")) logged.add("racket");
     // Deadlifts also carry a pull tag, and some leg exercises include "press" or "curl".
-    if (tags.has("bench") || (!lower && !/^(legs|cardio)$/i.test(set.category) &&
+    if (tags.has("bench") || tags.has("upper") || (!lower && !/^(legs|cardio)$/i.test(set.category) &&
         !/leg press|leg extension|leg curl|rowing/i.test(set.exercise) && (tags.has("push") || tags.has("pull"))))
       logged.add("upper");
   }
@@ -56,17 +56,17 @@ function coversAxial(e) {
     e.src === "lb" && (e.ref === "gentle" || e.meta?.gentle));
 }
 
+export const recoveryVariants = {E03:"hug-30",E06:"kneel-30"};
 function recoveryHolds(moves) {
-  const variants = {E03:"hug-30",E06:"kneel-30"};
-  return Object.fromEntries(moves.filter(id=>variants[id]).map(id=>[id,{variant:variants[id],hold:30}]));
+  return Object.fromEntries(moves.filter(id=>recoveryVariants[id]).map(id=>[id,{variant:recoveryVariants[id],hold:30}]));
 }
 export const quickRoutines = DATA.quickRoutines;
+export const flexionSensitive = ctx => ctx.sensitivity==="flexion" || (ctx.latestAssessment || ctx.assessment)?.trigger==="flexion";
 export function quickCard(id,ctx) {
   const routine = quickRoutines.find(r => r.id === id);
   if (id === "posture") return {...routine,moves:DATA.postureProgram.moves};
-  const a = ctx.latestAssessment || ctx.assessment;
   // Both routines with a knee hug already finish with supported wall breathing.
-  const flexion = ctx.sensitivity === "flexion" || a?.trigger === "flexion";
+  const flexion = flexionSensitive(ctx);
   const moves = routine.moves.filter(code => code !== "E03" || !flexion);
   if (id === "squat" && ctx.sets?.some(s => (!s.date || s.date === ctx.date) && !isWarmup(s) && /zercher/i.test(s.exercise)))
     moves.push("U03");

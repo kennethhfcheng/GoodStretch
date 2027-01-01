@@ -1,4 +1,4 @@
-import { db, effects, live, replaceState, setLive, state, useDatabase } from "./context.js";
+import { db, effects, live, practice, replaceState, setLive, state, useDatabase } from "./context.js";
 import { openDatabase } from "./db.js";
 import { checkBackupSize, serializeBackup } from "./backup.js";
 import { occurrences, signature } from "./csv.js";
@@ -67,6 +67,7 @@ export async function loadStore() {
     replaceState(migrateV2(old || {},localDay()));
   }
   refreshRecords();
+  if (state.swipeSession?.date===localDay()) practice.selection = "swipe";
   if (initial) await save(state);
   else if (state.workout?.length) { state.workout=[]; await savePrefs("liftQueue","drafts","workout"); }
 }
@@ -119,7 +120,11 @@ async function commitState(next,changes,replace,expectedRestoreGen) {
     if (["SafetyAlert","SafetyChanged","AbortError"].includes(error.name)) await effects.refreshDurable();
     throw error;
   }
-  if (replace || changes.events?.length || changes.sets?.length || sharedPrefs.some(k=>changes.prefs?.[k]!==undefined) || changes.prefs?.limitDecision || changes.prefs?.lastWelcomeDate || changes.prefs?.safetyAck || changes.prefs?.safetyReport || changes.prefs?.sportPacks || changes.prefs?.lang || changes.prefs?.figure || changes.prefs?.theme || changes.prefs?.voiceGuidance !== undefined || changes.prefs?.voiceLang !== undefined || changes.prefs?.voiceGender !== undefined || changes.prefs?.zenMusic !== undefined)
+  const p = changes.prefs;
+  if (replace || changes.events?.length || changes.sets?.length ||
+      p && (sharedPrefs.some(k=>p[k]!==undefined) || p.swipeSession !== undefined || p.limitDecision || p.lastWelcomeDate || p.safetyAck || p.safetyReport ||
+        p.sportPacks || p.sensitivity || p.lang || p.figure || p.theme ||
+        p.voiceGuidance !== undefined || p.voiceLang !== undefined || p.voiceGender !== undefined || p.zenMusic !== undefined))
     effects.notifyTabs();
 }
 
@@ -137,7 +142,7 @@ export function record(events,sets = [],prefs,sourceId,training = !!sets.length 
   const welcomeFrom = prefs?.lastWelcomeDate && events.length ? context().latestAssessment ?? null : undefined;
   return enqueueWrite(async () => {
     if (events.some(e=>e.k==="assess" && e.meta?.date)) {
-      prefs = {...prefs,limitDecision:null};
+      prefs = {...prefs,limitDecision:null,swipeSession:null};
       if (state.storageSafetyHold) prefs.storageSafetyHold = false;
     }
     // Recheck after every earlier write has committed and refreshed the live set list.

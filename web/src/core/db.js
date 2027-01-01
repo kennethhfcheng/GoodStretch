@@ -5,7 +5,7 @@ import {
   latestCheckIn, localState, migrateV2, safetyAcknowledgment, storedAssessment, uid,
   validSafetyAck
 } from "./model.js";
-import { activeRecords, checkInLimit } from "./rules.js";
+import { activeRecords, checkInLimit, flexionSensitive } from "./rules.js";
 
 function offlinePlateEdits(saved) {
   // Legacy fallback snapshots expanded untouched denominations to 99.
@@ -15,6 +15,35 @@ function offlinePlateEdits(saved) {
 }
 const routineKey = r => r?.id || String(r?.name || "").trim().toLowerCase();
 const customKey = x => String(typeof x === "string" ? x : x?.exercise || "").toLowerCase();
+const routineName = row => String(row?.name || "").trim().toLowerCase();
+function libraryRows(key,rows) {
+  return new Map((rows || []).map(row => [key==="custom" ? customKey(row) :
+    row.id || "name:"+routineName(row),row]));
+}
+function recoverLibrary(next,fallback,keys) {
+  const legacy = !fallback.fallbackEdits || fallback.fallbackEdits.legacy;
+  for (const key of keys) {
+    const edits = new Set(fallback.fallbackEdits?.[key]);
+    if (!edits.size && !(legacy && fallback[key]?.length)) continue;
+    const saved = libraryRows(key,next[key]), offline = libraryRows(key,fallback[key]);
+    for (const id of edits) {
+      if (!offline.has(id)) saved.delete(id);
+      else if (saved.has(id)) saved.set(id,offline.get(id));
+    }
+    const names = key==="routines" ? new Map([...saved].map(([id,row])=>[routineName(row),id])) : null;
+    for (const [id,row] of offline) {
+      if (saved.has(id) || !legacy && !edits.has(id)) continue;
+      const match = names?.get(routineName(row));
+      if (match !== undefined) {
+        if (edits.has(id)) saved.set(match,{...row,id:saved.get(match).id ?? row.id});
+      } else {
+        saved.set(id,row);
+        names?.set(routineName(row),id);
+      }
+    }
+    next[key] = [...saved.values()];
+  }
+}
 
 export async function openDatabase() {
   const fallbackKey = "goodstretch_v4_fallback";
@@ -22,7 +51,17 @@ export async function openDatabase() {
   const safetyKey = "goodstretch_safety_v1";
   const legacySafetyKey = "goodstretch.safety.v1";
   const flagged = a => a?.redFlags === true || a?.redFlags?.length;
-  const safety = a => a ? {id:a.id,date:a.date,ts:a.ts,scale:a.scale,redFlags:a.redFlags || [],backPain:a.backPain ?? a.pain,priorBackPain:a.priorBackPain,morningStiffness:a.morningStiffness ?? a.stiffness} : null;
+  const newerAck = (saved,other) => validSafetyAck(other?.safetyAck) &&
+    (!validSafetyAck(saved?.safetyAck) || other.safetyAck.ts > saved.safetyAck.ts);
+  const newestAck = (...sources) => sources.reduce((best,s) => newerAck(best,s) ? s : best,undefined)?.safetyAck;
+  const pendingFlexion = s => s?.sensitivity==="flexion" && s.sensitivityEdited!==false;
+  const sameReport = (a,b) => a && b && a.id===b.id && a.ts===b.ts && a.date===b.date;
+  function withMarker(a,b) {
+    const win = latestCheckIn(a,b), other = win === a ? b : a;
+    // Either copy may come from a legacy marker that omitted the trigger.
+    return sameReport(win,other) && !win.trigger && other.trigger ? {...win,trigger:other.trigger} : win;
+  }
+  const safety = a => a ? {id:a.id,date:a.date,ts:a.ts,scale:a.scale,trigger:a.trigger,redFlags:a.redFlags || [],backPain:a.backPain ?? a.pain,priorBackPain:a.priorBackPain,morningStiffness:a.morningStiffness ?? a.stiffness} : null;
   // Retain the original compact marker shape. The ID is needed to distinguish
   // reports with identical timestamps and symptoms, even without IndexedDB.
   function marker() {
@@ -42,28 +81,31 @@ export async function openDatabase() {
     if (!s || !external) return s;
     const current = storedAssessment(s);
     if (latestCheckIn(current,external) === external &&
-        (!current || current.id !== external.id || current.ts !== external.ts || current.date !== external.date ||
-         JSON.stringify(current.redFlags) !== JSON.stringify(external.redFlags))) {
+        (!sameReport(current,external) || JSON.stringify(current.redFlags) !== JSON.stringify(external.redFlags))) {
       s.safetyReport = external;
     }
     return s;
   }
-  function rememberSafety(s,delta) {
+  function rememberSafety(s,delta,replace) {
     let latestSafety;
     try {
       const rows = db && delta || s;
-      if (!rows?.events?.length && !rows?.sets?.length && !rows?.prefs?.safetyReport && !s?.assessments?.length &&
+      const flexion = pendingFlexion(s), sensitivityChanged = delta?.prefs?.sensitivity!==undefined;
+      if (!flexion && !sensitivityChanged && !validSafetyAck(s?.safetyAck) && delta?.prefs?.safetyAck===undefined &&
+          !rows?.events?.length && !rows?.sets?.length && !rows?.prefs?.safetyReport && !s?.assessments?.length &&
           !s?.safetyReport && !s?.restoreId && !Object.keys(s?.completedDays || {}).length) return;
       const previous = marker();
       if (previous?.corrupt && !delta?.events?.some(e=>e.k==="assess")) return;
       const local = storedAssessment(s,rows.events || []);
       // A read or unrelated preference save must not reverse a tied report.
       const changed = delta?.events?.some(e => e.k === "assess") || delta?.prefs?.safetyReport;
-      const a = changed ? latestCheckIn(previous?.latestSafety,local) : latestCheckIn(local,previous?.latestSafety);
+      const a = changed ? withMarker(previous?.latestSafety,local) : withMarker(local,previous?.latestSafety);
       latestSafety = safety(a);
       if (latestSafety) delete latestSafety.id;
       const primary = db ? s : previous;
       localStorage.setItem(safetyKey,JSON.stringify({initialized:true,latestSafety,latestSafetyId:a?.id,
+        safetyAck:replace ? (validSafetyAck(s?.safetyAck) ? s.safetyAck : undefined) : newestAck(s,previous),
+        flexion:flexion || (!db && delta && !sensitivityChanged ? previous?.flexion : undefined),
         restoreId:primary?.restoreId,restoreGen:primary?.restoreGen,replacedAt:primary?.replacedAt}));
     } catch {
       // Neither marker may keep granting clearance after a failed publication.
@@ -78,9 +120,12 @@ export async function openDatabase() {
         effects.showStorageWarning(t("Safety metadata unavailable · Free browser storage"));
     }
   }
-  function fallbackState(fallback) {
+  function fallbackState(fallback,writing) {
     const m = marker();
     const s = localState(fallback) || migrateV2();
+    // A primary preference affects offline playback, not the offline edits recovered later.
+    if (!writing && m?.flexion) s.sensitivity = "flexion";
+    if (!writing && newerAck(s,m)) s.safetyAck = m.safetyAck;
     if (!fallback) {
       s.restoreGen = generation();
       if (m?.restoreId && m.restoreGen === s.restoreGen) {
@@ -234,11 +279,10 @@ export async function openDatabase() {
         const prefs = {restoreGen:next.restoreGen};
         const assessment = safetyOnly ? safety(storedAssessment(fallback)) : fallback.safetyReport;
         if (assessment || next.safetyReport) {
-          next.safetyReport = latestCheckIn(next.safetyReport,assessment);
+          next.safetyReport = withMarker(next.safetyReport || safety(storedAssessment(next)),assessment);
           prefs.safetyReport = next.safetyReport;
         }
-        if (!safetyOnly && validSafetyAck(fallback.safetyAck) &&
-            (!next.safetyAck || fallback.safetyAck.ts > next.safetyAck.ts))
+        if (newerAck(next,fallback) && (!safetyOnly || fallback.safetyAck.mode==="tracking_only"))
           prefs.safetyAck = next.safetyAck = fallback.safetyAck;
         if (!safetyOnly && fallback.lastWelcomeDate > (next.lastWelcomeDate || ""))
           prefs.lastWelcomeDate = next.lastWelcomeDate = fallback.lastWelcomeDate;
@@ -246,6 +290,7 @@ export async function openDatabase() {
           prefs.limitDecision = next.limitDecision = fallback.limitDecision;
         let sets = [], events = [];
         if (!safetyOnly) {
+          if (pendingFlexion(fallback)) prefs.sensitivity=next.sensitivity=fallback.sensitivity;
           const routines=new Map([...(next.stretchRoutines || []),...(fallback.stretchRoutines || [])].map(r=>[r.id,r]));
           prefs.stretchRoutines=next.stretchRoutines=[...routines.values()];
           prefs.exerciseNotes=next.exerciseNotes={...next.exerciseNotes,...fallback.exerciseNotes};
@@ -255,30 +300,40 @@ export async function openDatabase() {
               ? {...next.plateInventory,...edits} : fallback.plateInventory;
             prefs.plateInventory=next.plateInventory=inventory;
           }
-          const offlineCustomKeys = fallback.customEdits !== undefined
-            ? new Set(fallback.customEdits.map(customKey)) : null;
-          const offlineCustom = offlineCustomKeys !== null
-            ? (fallback.custom || []).filter(ex => offlineCustomKeys.has(customKey(ex)))
-            : (fallback.custom || []);
-          if (offlineCustom.length) {
-            const custom = new Map((next.custom || []).map(ex => [customKey(ex),ex]));
-            for (const ex of offlineCustom) custom.set(customKey(ex),ex);
-            prefs.custom = next.custom = [...custom.values()];
-          }
-          const offlineRoutines = fallback.routineEdits !== undefined
-            ? (fallback.routines || []).filter(r => fallback.routineEdits.includes(routineKey(r)))
-            : (fallback.routines || []);
-          const deletedRoutines = new Set(fallback.routineDeleted || []);
-          if (offlineRoutines.length || deletedRoutines.size) {
-            const list = (next.routines || []).filter(r => !deletedRoutines.has(routineKey(r)));
-            for (const r of offlineRoutines) {
-              const byId = r.id ? list.findIndex(x => x.id === r.id) : -1;
-              const byName = list.findIndex(x => x.name.trim().toLowerCase() === r.name.trim().toLowerCase());
-              const idx = byId >= 0 ? byId : byName;
-              if (idx >= 0) list[idx] = {...r,id:list[idx].id ?? r.id};
-              else list.push(r);
+          if (fallback.fallbackEdits && fallback.customEdits === undefined) {
+            recoverLibrary(next,fallback,["custom"]);
+            prefs.custom = next.custom;
+          } else {
+            const offlineCustomKeys = fallback.customEdits !== undefined
+              ? new Set(fallback.customEdits.map(customKey)) : null;
+            const offlineCustom = offlineCustomKeys !== null
+              ? (fallback.custom || []).filter(ex => offlineCustomKeys.has(customKey(ex)))
+              : (fallback.custom || []);
+            if (offlineCustom.length) {
+              const custom = new Map((next.custom || []).map(ex => [customKey(ex),ex]));
+              for (const ex of offlineCustom) custom.set(customKey(ex),ex);
+              prefs.custom = next.custom = [...custom.values()];
             }
-            prefs.routines = next.routines = list;
+          }
+          if (fallback.fallbackEdits && fallback.routineEdits === undefined && fallback.routineDeleted === undefined) {
+            recoverLibrary(next,fallback,["routines"]);
+            prefs.routines = next.routines;
+          } else {
+            const offlineRoutines = fallback.routineEdits !== undefined
+              ? (fallback.routines || []).filter(r => fallback.routineEdits.includes(routineKey(r)))
+              : (fallback.routines || []);
+            const deletedRoutines = new Set(fallback.routineDeleted || []);
+            if (offlineRoutines.length || deletedRoutines.size) {
+              const list = (next.routines || []).filter(r => !deletedRoutines.has(routineKey(r)));
+              for (const r of offlineRoutines) {
+                const byId = r.id ? list.findIndex(x => x.id === r.id) : -1;
+                const byName = list.findIndex(x => x.name.trim().toLowerCase() === r.name.trim().toLowerCase());
+                const idx = byId >= 0 ? byId : byName;
+                if (idx >= 0) list[idx] = {...r,id:list[idx].id ?? r.id};
+                else list.push(r);
+              }
+              prefs.routines = next.routines = list;
+            }
           }
 
           // Shared IDs already match one-to-one. Only independent imports need
@@ -319,6 +374,9 @@ export async function openDatabase() {
       const latest = localStorage.getItem(fallbackKey);
       if (latest === raw) {
         localStorage.removeItem(fallbackKey);
+        delete merged.fallbackEdits;
+        delete merged.sensitivityEdited;
+        rememberSafety(merged,null,true);
         return merged;
       }
       raw = latest;
@@ -338,12 +396,13 @@ export async function openDatabase() {
     const guided = !full && !mergingHistory && (changes.guided || changes.events?.some(e=>["move","session"].includes(e.k)));
     const guarded = training || guided || replace || flagReview !== undefined;
     const conflict = () => Object.assign(Error(t("Set has changed. Reopen the day.")),{name:"SetConflict"});
+    const checkInChanged = () => Object.assign(Error(t("Check-in changed")),{name:"SafetyChanged"});
     state.figure = state.figure === "female" ? "female" : "male";
-    const {events,sets,fallbackDirty,replacedGen,plateEdits,customEdits,routineEdits,routineDeleted,...prefs} = state;
+    const {events,sets,fallbackDirty,fallbackEdits,sensitivityEdited,replacedGen,plateEdits,customEdits,routineEdits,routineDeleted,...prefs} = state;
     const mergePrefs = saved => {
       const next = {...(saved || prefs),...changes.prefs};
       if (changes.prefs?.safetyReport && saved?.safetyReport)
-        next.safetyReport = latestCheckIn(saved.safetyReport,next.safetyReport);
+        next.safetyReport = withMarker(saved.safetyReport,next.safetyReport);
       return localState(next);
     };
     function check(saved,history,original,storedSets) {
@@ -353,7 +412,10 @@ export async function openDatabase() {
         throw Object.assign(Error(t("History restored")),{name:"AbortError"});
       const m = guarded && marker();
       const fallback = db && guarded ? JSON.parse(localStorage.getItem(fallbackKey)) : null;
-      const a = guarded && latestCheckIn(storedAssessment(saved,history),latestCheckIn(storedAssessment(fallback),m?.latestSafety));
+      const pendingFallback = fallback?.fallbackDirty!==false ? fallback : null;
+      const ack = guided && newestAck(saved,pendingFallback,m);
+      const stored = guarded && withMarker(storedAssessment(saved,history),storedAssessment(fallback));
+      const a = guarded && withMarker(stored,m?.latestSafety);
       if (replace) {
         prefs.restoreGen = state.restoreGen = replacedGen || Math.max(gen,expectedRestoreGen)+1;
         prefs.restoreId = state.restoreId = replacedGen && state.restoreId || uid();
@@ -374,24 +436,31 @@ export async function openDatabase() {
         if (saved?.lastWelcomeDate === changes.prefs.lastWelcomeDate)
           throw Object.assign(Error(t("Already welcomed")),{name:"AbortError"});
         if (hold || a?.id !== changes.welcomeFrom?.id || a?.ts !== changes.welcomeFrom?.ts)
-          throw Object.assign(Error(t("Check-in changed")),{name:"SafetyChanged"});
+          throw checkInChanged();
       }
       const checkingIn = changes.prefs?.storageSafetyHold === false && !changes.sets?.length &&
         changes.events?.length === 1 && changes.events[0].k === "assess" && changes.events[0].meta?.date;
       // Resolve against durable data inside the transaction. An old tab cannot
       // apply a choice to a newer report or supply its own clearance with a move.
       if (training && changes.prefs?.limitDecision && !checkInLimit(a,changes.prefs.limitDecision)?.choice)
-        throw Object.assign(Error(t("Check-in changed")),{name:"SafetyChanged"});
+        throw checkInChanged();
       const decision = fallback?.limitDecision?.decidedAt > (saved?.limitDecision?.decidedAt || 0)
         ? fallback.limitDecision : saved?.limitDecision;
       const limit = guided && checkInLimit(a,decision);
       const shorter = changes.guided ? changes.guided === "shorter" :
         changes.events?.every(e=>e.src === "lb" && e.meta?.key?.startsWith("g-"));
-      if (guided && (saved?.safetyAck?.mode === "tracking_only" ||
+      if (guided && (ack?.mode === "tracking_only" ||
           limit && limit.choice !== "ignore" && (limit.kind === "pause" || !shorter)))
         throw Object.assign(Error(t("Guided exercise paused")),{name:"SafetyAlert"});
       if ((training || guided) && (hold && !checkingIn || flagged(a)))
         throw Object.assign(Error(t("Safety alert active")),{name:"SafetyAlert"});
+      if (guided) {
+        const flexion = pendingFlexion(pendingFallback) || !db && m?.flexion ||
+          flexionSensitive({sensitivity:saved?.sensitivity,latestAssessment:a});
+        if (flexion && (changes.e03 || changes.prefs?.swipeSession?.moves?.some(m=>m?.id==="E03") ||
+            changes.events?.some(e=>e.k==="move" && e.ref==="E03")))
+          throw checkInChanged();
+      }
       // A second tab may finish the same move while this tab is counting down.
       const move = guided && changes.events?.find(e=>e.k==="move" && e.meta?.key);
       if (move?.meta?.routineId && !saved?.stretchRoutines?.some(r=>r.id===move.meta.routineId))
@@ -406,12 +475,14 @@ export async function openDatabase() {
     if (!db) {
       const prior = JSON.parse(localStorage.getItem(fallbackKey));
       if (!prior && full && !replace) state.restoreGen = expectedRestoreGen = Math.max(generation(),expectedRestoreGen);
-      const durable = fallbackState(prior);
+      const durable = fallbackState(prior,true);
       if (!prior && full && !replace && !state.restoreId) state.restoreId = durable.restoreId;
       check(durable,durable.events,sourceId != null && durable.sets.some(s => s.id === sourceId),durable.sets);
       const saved = !full && durable;
       const next = full ? state : mergePrefs(saved);
       if (saved) {
+        next.sensitivityEdited = !!(saved.sensitivityEdited || changes.prefs?.sensitivity!==undefined ||
+          prior?.fallbackDirty!==false && saved.sensitivityEdited===undefined && saved.sensitivity==="flexion");
         for (const key of ["events","sets"]) {
           const rows = new Map(saved[key].map(row => [row.id,row]));
           for (const row of changes[key] || []) rows.set(row.id,row);
@@ -428,7 +499,9 @@ export async function openDatabase() {
         const edited = (next.custom || []).filter(x => prev.get(customKey(x)) !== JSON.stringify(x)).map(customKey);
         const baseEdits = saved.customEdits !== undefined
           ? saved.customEdits.map(customKey)
-          : (prior && saved.fallbackDirty !== false ? (saved.custom || []).map(customKey) : []);
+          : (saved.fallbackEdits && !saved.fallbackEdits.legacy
+            ? (saved.fallbackEdits.custom || []).map(customKey)
+            : (prior && saved.fallbackDirty !== false ? (saved.custom || []).map(customKey) : []));
         next.customEdits = [...new Set([...baseEdits,...edited])];
       }
       if (!full && changes.prefs?.routines!==undefined) {
@@ -436,16 +509,20 @@ export async function openDatabase() {
         const nextKeys = new Set((next.routines || []).map(routineKey));
         const edited = (next.routines || []).filter(r => prev.get(routineKey(r)) !== JSON.stringify(r)).map(routineKey);
         const removed = [...prev.keys()].filter(k => !nextKeys.has(k));
+        const legacyRoutines = saved.fallbackEdits && !saved.fallbackEdits.legacy
+          ? (saved.fallbackEdits.routines || []).map(k => String(k).replace(/^name:/,"")) : null;
         const baseEdits = saved.routineEdits !== undefined
           ? saved.routineEdits
-          : (prior && saved.fallbackDirty !== false ? (saved.routines || []).map(routineKey) : []);
+          : (legacyRoutines ? legacyRoutines.filter(k => prev.has(k))
+            : (prior && saved.fallbackDirty !== false ? (saved.routines || []).map(routineKey) : []));
+        const legacyDeleted = legacyRoutines ? legacyRoutines.filter(k => !prev.has(k)) : [];
         next.routineEdits = [...new Set([...baseEdits,...edited])].filter(k => nextKeys.has(k));
-        next.routineDeleted = [...new Set([...(saved.routineDeleted || []).filter(k => !nextKeys.has(k)),...removed])];
+        next.routineDeleted = [...new Set([...[...(saved.routineDeleted || []),...legacyDeleted].filter(k => !nextKeys.has(k)),...removed])];
       }
       if (replace) next.replacedGen = next.restoreGen;
       if (!replace) reconcile(next,storedAssessment(durable));
       localStorage.setItem(fallbackKey,JSON.stringify({...next,fallbackDirty:true}));
-      rememberSafety(next,full ? null : changes);
+      rememberSafety(next,full ? null : changes,replace);
       if (!full) {
         reconcile(state,storedAssessment(next));
         if (next.storageSafetyHold) state.storageSafetyHold = true;
@@ -497,8 +574,9 @@ export async function openDatabase() {
     }
     try { await finished(tx,() => { aborted = true; }); }
     catch (error) { throw failure || error; }
-    if (full || changes.events?.length || changes.sets?.length || changes.prefs?.safetyReport)
-      rememberSafety(full ? state : (mergedPrefs || mergePrefs(prior.result?.value)),full ? null : changes);
+    if (full || changes.events?.length || changes.sets?.length || changes.prefs?.safetyReport ||
+        changes.prefs?.sensitivity!==undefined || changes.prefs?.safetyAck!==undefined)
+      rememberSafety(full ? state : (mergedPrefs || mergePrefs(prior.result?.value)),full ? null : changes,replace);
     if (replace) remember(state.restoreGen);
     return mergedResult;
   }

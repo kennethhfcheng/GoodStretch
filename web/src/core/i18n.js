@@ -81,6 +81,7 @@ export function skiPhaseLabel(phase) {
 export function cardTitle(card) {
   if (!card) return "";
   if (card.src==="custom") return card.title;
+  if (card.id==="swipe") return t("Swipe Routine · ~{minutes} min",card);
   if (card.id === "lb-done") {
     const day = card.replayDay ?? card.completedDay ?? (card.title?.match(/\d+/)?.[0] || state?.currentDay || 1);
     return card.completed ? t("Day {n} ✓",{n:day}) : t("Day {n} · Replay",{n:day});

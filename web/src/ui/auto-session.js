@@ -265,6 +265,10 @@ window.addEventListener("offline",()=>{
   effects.render();
 });
 
+export function pendingOrder({moves=[],index,checked}) {
+  return moves.map((_,i)=>(i+index)%moves.length).filter(i=>!checked[i]);
+}
+
 export const autoActions = {
   async startAuto() {
     const s = activeSession();
@@ -274,20 +278,21 @@ export const autoActions = {
     const token = ++launch;
     voice.unlock();
     cancelTimer("timer");
-    const order = s.moves.map((_,i)=>(i+s.index)%s.moves.length).filter(i=>!s.checked[i]);
+    const order = pendingOrder(s);
     if (!order.length) return;
     const video = youtube(s,s.moves[order[0]]);
     const prepared = video ? undefined : prepare(s,order,0);
     if (!video && state.zenMusic !== false) audio.prepareMusic();
-    const selection = [state.voiceLang,state.voiceGender,state.lang,state.figure].join();
-    await save({training:true,guided:s.gentle ? "shorter" : "standard"});
+    const options = () => [state.voiceLang,state.voiceGender,state.lang,state.figure].join();
+    const selection = options();
+    await save({training:true,guided:s.gentle ? "shorter" : "standard",e03:order.some(i=>s.moves[i].id==="E03")});
     let timeout;
     try {
       await Promise.race([prepared,new Promise(resolve => { timeout = setTimeout(resolve,3000); })]);
     } finally { clearTimeout(timeout); }
     const current = activeSession();
     if (token !== launch || current.index !== s.index || current.variant !== s.variant ||
-        current.move?.id !== s.move.id || selection !== [state.voiceLang,state.voiceGender,state.lang,state.figure].join()) return;
+        current.move?.id !== s.move.id || selection !== options()) return;
     if (practice.auto || document.hidden || current.key!==s.key || navigation.page!=="Today" ||
         current.moves.length!==s.moves.length || current.moves.some((move,i) =>
           move.id!==s.moves[i].id || current.checked[i]!==s.checked[i])) return;

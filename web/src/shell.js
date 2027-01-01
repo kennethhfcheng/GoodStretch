@@ -3,23 +3,24 @@ import { db, effects, navigation, practice, replaceState, state } from "./core/c
 import { $, btn, dialog, esc, icon } from "./core/dom.js";
 import { applyLang, t } from "./core/i18n.js";
 import { uid, validSafetyAck } from "./core/model.js";
-import { localDay, offsetDay, planToday } from "./core/rules.js";
-import { activeSession, canChooseSessions, motion, reconcileRoutine } from "./core/session.js";
+import { flexionSensitive, localDay, offsetDay, planToday } from "./core/rules.js";
+import { activeSession, canChooseSessions, clearReplayRounds, motion, reconcileRoutine } from "./core/session.js";
 import { context, enqueueWrite, loadStore, refreshRecords, savePrefs, sharedPrefs } from "./core/store.js";
 import { voice } from "./io/voice.js";
 import { nativeBridge } from "./io/native.js";
 import { closeSheet, dismissSheet, sheet, sheetActions } from "./ui/sheets.js";
+import { swipeBuilder } from "./ui/swipe-builder.js";
 import { showWelcome, welcomeActions } from "./ui/welcome.js";
 import {
   clearVideo, mountLocalMode, pauseEmbeds, refreshFigure,
   renderMain, selectFigure, stageActions
 } from "./ui/stage.js";
-import { cancelTimer, cancelTimers, reconcileTimerSession, slot, tickTimers } from "./ui/timers.js";
+import { cancelNativeTimers, cancelTimer, cancelTimers, reconcileTimerSession, tickTimers } from "./ui/timers.js";
 import { liftActions, liftView } from "./views/lift/index.js";
 import { lift, openLift } from "./views/lift/state.js";
 import { movesActions, movesView } from "./views/moves.js";
 import { progressActions, progressView, scrollGrid } from "./views/progress.js";
-import { autoActions, pauseAuto, reconcileAuto, stopAuto, syncAuto, syncMusic } from "./ui/auto-session.js";
+import { autoActions, pauseAuto, pendingOrder, reconcileAuto, stopAuto, syncAuto, syncMusic } from "./ui/auto-session.js";
 import { safetySheet, settingsActions, settingsView } from "./views/settings.js";
 import { jumpMove, todayActions, todayView } from "./views/today.js";
 import { routineLink, stretchActions } from "./views/stretch.js";
@@ -83,6 +84,7 @@ window.addEventListener("appinstalled",() => {
 const views = {Today:todayView,Lift:liftView,Progress:progressView,Moves:movesView,Settings:settingsView};
 const actions = {
   ...stretchActions,
+  swipeBuilder,
   ...autoActions,...stageActions,...sheetActions,...welcomeActions,...todayActions,...liftActions,...progressActions,...movesActions,...settingsActions,
   close:closeSheet,
   dismissBrowserHint() {
@@ -156,9 +158,7 @@ function render() {
     cancelTimers();
     stopAuto();
     lift.exercise = lift.editingSet = null;
-  } else {
-    reconcileTimerSession();
-  }
+  } else reconcileTimerSession();
   reconcileAuto();
   document.body.classList.toggle("autoMode",!!practice.auto);
   renderMain($("main"),views[navigation.page]());
@@ -172,9 +172,7 @@ function render() {
 function warmRoutine() {
   if (!navigator.serviceWorker?.controller || !validSafetyAck(state.safetyAck)) return;
   const session = activeSession();
-  const moves = session.moves || [];
-  const ids = moves.map((_,i) => (i + session.index) % moves.length)
-    .filter(i => !session.checked[i]).map(i => moves[i].id).filter(id=>!id.startsWith("custom:"));
+  const ids = pendingOrder(session).map(i => session.moves[i].id).filter(id=>!id.startsWith("custom:"));
   voice.warm(ids,state.zenMusic !== false);
 }
 
@@ -202,6 +200,7 @@ function toast(msg,callback) {
 
 function rollover() {
   if (state.lastDate === localDay()) return;
+  clearReplayRounds();
   if (!lift.exercise && lift.date === state.lastDate && !dialog.open) lift.date = localDay();
   if (state.workoutClock && !state.workoutClock.end) {
     const w = state.workoutClock;
@@ -215,9 +214,11 @@ function rollover() {
   refreshRecords();
   cancelTimer("timer");
   state.positions = {};
+  state.swipeSession = null;
+  if (dialog.open && $(".swipeBuilder",dialog)) closeSheet();
   practice.selection = null;
   navigation.selectedDate = localDay();
-  savePrefs("lastDate","positions");
+  savePrefs("lastDate","positions","swipeSession");
   effects.render();
 }
 document.addEventListener("click",async e => {
@@ -253,11 +254,13 @@ export async function refreshDurable() {
   const restored = (saved.restoreGen ?? 0) !== state.restoreGen;
   const modeChanged = state.safetyAck?.mode !== saved.safetyAck?.mode;
   const priorPlan = planToday(context())[0];
+  const priorFlexion = flexionSensitive(context());
   // Unrelated changes must not take over this tab's countdowns or unsaved inputs.
   if (!restored) {
     for (const key of ["rest","timer","drafts"]) saved[key] = state[key];
   }
   const previous = state;
+  const changedJSON = key => JSON.stringify(previous[key])!==JSON.stringify(saved[key]);
   replaceState(saved);
   refreshRecords();
   if (dialog.open && $("#dailyWelcome") && state.lastWelcomeDate===localDay()) closeSheet();
@@ -266,12 +269,15 @@ export async function refreshDurable() {
   const removed = reconcileRoutine();
   const resetGuidance = modeChanged || !!priorPlan.caution !== !!plan.caution ||
     (priorPlan.id !== plan.id && (!priorPlan.src || !plan.src));
+  let swipeCleared = false;
   if (restored || locked || resetGuidance) {
     if (restored) practice.missing=false;
+    if (locked || resetGuidance) state.swipeSession = null;
     stopAuto();
     practice.completed = null;
     if (restored) {
-      for (const name of ["timer","rest"]) if (previous[name]) nativeBridge.cancelTimer(slot(name),previous[name].gen);
+      clearReplayRounds();
+      cancelNativeTimers(previous);
       hideToast();
     }
     if (restored || locked) cancelTimers();
@@ -279,21 +285,27 @@ export async function refreshDurable() {
     closeSheet();
     lift.exercise = lift.editingSet = practice.selection = null;
   } else {
+    // A different routine in another tab must not take over local playback.
+    if (practice.selection==="swipe") {
+      swipeCleared = saved.swipeSession===null;
+      if (swipeCleared) practice.selection = null;
+      else state.swipeSession = previous.swipeSession;
+    }
     reconcileTimerSession();
+    if (dialog.open && $(".swipeBuilder",dialog) && priorFlexion !== flexionSensitive(context())) closeSheet();
   }
   const musicChanged = previous.zenMusic!==saved.zenMusic;
   if (musicChanged) syncMusic();
-  if (previous.voiceGuidance!==saved.voiceGuidance || previous.voiceLang!==saved.voiceLang ||
-      previous.voiceGender!==saved.voiceGender || previous.lang!==saved.lang) voice.stop();
-  const prefsChanged = sharedPrefs.some(k=>JSON.stringify(previous[k])!==JSON.stringify(saved[k]));
+  const voiceChanged = ["voiceGuidance","voiceLang","voiceGender","lang"].some(key=>previous[key]!==saved[key]);
+  const prefsChanged = sharedPrefs.some(changedJSON);
   if (prefsChanged && dialog.open && $('[data-action="buildStretch"]',dialog)) sheetActions.sessions();
-  if (JSON.stringify(previous.routines)!==JSON.stringify(saved.routines) && dialog.open &&
-      $('[data-action="template"]',dialog) && !document.activeElement?.matches("input,textarea,select")) liftActions.routines();
-  const changed = prefsChanged ||
-    musicChanged || previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
+  if (changedJSON("routines") && dialog.open && $('[data-action="template"]',dialog) &&
+      !document.activeElement?.matches("input,textarea,select")) liftActions.routines();
+  if (voiceChanged) voice.stop();
+  const changed = prefsChanged || swipeCleared || musicChanged || voiceChanged || previous.sensitivity!==saved.sensitivity ||
+    previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
     previous.sportPacks?.ski!==saved.sportPacks?.ski || previous.sportPacks?.racket!==saved.sportPacks?.racket ||
-    previous.theme!==saved.theme || previous.lang!==saved.lang || previous.voiceGuidance!==saved.voiceGuidance || previous.voiceLang!==saved.voiceLang || previous.voiceGender!==saved.voiceGender || previous.limitDecision?.choice!==saved.limitDecision?.choice ||
-    JSON.stringify(previous.safetyReport)!==JSON.stringify(saved.safetyReport);
+    previous.theme!==saved.theme || previous.limitDecision?.choice!==saved.limitDecision?.choice || changedJSON("safetyReport");
   if (previous.lang!==saved.lang) applyLang();
   if (previous.theme!==saved.theme) applyTheme();
   if (removed || restored || resetGuidance || locked || changed && !lift.editingSet && !document.activeElement?.matches("input,textarea,select")) effects.render();

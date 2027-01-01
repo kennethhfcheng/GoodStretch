@@ -2789,6 +2789,40 @@ body.kbOpen #rest:not(:empty) {
   white-space: normal;
 }
 .quickCheck .routinePicker { padding: 4px 12px 4px 14px; text-align: left; font-size: 15px; font-weight: 650; }
+.quickCheck button { min-width: 0; overflow-wrap: anywhere; }
+.quickCheck [data-action="swipeBuilder"] { flex: none; padding-inline: 10px; color: var(--teal); }
+.sheetHead .riskPill { margin-right: auto; }
+.swipeBuilder { overflow: clip; padding: 4px; font-size: 14px; }
+.swipeBuilder .wrap { margin-block: 8px; }
+.swipeBuilder .chip { padding-inline: 8px; font-size: 13px; }
+.swipeBuilder .row button { flex: 1; padding-inline: 3px; }
+.swipeTray {
+  display: flex; align-items: center; gap: 4px; overflow-x: auto; padding: 5px;
+  min-height: 48px; margin: 4px -4px; color: var(--muted);
+}
+.swipeTray button { flex: none; }
+.swipeMeter { background: var(--inset); margin-top: 5px; border-radius: 6px; overflow: hidden; }
+.swipeMeter div { width: 0; height: 6px; transition: width .24s; }
+.swipeStack { position: relative; margin-bottom: 18px; }
+.swipeStack > img, .swipeCard {
+  background: var(--surface); border: var(--b); border-radius: var(--r-card);
+}
+.swipeStack > img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  transform: translateY(12px) scale(.97); background: var(--surface-2);
+}
+.swipeCard {
+  position: relative; padding: 10px; touch-action: pan-y; user-select: none;
+  transition: transform .18s var(--e); cursor: grab;
+}
+.swipeCard .row { margin: 4px 0; }
+.swipeCard > small { display: block; min-height: 2.8em; }
+.swipeCard .stage { max-height: 26dvh; }
+.swipeCard .stageControls { display: none; }
+.stamp {
+  position: absolute; top: 24px; left: 20px; padding: 6px;
+  background: var(--surface); border: 2px solid; border-radius: 8px; opacity: 0;
+}
 .celebrateCard .row { justify-content: center; margin-top: 18px; }
 .celebrateCard button { border-radius: var(--r-pill); }
 .settings { max-width: 680px; margin: auto; }

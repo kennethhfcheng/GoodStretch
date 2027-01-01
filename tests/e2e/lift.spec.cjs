@@ -410,6 +410,7 @@ async function safetyTabs(browser,mode) {
     await require("./welcome.cjs")(browser);
     await require("./agent-routines.cjs")(browser);
     await require("./community.cjs")(browser,acknowledge);
+    await require("./swipe.cjs")(browser);
     for (const mode of ["broadcast","storage","foreground","stale"]) await safetyTabs(browser,mode);
     await nativeRoundTrip(browser);
     for (const [w,h,theme] of [[390,844,"dark"],[390,844,"light"],[1440,900,"dark"]]) await walk(browser,w,h,theme);
