@@ -84,6 +84,14 @@ function journalLibrary(saved,next,key,edited,deleted) {
 
 const sessionKey = e => JSON.stringify([e.date,e.src,e.meta?.key]);
 
+// Undoing a move in a completed session must also remove the session.
+function protectedMoveIds(history,deletes) {
+  const ids = new Set(deletes.map(e=>e.ref));
+  const active = activeRecords(history,[]).events;
+  const completed = new Set(active.filter(e=>e.k==="session" && !ids.has(e.id)).map(sessionKey));
+  return new Set(active.filter(e=>e.k==="move" && ids.has(e.id) && completed.has(sessionKey(e))).map(e=>e.id));
+}
+
 function dailyMoves({day,gentle,key}) {
   return (gentle || key.startsWith("g-") ? DATA.gentleDay :
     DATA.weeks.find(w=>day>=w.days[0] && day<=w.days[1]))?.moves;
@@ -105,7 +113,13 @@ function coversMoves(indices,total) {
 // IDs identify writes, not completions. Apply tombstones before matching
 // logical moves so a legitimate redo can replace a previously undone move.
 function mergeCompletions(next,incoming,prefs) {
-  if (!incoming.some(e=>e.k==="move" || e.k==="session")) return incoming;
+  if (!incoming.some(e=>e.k==="move" || e.k==="session" || e.k==="delete")) return incoming;
+  // A stale offline Undo may arrive after recovery completed a split session.
+  const deletes = incoming.filter(e=>e.k==="delete");
+  if (deletes.length) {
+    const blocked = protectedMoveIds(next.events.concat(incoming.filter(e=>e.k!=="delete")),deletes);
+    incoming = incoming.filter(e=>e.k!=="delete" || !blocked.has(e.ref));
+  }
   const added = new Set(incoming), skipped = new Set(), groups = new Map();
   const days = new Set(), completed = [];
   for (const e of activeRecords(next.events.concat(incoming),[]).events) {
@@ -616,10 +630,7 @@ export async function openDatabase() {
               pendingFallback?.swipeEdited && (pendingFallback.swipeAt || 0)>=at && changed(pendingFallback.swipeSession))
             throw Object.assign(Error("Swipe changed"),{name:"AbortError"});
         }
-        const ids = new Set(deletes.map(e=>e.ref));
-        const active = activeRecords(history.concat(pendingFallback?.events || []),[]).events;
-        const completed = new Set(active.filter(e=>e.k==="session" && !ids.has(e.id)).map(sessionKey));
-        if (active.some(e=>e.k==="move" && ids.has(e.id) && completed.has(sessionKey(e))))
+        if (protectedMoveIds(history.concat(pendingFallback?.events || []),deletes).size)
           throw Object.assign(Error("Session completed"),{name:"AbortError"});
       }
       if (sourceId != null && (!original || history.some(e => e.k==="delete" && e.ref===sourceId))) throw conflict();

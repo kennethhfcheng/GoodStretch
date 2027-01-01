@@ -748,6 +748,45 @@ test("S1 migrated v2 checks count toward offline and split daily completions",as
   }
 });
 
+test("S1-Undo stale offline move Undo cannot break a recovered daily or Swipe session",async()=>{
+  for (const swipe of [false,true]) {
+    const env = {indexedDB:memoryIDB(),storage:recoveryStorage()};
+    if (!swipe) env.storage.setItem("goodstretch_v2_state",JSON.stringify({
+      checkedMoves:{"d-1":["E02","E04","E05","E06"]}
+    }));
+    const reload = async () => { const app=client(env); await app.loadStore(); return app; };
+    const primary = await reload();
+    primary.document.checked = true;
+    await primary.settingsActions.setMode("full");
+    if (swipe) await primary.startSwipe(sequence(["E04","E01"]),5);
+    const {key,moves} = primary.activeSession();
+    const snapshot = JSON.stringify({...primary.state,fallbackDirty:false});
+    env.storage.setItem(fallback,snapshot);
+    const {app:tab} = await openTab({storage:env.storage});
+    if (swipe) tab.practice.selection = "swipe";
+    await primary.todayActions.done();
+    tab.todayActions.move(moves.length-1);
+    await tab.todayActions.done();
+    const last = tab.live.events.find(e=>e.k==="move" && e.meta.key===key);
+    assert.equal(last.ref,swipe ? "E01" : "E10");
+    for (let pass=0;pass<3;pass++) {
+      const app = await reload(), events = app.live.events.filter(e=>e.meta?.key===key);
+      assert.deepEqual(events.filter(e=>e.k==="move").map(e=>e.ref).sort(),swipe ? ["E01","E04"] : ["E07","E10"]);
+      assert.deepEqual(events.filter(e=>e.k==="session").map(e=>e.ref),[swipe ? "swipe" : "lb"]);
+      assert.equal(app.state.currentDay,swipe ? 1 : 2);
+      if (swipe) assert.deepEqual(app.activeSession().checked,[true,true]);
+      else assert.equal(app.activeSession().completedDay,1);
+      if (pass===0) {
+        // Swipe Undo requires the same round to still be present offline.
+        if (swipe) env.storage.setItem(fallback,snapshot);
+        await tab.ui.undo();
+        const journal = JSON.parse(env.storage.getItem(fallback));
+        assert.deepEqual(journal.events.map(e=>[e.k,e.ref]),[["delete",last.id]]);
+      }
+    }
+  }
+});
+
 test("S2 replay and concurrent Push deduplication cannot retarget a routine ID deletion to a name",async()=>{
   const push = {id:"one",name:"Push",names:["Bench Press"]}, one = {name:"One",names:["Squat"]};
   for (const concurrent of [false,true]) {
