@@ -3,7 +3,7 @@ const {resolve}=require("node:path");
 const {pathToFileURL}=require("node:url");
 
 module.exports=async function agentRoutines(browser) {
-  const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block"});
+  const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,serviceWorkers:"block"});
   ctx.setDefaultTimeout(5000);
   const page=await ctx.newPage(), errors=[], videos=[];
   const root=resolve(__dirname,"../../dist"), origin="https://goodstretch.test/";
@@ -160,6 +160,32 @@ module.exports=async function agentRoutines(browser) {
     assert.equal(await page.locator("iframe").count(),0);
     // RT2-7: the last of 100 segments must be reachable without widening the page.
     await action("exitAuto");
+    // V-7: Escape while a real Web Lock delays Start Now must preserve Swipe on reload.
+    await action("swipeBuilder");
+    await page.locator('.swipeBuilder [data-value="like"]').click();
+    await page.locator('.swipeBuilder [data-value="manual"]').click();
+    await page.waitForSelector('.player [data-code="E04"]');
+    await page.evaluate(h=>location.hash=h,hash);
+    await page.waitForSelector(".routinePreview");
+    await page.evaluate(()=>new Promise(ready=>{
+      navigator.locks.request("goodstretch_db",()=>new Promise(release=>{
+        window.releaseLaunch = release;
+        ready();
+      }));
+    }));
+    try {
+      await action("acceptRoutine","");
+      await page.waitForFunction(async()=>(await navigator.locks.query()).pending.some(l=>l.name==="goodstretch_db"));
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("dialog",{state:"hidden"});
+    } finally {
+      await page.evaluate(()=>{
+        window.releaseLaunch();
+        return navigator.locks.request("goodstretch_db",()=>{});
+      });
+    }
+    await page.reload();
+    await page.waitForSelector('.player [data-code="E04"]');
     const long = {schema:"goodstretch.routine.v1",name:"Long",moves:Array.from({length:100},()=>({id:"E04"}))};
     await page.evaluate(h=>location.hash=h,"#routine="+Buffer.from(JSON.stringify(long)).toString("base64url"));
     await action("acceptRoutine","");
@@ -170,6 +196,20 @@ module.exports=async function agentRoutines(browser) {
       assert.ok(await segments.evaluate(el=>el.scrollWidth>el.clientWidth &&
         [...el.children].every(b=>b.getBoundingClientRect().width>=24) &&
         document.documentElement.scrollWidth<=document.documentElement.clientWidth));
+      // V-8: dragging the overflow strip must scroll it without changing the player.
+      if (width===390) {
+        await segments.scrollIntoViewIfNeeded();
+        const box = await segments.boundingBox();
+        const cdp = await ctx.newCDPSession(page);
+        const touch = (type,dx)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:dx==null ? [] :
+          [{x:box.x+box.width-25-dx,y:box.y+box.height/2}]});
+        await touch("touchStart",0);
+        for (const dx of [30,70,110,150]) await touch("touchMove",dx);
+        await touch("touchEnd");
+        await page.waitForFunction(()=>document.querySelector(".segments").scrollLeft>48);
+        assert.equal(await segments.locator(".current").getAttribute("data-value"),"0");
+        await cdp.detach();
+      }
       await segments.locator("button").last().click();
       await page.waitForSelector('.segments .current[data-value="99"]');
       assert.ok(await segments.evaluate(el=>el.lastElementChild.getBoundingClientRect().right<=el.getBoundingClientRect().right+1));

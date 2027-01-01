@@ -14,35 +14,39 @@ function offlinePlateEdits(saved) {
   if (saved.plateEdits!==undefined) return saved.plateEdits;
   return Object.fromEntries(Object.entries(saved.plateInventory || {}).filter(([,pairs])=>pairs!==99));
 }
-const routineKey = r => r?.id || String(r?.name || "").trim().toLowerCase();
+const routineKey = r => r?.id ? "id:"+r.id : "name:"+routineName(r);
 const customKey = x => String(typeof x === "string" ? x : x?.exercise || "").toLowerCase();
 const routineName = row => String(row?.name || "").trim().toLowerCase();
 // Both Lift journal formats may coexist after an offline upgrade.
 const libraryKey = {custom:customKey,routines:routineKey,stretchRoutines:r=>r.id};
 const libraryRows = (key,rows) => new Map((rows || []).map(row=>[libraryKey[key](row),row]));
-function priorEdits(s,key) {
-  const ids = s.fallbackEdits?.[key] || [];
-  return key==="custom" ? ids.map(customKey) : ids.map(k=>String(k).replace(/^name:/,""));
+// Keep bare IDs readable by older clients. Reserve name: for ID-less rows
+// and escape IDs that already begin with either namespace.
+function journalKeys(key,ids) {
+  if (key==="custom") return ids?.map(customKey);
+  if (key==="routines") return ids?.map(id=>/^(id|name):/.test(id) ? id : "id:"+id);
+  return ids;
 }
+const priorEdits = (s,key) => journalKeys(key,s.fallbackEdits?.[key]) || [];
 function recoverLibrary(base,fallback,key,journal,deleted) {
   const saved = libraryRows(key,base[key]), offline = libraryRows(key,fallback[key]);
   const old = key!=="stretchRoutines" && fallback.fallbackEdits;
   const edits = new Set(priorEdits(fallback,key));
-  for (const id of journal ?? (old ? [] : offline.keys())) edits.add(key==="custom" ? customKey(id) : id);
+  for (const id of journalKeys(key,journal) ?? (old ? [] : offline.keys())) edits.add(id);
   for (const id of edits) {
     if (!offline.has(id)) saved.delete(id);
     else if (saved.has(id)) saved.set(id,offline.get(id));
   }
-  for (const id of deleted || []) { saved.delete(id); offline.delete(id); }
-  const names = key==="routines" ? new Map([...saved].map(([id,row])=>[routineName(row),id])) : null;
+  for (const id of journalKeys(key,deleted) || []) { saved.delete(id); offline.delete(id); }
+  const names = key==="routines" ? new Map([...saved].filter(([,r])=>r.id).map(([id,row])=>[routineName(row),id])) : null;
   for (const [id,row] of offline) {
     if (saved.has(id) || !old?.legacy && !edits.has(id)) continue;
-    const match = names?.get(routineName(row));
+    const match = row.id ? names?.get(routineName(row)) : undefined;
     if (match !== undefined) {
       if (edits.has(id)) saved.set(match,{...row,id:saved.get(match).id ?? row.id});
     } else {
       saved.set(id,row);
-      names?.set(routineName(row),id);
+      if (row.id) names?.set(routineName(row),id);
     }
   }
   return [...saved.values()];
@@ -51,9 +55,9 @@ function recoverLibrary(base,fallback,key,journal,deleted) {
 function journalLibrary(saved,next,key,edited,deleted) {
   const before = libraryRows(key,saved[key]), after = libraryRows(key,next[key]);
   const legacy = key!=="stretchRoutines" && saved.fallbackEdits;
-  const journal = key==="custom" ? saved[edited]?.map(customKey) : saved[edited];
+  const journal = journalKeys(key,saved[edited]);
   const edits = new Set(journal ?? (legacy ? [] : before.keys()));
-  const removed = new Set(deleted && saved[deleted]);
+  const removed = new Set(deleted && journalKeys(key,saved[deleted]));
   for (const id of priorEdits(saved,key)) {
     if (before.has(id)) edits.add(id);
     else removed.add(id);
@@ -61,8 +65,68 @@ function journalLibrary(saved,next,key,edited,deleted) {
   for (const id of before.keys()) if (!after.has(id)) removed.add(id);
   for (const [id,row] of after)
     if (JSON.stringify(before.get(id))!==JSON.stringify(row)) edits.add(id);
-  next[edited] = [...edits].filter(id=>after.has(id));
-  if (deleted) next[deleted] = [...removed].filter(id=>!after.has(id));
+  const encode = id => key==="routines" ? id.replace(/^id:(?!(id|name):)/,"") : id;
+  next[edited] = [...edits].filter(id=>after.has(id)).map(encode);
+  if (deleted) next[deleted] = [...removed].filter(id=>!after.has(id)).map(encode);
+}
+
+const sessionKey = e => JSON.stringify([e.date,e.src,e.meta?.key]);
+
+// IDs identify writes, not completions. Apply tombstones before matching
+// logical moves so a legitimate redo can replace a previously undone move.
+function mergeCompletions(next,incoming,prefs) {
+  if (!incoming.some(e=>e.k==="move" || e.k==="session")) return incoming;
+  const added = new Set(incoming), duplicates = new Set(), groups = new Map();
+  const days = new Set(), completed = [];
+  for (const e of activeRecords(next.events.concat(incoming),[]).events) {
+    if (!e.meta?.key || e.k!=="move" && e.k!=="session") continue;
+    const key = sessionKey(e);
+    if (!groups.has(key)) groups.set(key,{moves:new Set(),indices:new Set()});
+    const group = groups.get(key);
+    if (e.k==="session") {
+      if (group.session && added.has(e)) duplicates.add(e);
+      else if (!added.has(e) && e.src==="lb") days.add(e.date);
+      group.session ??= e;
+      continue;
+    }
+    const {index,total} = e.meta;
+    const move = JSON.stringify([index,e.ref]);
+    if (group.moves.has(move) && added.has(e)) {
+      duplicates.add(e);
+      continue;
+    }
+    group.moves.add(move);
+    group.indices.add(index);
+    if (Number.isInteger(total) && total>0) group.template = e;
+    if (added.has(e)) group.touched = true;
+    if (!group.last || e.ts>group.last.ts) group.last = e;
+  }
+  const events = incoming.filter(e=>!duplicates.has(e));
+  for (const {session,indices,template,touched,last} of groups.values()) {
+    if (session) {
+      if (added.has(session)) completed.push(session);
+      continue;
+    }
+    if (!touched || !template) continue;
+    const {key,total,sessionRef,title,day,gentle,sessionSeconds} = template.meta;
+    if (indices.size<total) continue;
+    let i=0;
+    while (i<total && indices.has(i)) i++;
+    if (i!==total) continue;
+    const {date,src,ts} = last;
+    const credit = {id:uid(),date,src,ts,k:"session",ref:sessionRef,
+      meta:{key,total,title,day,gentle,seconds:sessionSeconds}};
+    completed.push(credit);
+    events.push(credit);
+  }
+  for (const {date,src,ref,meta:{key,day}} of completed.sort((a,b)=>a.date.localeCompare(b.date))) {
+    if (src==="lb" && ref!=="lb-done" && !days.has(date) && day===next.currentDay &&
+        (key==="d-"+day || key==="g-"+day)) {
+      days.add(date);
+      prefs.currentDay = next.currentDay = Math.min(30,day+1);
+    }
+  }
+  return events;
 }
 
 function cleanJournals(s) {
@@ -300,11 +364,13 @@ export async function openDatabase() {
         next.restoreGen = safetyOnly ? baseGen : Math.max(baseGen,fallback.restoreGen || 0);
         const prefs = {restoreGen:next.restoreGen};
         // A legacy safety marker and an offline copy can both lack the trigger.
-        // A Welcome edit reuses the report ID but advances its timestamp.
+        // Same-day Welcome reuses the ID and pain. After midnight it creates
+        // a new stiffness-only report, carrying priorBackPain instead.
         const welcome = storedAssessment(fallback);
-        if (primaryReport?.trigger && welcome && !welcome.trigger && welcome.id===primaryReport.id &&
-            welcome.date===primaryReport.date && welcome.date===fallback.lastWelcomeDate &&
-            welcome.morningStiffness!=null) {
+        if (primaryReport?.trigger && welcome && welcome.trigger===undefined &&
+            welcome.date===fallback.lastWelcomeDate && welcome.morningStiffness!=null &&
+            (welcome.id===primaryReport.id && welcome.date===primaryReport.date ||
+             welcome.backPain==null && welcome.pain==null)) {
           for (const a of [welcome,fallback.safetyReport,...fallback.events.filter(e=>e.k==="assess").map(e=>e.meta)])
             if (sameReport(a,welcome)) a.trigger = primaryReport.trigger;
           next.safetyReport = withMarker(next.safetyReport,safety(welcome));
@@ -349,6 +415,7 @@ export async function openDatabase() {
           sets=fallback.sets.filter(s=>!have.has(s.id) && !skip.has(s.id));
           const logged=new Set(next.events.map(e=>e.id));
           events=fallback.events.filter(e=>!logged.has(e.id) && !(e.k==="set" && skip.has(e.ref)));
+          events=mergeCompletions(next,events,prefs);
           next.sets=next.sets.concat(sets);
           next.events=next.events.concat(events);
         }
@@ -388,15 +455,21 @@ export async function openDatabase() {
     effects.showStorageWarning(t("Fallback history is still changing · Reload to finish recovery"));
     return merged;
   }
-  function commit(state, changes = state, replace = false, expectedRestoreGen = state.restoreGen ?? 0) {
+  function checkCancelled(changes) {
+    if (changes.cancelled?.()) throw Object.assign(Error("Cancelled"),{name:"AbortError"});
+  }
+  async function commit(state, changes = state, replace = false, expectedRestoreGen = state.restoreGen ?? 0) {
+    checkCancelled(changes);
     return locked(() => commitLocked(state,changes,replace,expectedRestoreGen));
   }
   async function commitLocked(state, changes, replace, expectedRestoreGen,{priorId,mergingHistory} = {}) {
+    checkCancelled(changes);
     const full = replace || changes === state;
     const {sourceId,training,flagReview} = full ? {} : changes;
     // Recovery copies already committed history. Today's limit applies to new activity.
     const guided = !full && !mergingHistory && (changes.guided || changes.events?.some(e=>["move","session"].includes(e.k)));
     const guarded = training || guided || replace || flagReview !== undefined;
+    const deletes = !full && changes.events?.filter(e=>e.k==="delete");
     const conflict = () => Object.assign(Error(t("Set has changed. Reopen the day.")),{name:"SetConflict"});
     const checkInChanged = () => Object.assign(Error(t("Check-in changed")),{name:"SafetyChanged"});
     state.figure = state.figure === "female" ? "female" : "male";
@@ -480,6 +553,17 @@ export async function openDatabase() {
           state.events = history.concat(changes.events);
         }
       }
+      if (deletes?.length) {
+        const restoring = changes.prefs?.swipeSession, current = saved?.swipeSession;
+        if (restoring && current && (restoring.baseKey!==current.baseKey ||
+            restoring.date!==current.date || (restoring.round || 0)!==(current.round || 0)))
+          throw Object.assign(Error("Swipe changed"),{name:"AbortError"});
+        const ids = new Set(deletes.map(e=>e.ref));
+        const active = activeRecords(history,[]).events;
+        const completed = new Set(active.filter(e=>e.k==="session" && !ids.has(e.id)).map(sessionKey));
+        if (active.some(e=>e.k==="move" && ids.has(e.id) && completed.has(sessionKey(e))))
+          throw Object.assign(Error("Session completed"),{name:"AbortError"});
+      }
       if (sourceId != null && (!original || history.some(e => e.k==="delete" && e.ref===sourceId))) throw conflict();
       if (saved) changes.edit?.(saved);
       changes.checkImport?.(saved || prefs,history,storedSets);
@@ -525,6 +609,7 @@ export async function openDatabase() {
       }
       if (replace) next.replacedGen = next.restoreGen;
       if (!replace) reconcile(next,storedAssessment(durable));
+      checkCancelled(changes);
       localStorage.setItem(fallbackKey,JSON.stringify({...next,fallbackDirty:true}));
       rememberSafety(next,full ? null : changes,replace);
       if (!full) {
@@ -535,7 +620,7 @@ export async function openDatabase() {
     }
     const tx = db.transaction(stores,"readwrite");
     // IDB executes these reads in order, under the same lock as the writes below.
-    const history = (guarded || sourceId != null || changes.checkImport || mergingHistory) && tx.objectStore("events").getAll();
+    const history = (guarded || deletes?.length || sourceId != null || changes.checkImport || mergingHistory) && tx.objectStore("events").getAll();
     const original = sourceId != null && tx.objectStore("sets").get(sourceId);
     const storedSets = (changes.checkImport || mergingHistory) && tx.objectStore("sets").getAll();
     const kv = tx.objectStore("kv"), prior = kv.get("state");
@@ -560,6 +645,7 @@ export async function openDatabase() {
           mergedResult = reconcile({...mergedPrefs,events:delta.next.events,sets:delta.next.sets},m?.latestSafety);
           if (latest.storageSafetyHold) mergedResult.storageSafetyHold = true;
         }
+        checkCancelled(changes);
         write(saved);
       } catch (error) {
         failure = error;

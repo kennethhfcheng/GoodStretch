@@ -27,9 +27,7 @@ export async function startSwipe(moves,targetMin,auto) {
     round++;
   }
   const next = {date:localDay(),targetMin,moves:safe,baseKey,round};
-  await save({training:true,guided:"standard",prefs:{swipeSession:next},edit(){
-    if (token!==sheetGen) throw new DOMException("","AbortError");
-  }});
+  await save({training:true,guided:"standard",prefs:{swipeSession:next},cancelled:()=>token!==sheetGen});
   if (token!==sheetGen || !canChooseSessions()) return;
   state.swipeSession = next;
   if (round) replayRound[baseKey] = round;

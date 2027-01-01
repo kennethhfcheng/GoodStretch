@@ -82,13 +82,13 @@ export function savePrefs(...keys) {
 
 // Apply just the edited item against the latest durable preference. Publish only after commit.
 export const sharedPrefs = ["stretchRoutines","exerciseNotes","plateInventory","custom","routines"];
-export function editPref(key,update,plate) {
+export function editPref(key,update,plate,guard) {
   const gen=state.restoreGen;
   return enqueueWrite(async ()=>{
-    const prefs={};
+    const prefs={...guard?.prefs};
     const edit=saved=>{ prefs[key]=update(saved[key]); };
     edit(state);
-    const changes={prefs,edit,plate};
+    const changes={...guard,prefs,edit,plate};
     if (["stretchRoutines","routines","custom"].includes(key) &&
         (prefs[key]?.length || 0)>=(state[key]?.length || 0)) {
       // Recheck against the latest preferences and both history stores in

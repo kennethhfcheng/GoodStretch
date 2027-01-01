@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { client, memoryIDB, openTab, recoveryStorage } from "./_harness.mjs";
-import { localDay, offsetDay } from "../../web/src/core/rules.js";
+import { aggregateDays, localDay, offsetDay } from "../../web/src/core/rules.js";
 import { sequence, swipeDeck } from "../../web/src/core/swipe.js";
 
 const date = localDay(), fallback = "goodstretch_v4_fallback", marker = "goodstretch_safety_v1";
@@ -389,4 +389,235 @@ test("RT2-7 a 100-move Agent session keeps each segment independently selectable
   assert.equal(app.todayView().match(/data-action="move"/g).length,100);
   app.todayActions.move(99);
   assert.equal(app.activeSession().index,99);
+});
+
+test("V-1 Auto rechecks flexion between Knee Hug sets with or without a rest",async()=>{
+  for (const rest of [0,5]) {
+    const moves = ["E04","E03"].map((id,i)=>({id,hold:10,sets:i+1,rest}));
+    const {a,b,db} = await setup({stretchRoutines:[{id:"two",name:"Two",moves}]});
+    show(b);
+    b.todayActions.choose("custom:two");
+    await b.autoActions.startAuto();
+    try {
+      for (let i=0;i<3;i++) await b.autoActions.skipAuto();
+      assert.deepEqual([b.auto.code,b.auto.phase,b.auto.set],["E03","active",1]);
+      await a.save({prefs:{sensitivity:"flexion"}});
+      b.auto.deadline = 0;
+      b.syncAuto();
+      if (rest) {
+        assert.equal(b.auto.phase,"rest");
+        b.auto.deadline = 0;
+        b.syncAuto();
+      }
+      for (let i=0;i<12 && b.auto;i++) {
+        assert.notEqual(b.auto.set,2);
+        await settle();
+      }
+      assert.equal(b.auto,null);
+      assert.equal(b.state.sensitivity,"flexion");
+      assert.equal((await db.read()).events.length,0);
+    } finally { b.autoActions.exitAuto(); }
+  }
+});
+
+test("V-2 a new offline Welcome ID carries yesterday's lost trigger, explicit check-ins supersede it",async()=>{
+  for (const trigger of [undefined,"extension","none"]) {
+    const {a,env:{storage},snapshot,offline,reload} = await setup();
+    const prior = {id:"yesterday",date:offsetDay(date,-1),ts:Date.now()-86400000,scale:5,trigger:"flexion",backPain:1};
+    await a.record([{id:"old",date:prior.date,k:"assess",src:"lb",ref:prior.id,meta:prior}]);
+    const stripped = value => JSON.parse(JSON.stringify(value,(key,v)=>key==="trigger" ? undefined : v));
+    snapshot(stripped(a.state));
+    storage.setItem(marker,JSON.stringify(stripped(JSON.parse(storage.getItem(marker)))));
+    const tab = await offline();
+    await tab.saveWelcome(1);
+    assert.notEqual(tab.context().latestAssessment.id,prior.id);
+    if (trigger) await assess(tab,{trigger,backPain:0,ts:Date.now()+1000});
+    for (let pass=0;pass<2;pass++) {
+      const app = await reload(), latest = app.context().latestAssessment;
+      assert.equal(latest.trigger,trigger ?? "flexion");
+      assert.equal(swipeDeck(app.context()).includes("E03"),!!trigger);
+      if (!trigger) {
+        assert.equal(app.state.safetyReport.trigger,"flexion");
+        assert.equal(app.live.today.events.find(e=>e.k==="assess").meta.trigger,"flexion");
+        await assert.rejects(app.save({training:true,guided:"standard",e03:true}),{name:"SafetyChanged"});
+      }
+    }
+  }
+});
+
+test("V-3 Save & Open rejects every stale Agent preview restriction atomically",async()=>{
+  for (const signal of ["flexion","tracking_only",{backPain:4},{redFlags:["weakness"]}]) {
+    const {a,b,db} = await setup();
+    b.document.value = JSON.stringify({schema:"goodstretch.routine.v1",name:"Desk",moves:[{id:"E03"}]});
+    b.stretchActions.previewRoutine();
+    if (signal==="flexion") await a.save({prefs:{sensitivity:signal}});
+    else if (signal==="tracking_only") await a.settingsActions.setMode(signal);
+    else await assess(a,signal);
+    await assert.rejects(b.stretchActions.acceptRoutine("save"),{name:signal==="flexion" ? "SafetyChanged" : "SafetyAlert"});
+    assert.deepEqual((await db.read()).stretchRoutines,[]);
+    assert.equal(b.navigation.page,"Today");
+    assert.ok(!b.practice.selection);
+    if (signal==="flexion") assert.ok(!b.activeSession().moves.some(m=>m.id==="E03"));
+    else assert.ok(b.activeSession().safety);
+    assert.doesNotMatch(b.todayView(),/<h2>Knee Hug/);
+  }
+});
+
+test("V-4 an ID and an ID-less routine name stay independent across clean and mixed journals",async()=>{
+  const push = {id:"one",name:"Push",names:["Bench Press"]}, one = {name:"One",names:["Squat"]};
+  const edited = {...push,names:["Row"]};
+  for (const action of ["theme","swipe","legacy","delete-id","delete-name","edit-name"]) {
+    const {snapshot,offline,reload} = await setup({routines:[push,one]});
+    let expected = [push,one];
+    if (action==="legacy") {
+      snapshot({fallbackDirty:true,fallbackEdits:{legacy:true,routines:["one"]},routineEdits:[],
+        routines:[edited,{...one,names:["Stale"]}]});
+      expected = [edited,one];
+    } else {
+      snapshot({routines:action==="theme" || action==="swipe" ? [] : expected});
+      const tab = await offline();
+      if (action==="theme") await tab.save({prefs:{theme:"dark"}});
+      else if (action==="swipe") await tab.startSwipe(sequence(["E04"]),5);
+      else {
+        expected = action==="delete-id" ? [one] : action==="delete-name" ? [push] : [push,{...one,names:["Pull"]}];
+        await tab.editPref("routines",()=>expected);
+      }
+    }
+    for (let pass=0;pass<2;pass++) assert.deepEqual((await reload()).state.routines,expected,action);
+  }
+});
+
+test("V-5 split, concurrent final and offline-only moves earn one session and one daily advance",async()=>{
+  for (const swipe of [true,false]) for (const mode of ["split","duplicate","offline"]) {
+    const {a,env,snapshot,offline,reload} = await setup();
+    if (swipe) await a.startSwipe(sequence(["E04","E01"]),5);
+    const {key,moves} = a.activeSession(), count = moves.length;
+    for (let i=0;i<count-(mode==="split" ? 2 : 1);i++) await a.todayActions.done();
+    snapshot();
+    const tab = await offline();
+    if (swipe) tab.practice.selection = "swipe";
+    if (mode==="split") tab.todayActions.move(count-1);
+    if (mode!=="offline") await a.todayActions.done();
+    await tab.todayActions.done();
+    const pending = env.storage.getItem(fallback);
+    for (let pass=0;pass<3;pass++) {
+      if (pass===2) env.storage.setItem(fallback,pending);
+      const app = await reload(), {state,live} = app;
+      const events = state.events.filter(e=>e.meta?.key===key);
+      assert.equal(events.filter(e=>e.k==="move").length,count,mode);
+      const sessions = events.filter(e=>e.k==="session");
+      assert.equal(sessions.length,1,mode);
+      assert.equal(sessions[0].ref,swipe ? "swipe" : "lb");
+      assert.ok(sessions[0].meta.seconds>0);
+      assert.equal(aggregateDays(live.events,[])[date].sessions,1);
+      assert.equal(state.currentDay,swipe ? 1 : 2,mode);
+      if (swipe) assert.ok(app.activeSession().checked.every(Boolean) && app.activeSession().complete);
+      else assert.equal(app.activeSession().completedDay,1);
+    }
+  }
+});
+
+test("V-5 an offline Undo excludes its move from split completion and redo still counts",async()=>{
+  const {a,snapshot,offline,reload} = await setup();
+  await a.startSwipe(sequence(["E04","E01"]),5);
+  snapshot();
+  const tab = await offline();
+  tab.practice.selection = "swipe";
+  tab.todayActions.move(1);
+  await tab.todayActions.done();
+  await tab.ui.undo();
+  await a.todayActions.done();
+  let app = await reload();
+  assert.deepEqual(app.activeSession().checked,[true,false]);
+  assert.ok(!app.activeSession().complete);
+  app.todayActions.move(1);
+  await app.todayActions.done();
+  app = await reload();
+  assert.equal(app.live.events.filter(e=>e.k==="session").length,1);
+  assert.deepEqual(app.activeSession().checked,[true,true]);
+});
+
+test("V-6 stale completion Undo cannot replace a sibling Swipe or a newer round",async()=>{
+  for (const replay of [false,true]) {
+    const {a,b,reload} = await setup();
+    await a.startSwipe(sequence(["E04"]),5);
+    await a.todayActions.done();
+    const undo = a.ui.undo;
+    await b.refreshDurable();
+    await b.startSwipe(sequence([replay ? "E04" : "U03"]),5);
+    await assert.rejects(undo(),{name:"AbortError"});
+    const app = await reload();
+    assert.equal(app.activeSession().key,replay ? "swipe-E04-r1" : "swipe-U03");
+    assert.equal(app.live.events.filter(e=>e.k==="session").length,1);
+  }
+});
+
+test("V-6 sibling completion hides move Undo and rejects its callback even before refresh",async()=>{
+  for (const swipe of [true,false]) for (const notify of [true,false]) {
+    const {a,b,reload} = await setup();
+    if (swipe) for (const tab of [a,b]) await tab.startSwipe(sequence(["E04","E01"]),5);
+    const total = a.activeSession().moves.length;
+    for (let i=0;i<total-1;i++) await a.todayActions.done();
+    const undo = a.ui.undo;
+    assert.equal(a.ui.toasts.at(-1),"One move left");
+    const toast = {hidden:false}, find = a.document.querySelector.bind(a.document);
+    a.document.querySelector = s=>s==="#toast" ? toast : find(s);
+    b.todayActions.move(total-1);
+    await b.todayActions.done();
+    if (notify) {
+      await a.refreshDurable();
+      assert.equal(toast.hidden,true);
+    }
+    await assert.rejects(undo(),{name:"AbortError"});
+    const app = await reload();
+    assert.equal(app.live.events.filter(e=>e.k==="move").length,total);
+    assert.equal(app.live.events.filter(e=>e.k==="session").length,1);
+    assert.equal(app.state.currentDay,swipe ? 1 : 2);
+  }
+});
+
+test("V-7 cancelling Agent Start Now, Save & Open or Swipe in the DB lock queue preserves durable Swipe",async()=>{
+  for (const mode of ["start","save","swipe"]) {
+    const {a,env,reload} = await setup();
+    await a.startSwipe(sequence(["E04"]),5);
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    const locks = {async request(name,run) {
+      assert.equal(name,"goodstretch_db");
+      entered.resolve();
+      await release.promise;
+      return run();
+    }};
+    const {app,doc} = delayedClient();
+    app.useDb(await client({...env,locks}).openDatabase());
+    if (mode==="swipe") app.swipeBuilder();
+    else {
+      const find = doc.querySelector.bind(doc);
+      const input = {value:JSON.stringify({schema:"goodstretch.routine.v1",name:"Desk",moves:[{id:"U03"}]})};
+      doc.querySelector = s=>s==="#routineJson" ? input : find(s);
+      app.stretchActions.previewRoutine();
+    }
+    const pending = mode==="swipe" ? app.startSwipe(sequence(["U03"]),5) : app.stretchActions.acceptRoutine(mode);
+    await entered.promise;
+    doc.dispatchEvent({type:"cancel",preventDefault(){}});
+    assert.equal(doc.open,false);
+    release.resolve();
+    await assert.rejects(pending,{name:"AbortError"});
+    const saved = await reload();
+    assert.equal(saved.activeSession().key,"swipe-E04");
+    assert.deepEqual(saved.state.stretchRoutines,[]);
+  }
+});
+
+test("V-8 a gesture starting on a segment belongs to the strip, a player swipe still advances",()=>{
+  const app = client();
+  app.document.classList.remove = ()=>{};
+  const swipe = strip=>{
+    const target = {closest:s=>s===".player" || strip && s.includes(".segments")};
+    app.document.dispatchEvent({type:"touchstart",target,touches:[{clientX:240,clientY:200}]});
+    app.document.dispatchEvent({type:"touchend",target,changedTouches:[{clientX:60,clientY:200}]});
+  };
+  swipe(true);
+  assert.equal(app.activeSession().index,0);
+  swipe(false);
+  assert.equal(app.activeSession().index,1);
 });

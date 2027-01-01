@@ -103,7 +103,7 @@ document.addEventListener("input",({target:e})=>{
   if (e.id==="area" || e.id==="minutes") generate();
 });
 
-async function persist(routine,open=false) {
+async function persist(routine,launch) {
   if (saving) return;
   saving=true;
   const id=draft.id;
@@ -111,8 +111,12 @@ async function persist(routine,open=false) {
     await editPref("stretchRoutines",(list=[])=>{
       if (id && !list.some(r=>r.id===id)) throw Object.assign(Error(t("This routine is no longer available.")),{name:"AbortError",routineRemoved:true});
       return list.filter(r=>r.id!==id).concat(routine || []);
-    });
+    },undefined,launch);
   } catch (error) {
+    // commitState has refreshed the durable plan. Reveal it if this preview
+    // still owns the sheet, without closing a replacement editor.
+    if (launch && !launch.cancelled() && ["SafetyChanged","SafetyAlert"].includes(error.name))
+      effects.navigate("Today");
     if (error?.routineRemoved) {
       effects.render();
       if (canChooseSessions()) sheetActions.sessions();
@@ -122,7 +126,10 @@ async function persist(routine,open=false) {
     }
     throw error;
   } finally { saving=false; }
-  if (open) return canChooseSessions() ? todayActions.choose("custom:"+routine.id) : effects.navigate("Today");
+  if (launch) {
+    if (launch.cancelled()) return;
+    return canChooseSessions() ? todayActions.choose("custom:"+routine.id,null,true) : effects.navigate("Today");
+  }
   if (routine && practice.selection==="custom:"+id) {
     practice.selection="custom:"+routine.id;
     practice.completed=null;
@@ -157,10 +164,12 @@ export const stretchActions = {
   async acceptRoutine(mode) {
     if (!canChooseSessions()) return effects.navigate("Today");
     const r={...draft,id:uid(),useYoutubeInAuto:enabled()};
-    if (mode==="save") return persist(r,true);
     const token = sheetGen;
-    await save({training:true,guided:"standard",e03:r.moves.some(m=>m.id==="E03"),prefs:{swipeSession:null}});
-    if (token!==sheetGen || !canChooseSessions()) return;
+    const launch = {training:true,guided:"standard",e03:r.moves.some(m=>m.id==="E03"),
+      prefs:{swipeSession:null},cancelled:()=>token!==sheetGen};
+    if (mode==="save") return persist(r,launch);
+    await save(launch);
+    if (launch.cancelled() || !canChooseSessions()) return;
     practice.generated=r;
     todayActions.choose("custom:"+r.id,null,true);
   },

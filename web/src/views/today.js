@@ -271,7 +271,7 @@ export const todayActions = {
 };
 let touchStart;
 document.addEventListener("touchstart",e => {
-  touchStart = e.target.closest(".player") && !e.target.closest(".videoActive,iframe") ? e.touches[0] : null;
+  touchStart = e.target.closest(".player") && !e.target.closest(".videoActive,iframe,.segments") ? e.touches[0] : null;
 },{passive:true});
 document.addEventListener("touchend",e => {
   if (!touchStart || dialog.open) return;

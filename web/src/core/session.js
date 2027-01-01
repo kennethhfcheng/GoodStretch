@@ -142,7 +142,12 @@ export async function finishMove(s) {
   if (current.key!==s.key || current.index!==s.index || current.move?.id!==s.move.id) return;
   const {move,src,index,key,gentle} = s;
   const routineId=src==="custom" && s.id.slice(7)!==practice.generated?.id ? s.id.slice(7) : undefined;
-  const rows = [newEvent("move",src,move.id,{key,index,hold:move.hold,seconds:prescribedSeconds(move),routineId})];
+  // Either storage backend may hold the last unchecked index. Keep enough
+  // information on each move to finish the session during recovery.
+  const seconds = src==="custom" ? stretchSeconds(s.moves) : swipeDuration(s.moves);
+  const session = {key,total:s.moves.length,title:s.card.title,gentle,day:src==="lb" ? s.dayNum : undefined};
+  const rows = [newEvent("move",src,move.id,{...session,sessionRef:s.id,sessionSeconds:seconds,
+    index,hold:move.hold,seconds:prescribedSeconds(move),routineId})];
   const day = state.currentDay, prefs = {};
   let left;
   // Build the local proposal, then recompute against active records under the
@@ -155,8 +160,7 @@ export async function finishMove(s) {
     delete prefs.positions;
     delete prefs.currentDay;
     if (!left) {
-      const seconds = src==="custom" ? stretchSeconds(s.moves) : swipeDuration(s.moves);
-      rows.push(newEvent("session",src,s.id,{key,title:s.card.title,gentle,seconds,day:src==="lb" ? s.dayNum : undefined},rows[0].date));
+      rows.push(newEvent("session",src,s.id,{...session,seconds},rows[0].date));
       if (src==="lb" && !s.card.replayDay && day===saved.currentDay) prefs.currentDay = Math.min(30,day+1);
     } else {
       let next = (index+1)%s.moves.length;

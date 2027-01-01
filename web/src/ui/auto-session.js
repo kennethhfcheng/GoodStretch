@@ -191,16 +191,13 @@ async function advance(a) {
   const prevPhase = a.phase;
   const next = nextPhase(a,p);
   if (next.phase!=="log") {
-    if (prevPhase==="ready" && a.code==="E03")
-      return guardKneeHug(a,s,()=>{ cue(); enter(a,next,activeKeys(a),.35); });
-    cue();
     const keys = next.phase==="switch" ? "switch_sides" :
       prevPhase==="switch" ? "switch_right" :
       next.phase==="rest" ? restCueKey(next.seconds) :
       prevPhase==="ready" ? activeKeys(a) :
       next.set>a.set ? setCueKeys(next.set,p.sets,p.bilateral,s.move.id) : null;
-    enter(a,next,keys,.35);
-    return;
+    const go = () => { cue(); enter(a,next,keys,.35); };
+    return next.phase==="active" && a.code==="E03" ? guardKneeHug(a,s,go) : go();
   }
   a.saving = true;
   try {

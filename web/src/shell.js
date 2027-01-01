@@ -276,7 +276,9 @@ export async function refreshDurable() {
     saved.timer = null;
     if (dialog.open && $(".swipeBuilder",dialog)) closeSheet();
   }
-  if (newDay || changedJSON("swipeSession")) hideToast();
+  const sessions = new Set(previous.events.filter(e=>e.k==="session").map(e=>e.id));
+  if (newDay || changedJSON("swipeSession") ||
+      saved.events.some(e=>e.k==="session" && !sessions.has(e.id))) hideToast();
   replaceState(saved);
   refreshRecords();
   if (dialog.open && $("#dailyWelcome") && state.lastWelcomeDate===localDay()) closeSheet();
