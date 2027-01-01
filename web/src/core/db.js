@@ -1,5 +1,6 @@
 import { effects } from "./context.js";
 import { consumeOccurrence, occurrences } from "./csv.js";
+import { DATA } from "./data.js";
 import { t } from "./i18n.js";
 import { standardPlates } from "./lift-tools.js";
 import {
@@ -22,22 +23,28 @@ const libraryKey = {custom:customKey,routines:routineKey,stretchRoutines:r=>r.id
 const libraryRows = (key,rows) => new Map((rows || []).map(row=>[libraryKey[key](row),row]));
 // Keep bare IDs readable by older clients. Reserve name: for ID-less rows
 // and escape IDs that already begin with either namespace.
-function journalKeys(key,ids) {
+function journalKeys(key,ids,deletedFrom) {
   if (key==="custom") return ids?.map(customKey);
-  if (key==="routines") return ids?.map(id=>/^(id|name):/.test(id) ? id : "id:"+id);
+  if (key==="routines") return ids?.map(id=>{
+    if (/^(id|name):/.test(id)) return id;
+    // Before namespaces, a deletion could also refer to an ID-less name.
+    const byId = "id:"+id;
+    return deletedFrom && !deletedFrom.has(byId) ? "name:"+String(id).toLowerCase() : byId;
+  });
   return ids;
 }
 const priorEdits = (s,key) => journalKeys(key,s.fallbackEdits?.[key]) || [];
 function recoverLibrary(base,fallback,key,journal,deleted) {
   const saved = libraryRows(key,base[key]), offline = libraryRows(key,fallback[key]);
   const old = key!=="stretchRoutines" && fallback.fallbackEdits;
+  const removals = journalKeys(key,deleted,saved);
   const edits = new Set(priorEdits(fallback,key));
   for (const id of journalKeys(key,journal) ?? (old ? [] : offline.keys())) edits.add(id);
   for (const id of edits) {
     if (!offline.has(id)) saved.delete(id);
     else if (saved.has(id)) saved.set(id,offline.get(id));
   }
-  for (const id of journalKeys(key,deleted) || []) { saved.delete(id); offline.delete(id); }
+  for (const id of removals || []) { saved.delete(id); offline.delete(id); }
   const names = key==="routines" ? new Map([...saved].filter(([,r])=>r.id).map(([id,row])=>[routineName(row),id])) : null;
   for (const [id,row] of offline) {
     if (saved.has(id) || !old?.legacy && !edits.has(id)) continue;
@@ -72,11 +79,27 @@ function journalLibrary(saved,next,key,edited,deleted) {
 
 const sessionKey = e => JSON.stringify([e.date,e.src,e.meta?.key]);
 
+function sessionTotal({src,meta:{total,moves,day,gentle,key}}) {
+  for (const count of [total,Array.isArray(moves) ? moves.length : moves])
+    if (Number.isInteger(count) && count>0) return count;
+  if (src==="lb" && day) {
+    const plan = gentle || key.startsWith("g-") ? DATA.gentleDay :
+      DATA.weeks.find(w=>day>=w.days[0] && day<=w.days[1]);
+    return plan?.moves.length;
+  }
+}
+
+function coversMoves(indices,total) {
+  if (indices.size<total) return false;
+  for (let i=0;i<total;i++) if (!indices.has(i)) return false;
+  return true;
+}
+
 // IDs identify writes, not completions. Apply tombstones before matching
 // logical moves so a legitimate redo can replace a previously undone move.
 function mergeCompletions(next,incoming,prefs) {
   if (!incoming.some(e=>e.k==="move" || e.k==="session")) return incoming;
-  const added = new Set(incoming), duplicates = new Set(), groups = new Map();
+  const added = new Set(incoming), skipped = new Set(), groups = new Map();
   const days = new Set(), completed = [];
   for (const e of activeRecords(next.events.concat(incoming),[]).events) {
     if (!e.meta?.key || e.k!=="move" && e.k!=="session") continue;
@@ -84,7 +107,7 @@ function mergeCompletions(next,incoming,prefs) {
     if (!groups.has(key)) groups.set(key,{moves:new Set(),indices:new Set()});
     const group = groups.get(key);
     if (e.k==="session") {
-      if (group.session && added.has(e)) duplicates.add(e);
+      if (group.session && added.has(e)) skipped.add(e);
       else if (!added.has(e) && e.src==="lb") days.add(e.date);
       group.session ??= e;
       continue;
@@ -92,7 +115,7 @@ function mergeCompletions(next,incoming,prefs) {
     const {index,total} = e.meta;
     const move = JSON.stringify([index,e.ref]);
     if (group.moves.has(move) && added.has(e)) {
-      duplicates.add(e);
+      skipped.add(e);
       continue;
     }
     group.moves.add(move);
@@ -101,23 +124,24 @@ function mergeCompletions(next,incoming,prefs) {
     if (added.has(e)) group.touched = true;
     if (!group.last || e.ts>group.last.ts) group.last = e;
   }
-  const events = incoming.filter(e=>!duplicates.has(e));
+  const credits = [];
   for (const {session,indices,template,touched,last} of groups.values()) {
     if (session) {
-      if (added.has(session)) completed.push(session);
+      if (!added.has(session)) continue;
+      // An Undo on the other backend can invalidate an offline completion.
+      const total = template?.meta.total ?? sessionTotal(session);
+      if (total && !coversMoves(indices,total)) skipped.add(session);
+      else completed.push(session);
       continue;
     }
     if (!touched || !template) continue;
     const {key,total,sessionRef,title,day,gentle,sessionSeconds} = template.meta;
-    if (indices.size<total) continue;
-    let i=0;
-    while (i<total && indices.has(i)) i++;
-    if (i!==total) continue;
+    if (!coversMoves(indices,total)) continue;
     const {date,src,ts} = last;
     const credit = {id:uid(),date,src,ts,k:"session",ref:sessionRef,
       meta:{key,total,title,day,gentle,seconds:sessionSeconds}};
     completed.push(credit);
-    events.push(credit);
+    credits.push(credit);
   }
   for (const {date,src,ref,meta:{key,day}} of completed.sort((a,b)=>a.date.localeCompare(b.date))) {
     if (src==="lb" && ref!=="lb-done" && !days.has(date) && day===next.currentDay &&
@@ -126,7 +150,18 @@ function mergeCompletions(next,incoming,prefs) {
       prefs.currentDay = next.currentDay = Math.min(30,day+1);
     }
   }
-  return events;
+  return incoming.filter(e=>!skipped.has(e)).concat(credits);
+}
+
+// A legacy marker and its snapshot can both lack the trigger. Same-day
+// Welcome reuses the report ID, while overnight Welcome omits current pain.
+function welcomeAssessment(primary,fallback,welcome=storedAssessment(fallback)) {
+  if (primary?.trigger && welcome && welcome.trigger===undefined &&
+      welcome.date===fallback.lastWelcomeDate && welcome.morningStiffness!=null &&
+      (welcome.id===primary.id && welcome.date===primary.date ||
+       welcome.backPain==null && welcome.pain==null))
+    return {...welcome,trigger:primary.trigger};
+  return welcome;
 }
 
 function cleanJournals(s) {
@@ -363,16 +398,11 @@ export async function openDatabase() {
         const baseGen = base.restoreGen ?? gen;
         next.restoreGen = safetyOnly ? baseGen : Math.max(baseGen,fallback.restoreGen || 0);
         const prefs = {restoreGen:next.restoreGen};
-        // A legacy safety marker and an offline copy can both lack the trigger.
-        // Same-day Welcome reuses the ID and pain. After midnight it creates
-        // a new stiffness-only report, carrying priorBackPain instead.
-        const welcome = storedAssessment(fallback);
-        if (primaryReport?.trigger && welcome && welcome.trigger===undefined &&
-            welcome.date===fallback.lastWelcomeDate && welcome.morningStiffness!=null &&
-            (welcome.id===primaryReport.id && welcome.date===primaryReport.date ||
-             welcome.backPain==null && welcome.pain==null)) {
-          for (const a of [welcome,fallback.safetyReport,...fallback.events.filter(e=>e.k==="assess").map(e=>e.meta)])
-            if (sameReport(a,welcome)) a.trigger = primaryReport.trigger;
+        const report = storedAssessment(fallback);
+        const welcome = welcomeAssessment(primaryReport,fallback,report);
+        if (welcome!==report) {
+          for (const a of [report,fallback.safetyReport,...fallback.events.filter(e=>e.k==="assess").map(e=>e.meta)])
+            if (sameReport(a,welcome)) a.trigger = welcome.trigger;
           next.safetyReport = withMarker(next.safetyReport,safety(welcome));
         }
         const assessment = safetyOnly ? safety(welcome) : fallback.safetyReport;
@@ -468,8 +498,9 @@ export async function openDatabase() {
     const {sourceId,training,flagReview} = full ? {} : changes;
     // Recovery copies already committed history. Today's limit applies to new activity.
     const guided = !full && !mergingHistory && (changes.guided || changes.events?.some(e=>["move","session"].includes(e.k)));
-    const guarded = training || guided || replace || flagReview !== undefined;
     const deletes = !full && changes.events?.filter(e=>e.k==="delete");
+    const undoSwipe = deletes?.length && changes.prefs?.swipeSession;
+    const guarded = training || guided || undoSwipe || replace || flagReview !== undefined;
     const conflict = () => Object.assign(Error(t("Set has changed. Reopen the day.")),{name:"SetConflict"});
     const checkInChanged = () => Object.assign(Error(t("Check-in changed")),{name:"SafetyChanged"});
     state.figure = state.figure === "female" ? "female" : "male";
@@ -489,8 +520,9 @@ export async function openDatabase() {
       const m = guarded && marker();
       const fallback = db && guarded ? JSON.parse(localStorage.getItem(fallbackKey)) : null;
       const pendingFallback = fallback?.fallbackDirty!==false ? fallback : null;
-      const ack = guided && newestAck(saved,pendingFallback,m);
-      const stored = guarded && withMarker(storedAssessment(saved,history),storedAssessment(fallback));
+      const ack = (guided || undoSwipe) && newestAck(saved,pendingFallback,m);
+      const primary = guarded && storedAssessment(saved,history);
+      const stored = guarded && withMarker(primary,welcomeAssessment(primary,fallback));
       const a = guarded && withMarker(stored,m?.latestSafety);
       if (replace) {
         prefs.restoreGen = state.restoreGen = replacedGen || Math.max(gen,expectedRestoreGen)+1;
@@ -554,9 +586,11 @@ export async function openDatabase() {
         }
       }
       if (deletes?.length) {
-        const restoring = changes.prefs?.swipeSession, current = saved?.swipeSession;
-        if (restoring && current && (restoring.baseKey!==current.baseKey ||
-            restoring.date!==current.date || (restoring.round || 0)!==(current.round || 0)))
+        if (undoSwipe && (ack?.mode==="tracking_only" || flagged(a)))
+          throw Object.assign(Error(t("Safety alert active")),{name:"SafetyAlert"});
+        const current = saved?.swipeSession;
+        if (undoSwipe && (!current || undoSwipe.baseKey!==current.baseKey ||
+            undoSwipe.date!==current.date || (undoSwipe.round || 0)!==(current.round || 0)))
           throw Object.assign(Error("Swipe changed"),{name:"AbortError"});
         const ids = new Set(deletes.map(e=>e.ref));
         const active = activeRecords(history,[]).events;

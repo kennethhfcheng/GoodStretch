@@ -420,17 +420,22 @@ test("V-1 Auto rechecks flexion between Knee Hug sets with or without a rest",as
   }
 });
 
+async function offlineWelcome({a,env:{storage},snapshot,offline}) {
+  const prior = {id:"yesterday",date:offsetDay(date,-1),ts:Date.now()-86400000,scale:5,trigger:"flexion",backPain:1};
+  await a.record([{id:"old",date:prior.date,k:"assess",src:"lb",ref:prior.id,meta:prior}]);
+  const stripped = value => JSON.parse(JSON.stringify(value,(key,v)=>key==="trigger" ? undefined : v));
+  snapshot(stripped(a.state));
+  storage.setItem(marker,JSON.stringify(stripped(JSON.parse(storage.getItem(marker)))));
+  const tab = await offline();
+  await tab.saveWelcome(1);
+  assert.notEqual(tab.context().latestAssessment.id,prior.id);
+  return tab;
+}
+
 test("V-2 a new offline Welcome ID carries yesterday's lost trigger, explicit check-ins supersede it",async()=>{
   for (const trigger of [undefined,"extension","none"]) {
-    const {a,env:{storage},snapshot,offline,reload} = await setup();
-    const prior = {id:"yesterday",date:offsetDay(date,-1),ts:Date.now()-86400000,scale:5,trigger:"flexion",backPain:1};
-    await a.record([{id:"old",date:prior.date,k:"assess",src:"lb",ref:prior.id,meta:prior}]);
-    const stripped = value => JSON.parse(JSON.stringify(value,(key,v)=>key==="trigger" ? undefined : v));
-    snapshot(stripped(a.state));
-    storage.setItem(marker,JSON.stringify(stripped(JSON.parse(storage.getItem(marker)))));
-    const tab = await offline();
-    await tab.saveWelcome(1);
-    assert.notEqual(tab.context().latestAssessment.id,prior.id);
+    const tabs = await setup(), {reload} = tabs;
+    const tab = await offlineWelcome(tabs);
     if (trigger) await assess(tab,{trigger,backPain:0,ts:Date.now()+1000});
     for (let pass=0;pass<2;pass++) {
       const app = await reload(), latest = app.context().latestAssessment;
@@ -620,4 +625,86 @@ test("V-8 a gesture starting on a segment belongs to the strip, a player swipe s
   assert.equal(app.activeSession().index,0);
   swipe(false);
   assert.equal(app.activeSession().index,1);
+});
+
+test("F1 pending overnight Welcome blocks stale E03 Save & Open and Done before recovery",async()=>{
+  for (const action of ["save","done"]) {
+    const tabs = await setup(), {b,env} = tabs;
+    b.document.value = JSON.stringify({schema:"goodstretch.routine.v1",name:"Desk",moves:[{id:"E03"}]});
+    b.stretchActions.previewRoutine();
+    if (action==="done") {
+      await b.stretchActions.acceptRoutine();
+      assert.equal(b.activeSession().move.id,"E03");
+    }
+    const tab = await offlineWelcome(tabs);
+    assert.equal(tab.context().latestAssessment.trigger,undefined);
+    assert.ok(JSON.parse(env.storage.getItem(fallback)).fallbackDirty);
+    await assert.rejects(action==="save" ? b.stretchActions.acceptRoutine("save") : b.todayActions.done(),
+      {name:"SafetyChanged"});
+    assert.deepEqual(b.state.stretchRoutines,[]);
+    assert.ok(!b.live.events.some(e=>e.k==="move" || e.k==="session"));
+  }
+});
+
+test("F2 primary Undo invalidates offline Swipe and daily completion in either order",async()=>{
+  for (const swipe of [true,false]) for (const mode of ["undo-first","undo-last","legacy","session-total"]) {
+    const {a,snapshot,offline,reload,env} = await setup();
+    if (swipe) await a.startSwipe(sequence(["E04","E01"]),5);
+    const {key,moves} = a.activeSession(), missing = moves.length-2;
+    for (let i=0;i<moves.length-1;i++) await a.todayActions.done();
+    snapshot();
+    const tab = await offline();
+    if (swipe) tab.practice.selection = "swipe";
+    if (mode==="undo-first") await a.ui.undo();
+    await tab.todayActions.done();
+    assert.ok(tab.live.events.some(e=>e.k==="session" && e.meta.key===key));
+    if (mode!=="undo-first") await a.ui.undo();
+    // Replay older journal shapes without per-move totals as well.
+    if (mode==="legacy" || mode==="session-total") {
+      const pending = JSON.parse(env.storage.getItem(fallback));
+      for (const e of [...env.indexedDB.stores.get("events").values(),...pending.events]) {
+        if (e.k==="move") delete e.meta.total;
+        if (mode==="legacy" && e.k==="session") {
+          delete e.meta.total;
+          if (swipe) e.meta.moves = moves;
+        }
+      }
+      env.storage.setItem(fallback,JSON.stringify(pending));
+    }
+    for (let pass=0;pass<2;pass++) {
+      const app = await reload(), session = app.activeSession();
+      assert.equal(app.state.currentDay,1);
+      assert.equal(session.key,key);
+      assert.deepEqual(session.checked.map(Boolean),moves.map((_,i)=>i!==missing));
+      assert.equal(session.complete,false);
+      assert.ok(!app.state.events.some(e=>e.k==="session"));
+    }
+  }
+});
+
+test("F3 legacy bare routine deletion falls back to a name only when no ID matches",async()=>{
+  const one = {name:"One",names:["Squat"]}, replacement = {id:"new",name:"One",names:["Bench Press"]};
+  const {snapshot,reload} = await setup({routines:[one]});
+  snapshot({fallbackDirty:true,routineDeleted:["one"],routineEdits:["new"],routines:[replacement]});
+  for (let pass=0;pass<2;pass++) assert.deepEqual((await reload()).state.routines,[replacement]);
+});
+
+test("F4 stale completion Undo respects a cleared Swipe, tracking only and red flags",async()=>{
+  for (const action of ["start","save","tracking_only","flag"]) {
+    const {a,b,reload} = await setup();
+    await a.startSwipe(sequence(["E04"]),5);
+    await a.todayActions.done();
+    const undo = a.ui.undo;
+    if (action==="tracking_only") await b.settingsActions.setMode(action);
+    else if (action==="flag") await assess(b,{redFlags:["weakness"]});
+    else {
+      b.document.value = JSON.stringify({schema:"goodstretch.routine.v1",name:"Desk",moves:[{id:"U03"}]});
+      b.stretchActions.previewRoutine();
+      await b.stretchActions.acceptRoutine(action==="save" ? "save" : undefined);
+    }
+    await assert.rejects(undo(),{name:["start","save"].includes(action) ? "AbortError" : "SafetyAlert"});
+    const app = await reload();
+    assert.equal(app.state.swipeSession,null);
+    assert.equal(app.live.events.filter(e=>e.k==="session").length,1);
+  }
 });
