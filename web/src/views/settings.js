@@ -1,20 +1,57 @@
 import { backupFilename, parseBackup, serializeBackup } from "../core/backup.js";
-import { effects, navigation, practice, replaceState, state } from "../core/context.js";
+import { effects, live, navigation, practice, replaceState, state } from "../core/context.js";
+import { exportLiftCsvParts, MAX_CSV_BYTES, parseImportCsv } from "../core/csv.js";
+import { plateSizes, standardPlates } from "../core/lift-tools.js";
 import { DATA } from "../core/data.js";
 import { $, btn, copy, dialog, esc, icon } from "../core/dom.js";
 import {
   LANGUAGES, SUPPORTED_LANGS, applyLang, currentLang, skiPhaseLabel, t,
   unitLabel
 } from "../core/i18n.js";
-import { validSafetyAck } from "../core/model.js";
-import { localDay } from "../core/rules.js";
-import { persist, refreshRecords, save, savePrefs } from "../core/store.js";
+import { uid, validSafetyAck } from "../core/model.js";
+import { liftTags, localDay } from "../core/rules.js";
+import { clearReplayRounds } from "../core/session.js";
+import { buildLive, editPref, logSets, persist, save, savePrefs } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
 import { resolveVoiceGender, voice } from "../io/voice.js";
 import { closeSheet } from "../ui/sheets.js";
 import { refreshFigure } from "../ui/stage.js";
-import { cancelTimer, cancelTimers, slot, startTimer } from "../ui/timers.js";
-import { decimal, options, units } from "./lift/state.js";
+import { cancelNativeTimers, cancelTimer, cancelTimers, startTimer } from "../ui/timers.js";
+import { decimal, liftLibrary, options, units } from "./lift/state.js";
+
+let importing=false, csvExportParts=[];
+function importSets(sets,existing) {
+  const custom=[], known=new Map(liftLibrary().map(ex=>[ex.exercise,ex]));
+  const ts=new Date().toISOString();
+  const rows=sets.map((s,i)=>{
+    const {exercise,category}=s, timed=s.reps==null && (s.seconds>0 || s.distance!=null);
+    if (!known.has(exercise)) {
+      const ex={exercise,category,timed,rest:timed ? 0 : 90,tags:liftTags(exercise)};
+      known.set(exercise,ex);
+      custom.push(ex);
+    }
+    const ex=known.get(exercise);
+    return {...s,id:"csv:"+uid(),ts:s.date+"T00:00:00",order:ts+":"+String(i).padStart(6,"0"),
+      category:s.category==="Strength" ? ex.category : category,tags:ex.tags};
+  });
+  return logSets(rows,{custom},[],existing);
+}
+
+function inventory() {
+  const counts=state.plateInventory ?? standardPlates;
+  return plateSizes.map(kg=>{
+    const count=counts[kg] ?? 0;
+    return `<label class="plateCard${count===0 ? " isZero" : ""}" data-kg="${kg}"><span class="plateBadge">${kg}</span><span class="plateUnit"> ${esc(unitLabel("kgs"))}</span>
+      <input type="number" min="0" max="99" required inputmode="numeric" data-plate="${kg}" value="${count}"></label>`;
+  }).join("");
+}
+
+function updatePlate(input) {
+  input.parentElement?.classList.toggle("isZero",input.valueAsNumber===0);
+}
+document.addEventListener("input",({target})=>{
+  if (target.dataset?.plate) updatePlate(target);
+});
 
 function skiOptions() {
   if (!state.sportPacks?.ski) return "";
@@ -128,8 +165,8 @@ export function settingsView() {
     <label>${esc(t("Back comfort preference"))}<select id="sensitivity">${Object.entries({
       standard:t("Standard"),flexion:t("Avoid deep rounding (flexion)"),extension:t("Avoid deep arching (extension)")
     }).map(([s,label]) => `<option value="${s}" ${s === state.sensitivity ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label>
-    <label><input type="checkbox" id="gentle" ${state.gentleMode ? "checked" : ""}> ${esc(t("Gentle days"))}</label>
-    <label><input type="checkbox" id="voiceGuidance" ${state.voiceGuidance !== false ? "checked" : ""}> ${esc(t("Voice guidance"))}</label>
+    <label class="toggleRow"><input type="checkbox" id="gentle" ${state.gentleMode ? "checked" : ""}> ${esc(t("Gentle days"))}</label>
+    <label class="toggleRow"><input type="checkbox" id="voiceGuidance" ${state.voiceGuidance !== false ? "checked" : ""}> ${esc(t("Voice guidance"))}</label>
     <small>${esc(t("Calm spoken breathing cues, countdowns, and next stretches during hands-free sessions."))}</small>
     ${state.voiceGuidance !== false ? `<label>${esc(t("Voice language"))}<select id="voiceLang">${Object.entries({
         auto:t("Match app language"),en:t("English"),yue:t("Cantonese (廣東話)")
@@ -141,21 +178,24 @@ export function settingsView() {
       </div>
     </div>
     <div class="row">${btn(icon("Volume")+esc(t("Test voice")),"testVoice")}</div>` : ""}
-    <label><input type="checkbox" id="zenMusic" ${state.zenMusic !== false ? "checked" : ""}> ${esc(t("Calm background music"))}</label>
+    <label class="toggleRow"><input type="checkbox" id="zenMusic" ${state.zenMusic !== false ? "checked" : ""}> ${esc(t("Calm background music"))}</label>
     <small>${esc(t("Plays a soft ambient zen loop during hands-free sessions."))}</small>
     </section><section><h3>${esc(t("Lift"))}</h3><div class="two"><label>${esc(t("Weight unit"))}<select id="weightUnit">${options(["kgs","lbs"],units(),unitLabel)}</select></label>
     <label>${esc(t("Increment"))}<input inputmode="decimal" id="weightStep" value="${esc(state.weightStep || 2.5)}"></label></div>
     <div class="two"><label>${esc(t("Barbell Weight (kg)"))}<input inputmode="decimal" id="barKg" value="${esc(state.barKg ?? 20)}"></label>
       <label>${esc(t("Warmup Rest (s)"))}<input inputmode="numeric" id="warmupRest" value="${esc(state.warmupRest ?? 30)}"></label></div>
-    <label><input type="checkbox" id="alarmClock" ${state.alarmClock ? "checked" : ""}> ${esc(t("Alarm-Clock Rest Timer"))}</label>
+    <details><summary>${esc(t("Plate Inventory"))}</summary><small>${esc(t("Pairs available · 0 disables a plate"))}</small>
+      <div class="plateGrid" id="inventory">${inventory()}</div>${btn(esc(t("Reset to standard")),"resetPlates")}</details>
+    <label class="toggleRow"><input type="checkbox" id="alarmClock" ${state.alarmClock ? "checked" : ""}> ${esc(t("Alarm-Clock Rest Timer"))}</label>
     <small>${esc(t("Android uses alarm-clock mode when exact alarms are allowed."))}</small>
     </section><section><h3>${esc(t("Sport Packs"))}</h3>
-    <label><input type="checkbox" id="skiPack" aria-controls="skiOptions" ${state.sportPacks?.ski ? "checked" : ""}> ${esc(t("Ski Prep pack"))}</label>
+    <label class="toggleRow"><input type="checkbox" id="skiPack" aria-controls="skiOptions" ${state.sportPacks?.ski ? "checked" : ""}> ${esc(t("Ski Prep pack"))}</label>
     <div id="skiOptions">${skiOptions()}</div>
-    <label><input type="checkbox" id="racketPack" ${state.sportPacks?.racket ? "checked" : ""}> ${esc(t("Racket sports recovery"))}</label>
+    <label class="toggleRow"><input type="checkbox" id="racketPack" ${state.sportPacks?.racket ? "checked" : ""}> ${esc(t("Racket sports recovery"))}</label>
     </section><section><h3>${esc(t("Backup & Transfer"))}</h3>
     <small>${esc(t("All records stay on this device. Export a backup to save to iCloud Drive, Google Drive, or move to a new phone."))}</small>
     <div class="row wrap">${btn(esc(t("Export backup")),"exportBackup")}${btn(esc(t("Copy JSON")),"copyBackup")}${btn(esc(t("Restore backup")),"openRestore")}</div>
+    <div class="row wrap">${btn(esc(t("Export Lift CSV")),"exportBackup","csv")}${btn(esc(t("Import Lift CSV")),"openCsv")}</div>
     </section><section><h3>${esc(t("Updates"))}</h3><div id="updateBox">${updateSectionBody()}</div>
     </section><section>
     ${btn(esc(t("Credits"))+icon("ChevronRight"),"about","credits","listRow")}
@@ -165,6 +205,15 @@ export function settingsView() {
 
 export function changeSetting(e) {
   const {id,value,checked} = e.target;
+  if (e.target.dataset?.plate) {
+    const kg=e.target.dataset.plate;
+    if (!e.target.checkValidity()) return e.target.reportValidity();
+    return editPref("plateInventory",current=>({...(current ?? standardPlates),[kg]:+value}),kg).catch(error=>{
+      e.target.value=(state.plateInventory ?? standardPlates)[kg] ?? 0;
+      updatePlate(e.target);
+      effects.toast(t(error.message));
+    });
+  }
   if (id==="lang") {
     if (!SUPPORTED_LANGS.includes(value)) return;
     state.lang = value;
@@ -194,11 +243,14 @@ export function changeSetting(e) {
     state[id]=n; savePrefs(id); return;
   }
   if (id==="weightStep" || id==="weightUnit") {
-    if (id==="weightStep" && !(decimal(value)>0 && decimal(value)<=1000)) {
-      e.target.value = state.weightStep || 2.5;
-      return effects.toast(t("Enter a positive increment up to 1000"));
-    }
-    state[id] = id==="weightStep" ? decimal(value) : value;
+    if (id==="weightStep") {
+      const n = decimal(value);
+      if (!(n>0 && n<=1000 && Number.isFinite(n))) {
+        e.target.value = state.weightStep || 2.5;
+        return effects.toast(t("Enter a positive increment up to 1000"));
+      }
+      state[id] = n;
+    } else state[id] = value;
     savePrefs(id); effects.render(); return;
   }
   if (id==="skiPack" || id==="racketPack") {
@@ -243,6 +295,67 @@ export function changeSetting(e) {
 }
 document.addEventListener("change",changeSetting);
 export const settingsActions = {
+  async resetPlates() {
+    await editPref("plateInventory",()=>null);
+    const grid=$("#inventory");
+    if (grid) grid.innerHTML=inventory();
+  },
+  openCsv() {
+    effects.sheet(t("Import Lift CSV"),`<div class="formatStrip">${["GoodStretch","Strong","Hevy","FitNotes"].map(f=>`<span class="formatBadge">${f}</span>`).join("")}</div>
+      ${nativeBridge.isAndroid() ? "" : btn(esc(t("Choose .csv file")),"pickCsv","","csvDrop")}
+      <label>${esc(t("Paste CSV"))}<textarea id="csvText" class="codeArea" rows="4" spellcheck="false"></textarea></label>
+      <label>${esc(t("Default weight unit"))}<select id="csvUnit">${options(["kgs","lbs"],units(),unitLabel)}</select></label>
+      ${btn(esc(t("Preview import")),"previewCsv","","wide")}<div id="csvPreview" aria-live="polite"></div>`);
+    const box = $("#csvText");
+    box.oninput=()=>{ delete box.raw; box.placeholder=""; $("#csvPreview").innerHTML=""; };
+    $("#csvUnit").onchange=()=>{ $("#csvPreview").innerHTML=""; };
+  },
+  pickCsv() {
+    const box = $("#csvText"), input = document.createElement("input");
+    Object.assign(input,{type:"file",accept:".csv,text/csv"});
+    input.onchange=async ()=>{
+      const file = input.files[0];
+      if (!file) return;
+      if (file.size>MAX_CSV_BYTES) return effects.toast(t("CSV exceeds 5 MB"));
+      try {
+        box.raw=await file.text();
+        box.value="";
+        box.placeholder=file.name+" · "+Math.ceil(file.size/1024)+" KB";
+        if (box.isConnected) settingsActions.previewCsv();
+      } catch (e) { effects.toast(t(e.message)); }
+    };
+    input.click();
+  },
+  async previewCsv(confirm,button) {
+    if (importing) return;
+    const box=$("#csvText"), preview=$("#csvPreview");
+    let result;
+    try { result=parseImportCsv(box.raw ?? box.value,{unit:$("#csvUnit").value,existing:live.sets}); }
+    catch (e) { preview.innerHTML=`<p class="alert">${esc(t(e.message))}</p>`; return; }
+    const {format,sets,first,last}=result;
+    if (!confirm || !sets.length || preview.snapshot!==live.sets) {
+      preview.snapshot=live.sets;
+      const summary=[[t("Sets to import"),sets.length],[t("Exercise count"),result.exercises],
+        [t("Duplicates skipped"),result.duplicates],[t("Invalid rows skipped"),result.invalid]];
+      const stats=summary.map(([key,n],i)=>`<div class="csvStat${i===0 && sets.length>0 ? " accent" : ""}"><small>${esc(key)}</small> <b>${n}</b></div>`).join("");
+      preview.innerHTML=`<h3>${format}</h3><div class="csvStats">${stats}</div>`+
+        (sets.length ? `<p>${first} – ${last}</p><div class="sheetFoot">${btn(esc(t("Confirm import")),"previewCsv","yes","primary")}</div>` : "");
+      return;
+    }
+    importing=button.disabled=true;
+    try {
+      await importSets(sets,live.sets);
+    } catch (error) {
+      if (error.name==="AbortError" && $("#csvPreview")===preview) {
+        importing=false;
+        return settingsActions.previewCsv();
+      }
+      throw error;
+    } finally { importing=button.disabled=false; }
+    if ($("#csvPreview")===preview) closeSheet();
+    effects.render();
+    effects.toast(t("Imported {n} sets",{n:sets.length}));
+  },
   about(value) {
     navigation.about = value;
     effects.render();
@@ -305,33 +418,57 @@ export const settingsActions = {
   resetOta() {
     if (!nativeBridge.isAndroid() || !nativeBridge.resetOta()) effects.toast(t("No OTA bundle active"));
   },
-  async exportBackup() {
-    const json = serializeBackup(state, DATA.appVersion);
-    const filename = backupFilename(localDay());
+  async exportBackup(kind) {
+    const csv = kind==="csv", type=csv ? "text/csv" : "application/json";
+    const day = localDay();
+    const parts = csv ? exportLiftCsvParts(live.sets) : [serializeBackup(state, DATA.appVersion)];
+    const files = parts.map((content,i) => ({
+      content,
+      filename: csv
+        ? (parts.length > 1 ? `goodstretch-lift-${day}-part-${i+1}.csv` : `goodstretch-lift-${day}.csv`)
+        : backupFilename(day)
+    }));
+    const message = csv
+      ? (parts.length > 1 ? t("CSV exported in {n} parts",{n:parts.length}) : t("CSV exported"))
+      : t("Backup exported");
     if (nativeBridge.isAndroid()) {
-      nativeBridge.shareText(filename, json);
-      effects.toast(t("Backup exported"));
+      if (files.length === 1) {
+        if (nativeBridge.shareText(files[0].filename, files[0].content)) effects.toast(message);
+        else effects.sheet(t("Sharing failed. Copy the text below."),`<textarea readonly rows="5">${esc(files[0].content)}</textarea>`);
+        return;
+      }
+      csvExportParts = files;
+      effects.sheet(t("Export Lift CSV"),`<p>${esc(t("CSV export split into {n} parts to stay within the 5 MB limit.",{n:files.length}))}</p>`+
+        files.map((_,i) => btn(esc(t("Share part {i} of {n}",{i:i+1,n:files.length})),"shareCsvPart",i,"wide")).join(""));
       return;
     }
     try {
       if (typeof File === "function" && typeof navigator !== "undefined" && navigator.canShare) {
-        const file = new File([json], filename, { type: "application/json" });
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: "GoodStretch Backup" });
-          effects.toast(t("Backup exported"));
+        const shareFiles = files.map(f => new File([f.content], f.filename, { type }));
+        if (navigator.canShare({ files: shareFiles })) {
+          await navigator.share({ files: shareFiles, title: files[0].filename });
+          effects.toast(message);
           return;
         }
       }
     } catch (err) {
       if (err?.name === "AbortError") return;
     }
-    const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    effects.toast(t("Backup exported"));
+    for (const f of files) {
+      const url = URL.createObjectURL(new Blob([f.content], { type }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = f.filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    effects.toast(message);
+  },
+  shareCsvPart(index) {
+    const part = csvExportParts[Number(index)];
+    if (!part) return;
+    if (nativeBridge.shareText(part.filename, part.content)) effects.toast(t("CSV exported"));
+    else effects.sheet(t("Sharing failed. Copy the text below."),`<textarea readonly rows="5">${esc(part.content)}</textarea>`);
   },
   async copyBackup() {
     const json = serializeBackup(state, DATA.appVersion);
@@ -382,11 +519,13 @@ export const settingsActions = {
     const raw = $("#backupJson", dialog)?.value || "";
     const { state: next, counts } = parseBackup(raw, localDay());
     if (!next.safetyAck && validSafetyAck(state.safetyAck)) next.safetyAck = state.safetyAck;
+    const derived=buildLive(next);
     await persist(next, next, true);
     effects.pauseAuto?.();
-    for (const name of ["timer","rest"]) if (state[name]) nativeBridge.cancelTimer(slot(name),state[name].gen);
-    replaceState(next);
-    refreshRecords();
+    cancelNativeTimers(state);
+    replaceState(next,derived);
+    practice.missing=false;
+    clearReplayRounds();
     cancelTimers();
     practice.selection = practice.completed = null;
     closeSheet();
@@ -399,7 +538,7 @@ export const settingsActions = {
     const safetyAck = {version:1,mode,ts:Date.now()};
     if (!validSafetyAck(safetyAck)) return;
     // Onboarding takes the place of the first day's greeting.
-    const prefs = {safetyAck};
+    const prefs = {safetyAck,swipeSession:null};
     if (!validSafetyAck(state.safetyAck)) prefs.lastWelcomeDate = localDay();
     await save({prefs});
     Object.assign(state,prefs);

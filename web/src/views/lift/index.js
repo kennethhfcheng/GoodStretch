@@ -66,6 +66,7 @@ document.addEventListener("input",e => {
 });
 document.addEventListener("change",e => {
   const {id,value,dataset} = e.target;
+  if (id==="pinned") trackActions.pin().catch(error=>effects.toast(t(error.message)));
   if (id==="chartMetric") { lift.chartMetric=value; effects.render(); }
   if (id==="bodyMetric") { lift.chartMetric=value; bodySheet(); }
   if (id==="analysisFilter") { lift.analysisFilter=value; analysisSheet(); }
@@ -74,6 +75,7 @@ document.addEventListener("change",e => {
   if (dataset.copy!=null) for (const box of e.target.closest("fieldset").querySelectorAll("[name=copySet]")) box.checked = e.target.checked;
 });
 document.addEventListener("keydown",e => {
+  if (e.target.id==="pinned" && e.key==="Enter") e.target.blur();
   if (e.target.dataset.action==="point" && ["Enter"," "].includes(e.key)) {
     e.preventDefault(); liftActions.point(e.target.dataset.value,e.target);
   }

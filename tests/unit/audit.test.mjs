@@ -4,7 +4,7 @@ import { read } from "./_fixtures.mjs";
 import { client } from "./_harness.mjs";
 
 test("ISS-07 visible Undo stays inside the Body dialog across redraws and refreshes both tabs",async()=>{
-  assert.match(read("web/styles.css"),/dialog:has\(\[data-action="bodyTab"\]\) #toast\s*\{\s*position: static/);
+  assert.match(read("web/styles.css"),/dialog:has\(\[data-action="bodyTab"\]\) #toast\s*\{\s*position: sticky/);
   const toast = {hidden:true,style:{}};
   const dialog = {
     style:{},classList:{remove(){},toggle(){}},addEventListener(){},
@@ -56,13 +56,11 @@ test("ISS-23 bright action, teal and emerald text pass AA on cards, page and tin
     return sum+[.2126,.7152,.0722][i]*(c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
   },0);
   const [r,g,b,alpha] = css.match(/--teal-soft: rgba\(([^)]+)/)[1].split(",").map(Number);
-  const pill = rgb(css.match(/\.deltaPill\.up\s*\{\s*background: #([0-9a-f]{8});/i)[1]);
+  assert.match(css,/\.deltaPill\.up\s*\{\s*background: var\(--teal-soft\);\s*color: var\(--emerald\);/);
   for (const key of ["teal","action","emerald"]) {
     const [,hex] = css.match(new RegExp("--"+key+": #([0-9a-f]{6});","i"));
     for (const bg of [rgb("ffffff"),rgb("f4f6f9")]) {
-      const opacity = key==="emerald" ? pill[3]/255 : alpha;
-      const foreground = key==="emerald" ? pill : [r,g,b];
-      const tint = bg.map((n,i)=>Math.round(n*(1-opacity)+foreground[i]*opacity));
+      const tint = bg.map((n,i)=>Math.round(n*(1-alpha)+[r,g,b][i]*alpha));
       for (const surface of [bg,tint]) assert.ok((luminance(surface)+.05)/(luminance(rgb(hex))+.05)>=4.5,hex);
     }
   }

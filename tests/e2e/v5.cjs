@@ -57,12 +57,17 @@ async function exercise(browser,width,height,lang) {
     const doneBox = await el("done").boundingBox();
     assert.ok(doneBox.y + doneBox.height <= height, JSON.stringify({doneBox,height}));
     if (width <= 800) {
-      assert.equal(await page.locator("#tabs .tabLabel").first().evaluate(e => getComputedStyle(e).opacity), "0");
+      const tabHeights = () => page.locator("#tabs .tabLabel").evaluateAll(labels => labels.map(label =>
+        getComputedStyle(label).opacity === "1" && label.getBoundingClientRect().height > 0
+          ? label.closest("button").getBoundingClientRect().height : 0));
+      const heights = await tabHeights();
+      assert.equal(heights.length,5);
+      assert.ok(heights.every(h => h >= 44));
       await page.locator("#tabs button").first().hover();
-      await page.waitForFunction(() => getComputedStyle(document.querySelector("#tabs .tabLabel")).opacity === "1");
+      assert.deepEqual(await tabHeights(),heights);
       await screenshot("today-tabs-hover");
       await page.mouse.move(10, 10);
-      await page.waitForFunction(() => getComputedStyle(document.querySelector("#tabs .tabLabel")).opacity === "0");
+      assert.deepEqual(await tabHeights(),heights);
     }
     assert.equal(await el("extend").count(),0);
     await screenshot("today");

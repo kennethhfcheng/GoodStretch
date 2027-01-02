@@ -39,17 +39,18 @@ export function customSheet(ex) {
 
 export const routineActions = {
   custom() { customSheet(); },
-  async saveCustom(name) {
+  saveCustom(name) {
     guardLift();
     const exercise = name || $("#customName").value.trim(), rest = +$("#customRest").value;
     const increment = $("#customStep").value ? decimal($("#customStep").value) : null;
-    if (!name && (!exercise || liftLibrary().some(s => s.exercise.toLowerCase()===exercise.toLowerCase()))) throw Error(t("Choose a unique exercise name"));
+    if (["__proto__","constructor","prototype"].includes(exercise.trim()) ||
+        !name && (!exercise || liftLibrary().some(s => s.exercise.toLowerCase()===exercise.toLowerCase()))) throw Error(t("Choose a unique exercise name"));
     if (!Number.isInteger(rest) || rest<0 || rest>3600 || increment!=null && !(Number.isFinite(increment) && increment>0)) throw Error(t("Use 0–3600 seconds and a positive increment."));
     const tags = [...new Set([...liftTags(exercise),...Array.from(dialog.querySelectorAll("[name=tag]:checked"),x => x.value)])];
     const prior = name ? currentExercise() : {category:$("#customCategory").value,timed:$("#customType").value==="Cardio"};
-    await editPref("custom",list => [...list.filter(x => x.exercise.toLowerCase()!==exercise.toLowerCase()),
-      {...prior,exercise,tags,rest,increment}]);
-    return routineActions.addLift(exercise);
+    const entry = {...prior,exercise,tags,rest,increment};
+    return editPref("custom",(list = []) => [...list.filter(x => x.exercise.toLowerCase()!==exercise.toLowerCase()),entry])
+      .then(() => routineActions.addLift(exercise));
   },
   addLift(name) { guardLift(); return queueNames([name],name); },
   liftMenu() {
@@ -81,7 +82,7 @@ export const routineActions = {
   },
   async confirmDeleteRoutine(id) {
     if (!id) return;
-    await editPref("routines",list => list.filter(r => r?.id!==id));
+    await editPref("routines",(list = []) => list.filter(r => r?.id!==id));
     routineActions.routines();
   },
   template(i) {

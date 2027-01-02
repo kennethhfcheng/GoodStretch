@@ -51,6 +51,16 @@ test("ISS-01 legacy dirty snapshots add unknown library rows only, even after a 
   }
 });
 
+test("ISS-01 untracked legacy rows never duplicate an ID-less primary routine with the same name",async()=>{
+  const storage = recoveryStorage();
+  const primary = {name:"Upper",names:["Row"]};
+  const stale = {id:"old",name:" UPPER ",names:["Press"]};
+  storage.setItem("goodstretch_v4_fallback",JSON.stringify({...store.migrateV2(),fallbackDirty:true,routines:[stale]}));
+  const indexedDB = memoryIDB({...store.migrateV2(),routines:[primary]});
+  const db = await client({storage,indexedDB}).openDatabase();
+  assert.deepEqual((await db.read()).routines,[primary]);
+});
+
 test("ISS-01 an unseeded offline routine updates a matching primary name and keeps its ID",async()=>{
   const storage = recoveryStorage();
   const upper = {id:"primary",name:" UPPER ",names:["Press"]};

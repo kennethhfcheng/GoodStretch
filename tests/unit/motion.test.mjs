@@ -49,6 +49,8 @@ test("motion shell loads the player before UI and excludes obsolete image assets
   assert.ok(Buffer.byteLength(html)<300000);
   const sw=read("dist/sw.js");
   const shell=JSON.parse(sw.match(/const ASSETS = (\[[\s\S]+?\]);/)[1]);
+  const style=html.match(/<link rel="stylesheet" href="(styles\.css\?v=[a-f\d]{12})">/)[1];
+  assert.ok(shell.includes(style) && read("dist/styles.css").includes(".stageWrap"));
   assert.ok(["player.js","manifest.json","LICENSES.txt"].every(name=>shell.includes("motion/"+name)));
   assert.doesNotMatch(sw,/animator\.js|prescriptions\.json|gifs/);
 });

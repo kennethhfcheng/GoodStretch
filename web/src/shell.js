@@ -4,25 +4,27 @@ import { clearDeepLink, parseDeepLink } from "./core/deeplink.js";
 import { $, btn, dialog, esc, icon } from "./core/dom.js";
 import { applyLang, t } from "./core/i18n.js";
 import { uid, validSafetyAck } from "./core/model.js";
-import { localDay, offsetDay, planToday } from "./core/rules.js";
-import { activeSession, canChooseSessions, motion } from "./core/session.js";
-import { context, enqueueWrite, loadStore, refreshRecords, savePrefs } from "./core/store.js";
+import { flexionSensitive, localDay, offsetDay, planToday } from "./core/rules.js";
+import { activeSession, canChooseSessions, clearReplayRounds, motion, reconcileRoutine } from "./core/session.js";
+import { context, enqueueWrite, loadStore, refreshRecords, savePrefs, sharedPrefs } from "./core/store.js";
 import { voice } from "./io/voice.js";
 import { nativeBridge } from "./io/native.js";
-import { closeSheet, dismissSheet, sheet, sheetActions } from "./ui/sheets.js";
+import { closeSheet, dismissSheet, sheet, sheetActions, swipeClosedAt } from "./ui/sheets.js";
+import { swipeBuilder } from "./ui/swipe-builder.js";
 import { showWelcome, welcomeActions } from "./ui/welcome.js";
 import {
-  clearVideo, mountLocalMode, mountStages, pauseEmbeds, refreshFigure,
-  selectFigure, stageActions
+  clearVideo, mountLocalMode, pauseEmbeds, refreshFigure,
+  renderMain, selectFigure, stageActions
 } from "./ui/stage.js";
-import { cancelTimer, cancelTimers, reconcileTimerSession, slot, tickTimers } from "./ui/timers.js";
+import { cancelNativeTimers, cancelTimer, cancelTimers, reconcileTimerSession, tickTimers } from "./ui/timers.js";
 import { liftActions, liftView } from "./views/lift/index.js";
 import { lift, openLift } from "./views/lift/state.js";
 import { movesActions, movesView } from "./views/moves.js";
 import { progressActions, progressView, scrollGrid } from "./views/progress.js";
-import { autoActions, pauseAuto, reconcileAuto, stopAuto, syncAuto, syncMusic } from "./ui/auto-session.js";
+import { autoActions, cancelAutoLaunch, pauseAuto, pendingOrder, reconcileAuto, stopAuto, syncAuto, syncMusic } from "./ui/auto-session.js";
 import { safetySheet, settingsActions, settingsView } from "./views/settings.js";
 import { jumpMove, todayActions, todayView } from "./views/today.js";
+import { routineLink, stretchActions } from "./views/stretch.js";
 
 let toastTimer, undo, browserHintDismissed = false, installHintDismissed = false, deferredInstallPrompt = null;
 const browserHintKey = "goodstretch_hide_browser_hint";
@@ -82,6 +84,8 @@ window.addEventListener("appinstalled",() => {
 });
 const views = {Today:todayView,Lift:liftView,Progress:progressView,Moves:movesView,Settings:settingsView};
 const actions = {
+  ...stretchActions,
+  swipeBuilder,
   ...autoActions,...stageActions,...sheetActions,...welcomeActions,...todayActions,...liftActions,...progressActions,...movesActions,...settingsActions,
   close:closeSheet,
   dismissBrowserHint() {
@@ -113,8 +117,14 @@ const actions = {
     navigation.about = null;
     lift.exercise = lift.editingSet = null;
     motion?.dispose();
+    const changed = navigation.page !== name;
     navigation.page = name;
     effects.render();
+    const view = changed && $("main > *");
+    if (view && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      view.classList.add("viewEnter");
+      view.addEventListener("animationend",()=>view.classList.remove("viewEnter"),{once:true});
+    }
     window.scrollTo(0,0);
   },
   theme(value) {
@@ -139,11 +149,11 @@ function applyTheme() {
 
 function render() {
   selectFigure();
-  clearVideo($("main"));
   applyLang();
   applyTheme();
   renderBrowserHint();
   if (!validSafetyAck(state.safetyAck)) {
+    clearVideo($("main"));
     $("main").innerHTML = "";
     if (!dialog.open || !$("#understandSafety")) safetySheet();
     return;
@@ -155,25 +165,26 @@ function render() {
     cancelTimers();
     stopAuto();
     lift.exercise = lift.editingSet = null;
-  } else {
-    reconcileTimerSession();
-  }
+  } else reconcileTimerSession();
   reconcileAuto();
   document.body.classList.toggle("autoMode",!!practice.auto);
-  $("main").innerHTML = views[navigation.page]();
-  mountStages($("main"));
+  renderMain($("main"),views[navigation.page]());
+  const strip = $(".segments");
+  if (strip && strip.scrollWidth>strip.clientWidth) {
+    const current = $(".current",strip);
+    if (current) strip.scrollLeft = current.offsetLeft+(current.offsetWidth-strip.clientWidth)/2;
+  }
   if (navigation.page === "Progress") scrollGrid();
   tickTimers();
   syncAuto();
   warmRoutine();
+  if (location.hash) queueMicrotask(routineLink);
 }
 
 function warmRoutine() {
   if (!navigator.serviceWorker?.controller || !validSafetyAck(state.safetyAck)) return;
   const session = activeSession();
-  const moves = session.moves || [];
-  const ids = moves.map((_,i) => (i + session.index) % moves.length)
-    .filter(i => !session.checked[i]).map(i => moves[i].id);
+  const ids = pendingOrder(session).map(i => session.moves[i].id).filter(id=>!id.startsWith("custom:"));
   voice.warm(ids,state.zenMusic !== false);
 }
 
@@ -201,6 +212,7 @@ function toast(msg,callback) {
 
 function rollover() {
   if (state.lastDate === localDay()) return;
+  clearReplayRounds();
   if (!lift.exercise && lift.date === state.lastDate && !dialog.open) lift.date = localDay();
   if (state.workoutClock && !state.workoutClock.end) {
     const w = state.workoutClock;
@@ -208,20 +220,25 @@ function rollover() {
     savePrefs("workoutClock");
   }
   stopAuto();
+  practice.missing=false;
   practice.completed = null;
   state.lastDate = localDay();
   refreshRecords();
   cancelTimer("timer");
   state.positions = {};
+  state.swipeSession = null;
+  if (dialog.open && $(".swipeBuilder",dialog)) closeSheet();
   practice.selection = null;
   navigation.selectedDate = localDay();
-  savePrefs("lastDate","positions");
+  savePrefs("lastDate","positions","swipeSession");
   effects.render();
 }
+const SWIPE_NAV_GUARD = 500;
 document.addEventListener("click",async e => {
   const b = e.target.closest("[data-action]");
   if (!validSafetyAck(state?.safetyAck) && !["setMode","welcomeLang","dismissBrowserHint","dismissInstallHint","installPwa"].includes(b?.dataset.action)) return;
   if (!b || b.disabled || !Object.hasOwn(actions,b.dataset.action)) return;
+  if (b.dataset.action==="nav" && (e.detail || e.pointerType==="touch") && b.closest("#tabs") && performance.now()-swipeClosedAt<SWIPE_NAV_GUARD) return;
   try { await actions[b.dataset.action](b.dataset.value,b); }
   catch (err) { if (err.name !== "AbortError") toast(t(err.message)); }
 });
@@ -234,7 +251,7 @@ document.addEventListener("keydown",e => {
   const key = e.key.toLowerCase();
   if (key === "arrowright" || key === "arrowleft") jumpMove(key === "arrowright" ? 1 : -1);
   if (key === " " && !e.target.matches("button")) { e.preventDefault(); $("#timer").click(); }
-  if (key === "c" && !e.repeat) actions.done().catch(err => toast(t(err.message)));
+  if (key === "c" && !e.repeat) actions.done($('[data-action="done"]')?.dataset.value).catch(err => toast(t(err.message)));
 });
 const tabKey = "goodstretch_v4";
 let channel;
@@ -251,23 +268,42 @@ export async function refreshDurable() {
   const restored = (saved.restoreGen ?? 0) !== state.restoreGen;
   const modeChanged = state.safetyAck?.mode !== saved.safetyAck?.mode;
   const priorPlan = planToday(context())[0];
+  const priorFlexion = flexionSensitive(context());
   // Unrelated changes must not take over this tab's countdowns or unsaved inputs.
   if (!restored) {
     for (const key of ["rest","timer","drafts"]) saved[key] = state[key];
   }
   const previous = state;
+  const changedJSON = key => JSON.stringify(previous[key])!==JSON.stringify(saved[key]);
+  const newDay = previous.lastDate && saved.lastDate && previous.lastDate!==saved.lastDate;
+  if (newDay) {
+    clearReplayRounds();
+    practice.completed = practice.selection = null;
+    stopAuto();
+    cancelTimer("timer");
+    saved.timer = null;
+    if (dialog.open && $(".swipeBuilder",dialog)) closeSheet();
+  }
+  const sessions = new Set(previous.events.filter(e=>e.k==="session").map(e=>e.id));
+  if (newDay || changedJSON("swipeSession") ||
+      saved.events.some(e=>e.k==="session" && !sessions.has(e.id))) hideToast();
   replaceState(saved);
   refreshRecords();
   if (dialog.open && $("#dailyWelcome") && state.lastWelcomeDate===localDay()) closeSheet();
   if (previous.figure!==saved.figure) refreshFigure();
   const plan = planToday(context())[0], locked = plan.id === "safety";
+  const removed = reconcileRoutine();
   const resetGuidance = modeChanged || !!priorPlan.caution !== !!plan.caution ||
     (priorPlan.id !== plan.id && (!priorPlan.src || !plan.src));
+  let swipeCleared = false;
   if (restored || locked || resetGuidance) {
+    if (restored) practice.missing=false;
+    if (locked || resetGuidance) state.swipeSession = null;
     stopAuto();
     practice.completed = null;
     if (restored) {
-      for (const name of ["timer","rest"]) if (previous[name]) nativeBridge.cancelTimer(slot(name),previous[name].gen);
+      clearReplayRounds();
+      cancelNativeTimers(previous);
       hideToast();
     }
     if (restored || locked) cancelTimers();
@@ -275,9 +311,15 @@ export async function refreshDurable() {
     closeSheet();
     lift.exercise = lift.editingSet = practice.selection = null;
   } else {
+    // A different routine in another tab must not take over local playback.
+    if (practice.selection==="swipe") {
+      swipeCleared = saved.swipeSession===null;
+      if (swipeCleared) practice.selection = null;
+      else state.swipeSession = previous.swipeSession;
+    }
     reconcileTimerSession();
     if (dialog.open && $('[data-action="template"]',dialog) &&
-        JSON.stringify(previous.routines)!==JSON.stringify(saved.routines)) {
+        changedJSON("routines")) {
       const input = $("#routineName",dialog), name = input?.value;
       const focused = input && document.activeElement === input;
       liftActions.routines();
@@ -285,19 +327,21 @@ export async function refreshDurable() {
       if (next && name) next.value = name;
       if (focused) next?.focus();
     }
+    if (dialog.open && $(".swipeBuilder",dialog) && priorFlexion !== flexionSensitive(context())) closeSheet();
   }
   const musicChanged = previous.zenMusic!==saved.zenMusic;
   if (musicChanged) syncMusic();
-  if (previous.voiceGuidance!==saved.voiceGuidance || previous.voiceLang!==saved.voiceLang ||
-      previous.voiceGender!==saved.voiceGender || previous.lang!==saved.lang) voice.stop();
-  const changed = musicChanged || previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
-    JSON.stringify(previous.custom)!==JSON.stringify(saved.custom) ||
+  const voiceChanged = ["voiceGuidance","voiceLang","voiceGender","lang"].some(key=>previous[key]!==saved[key]);
+  const prefsChanged = sharedPrefs.some(changedJSON);
+  if (prefsChanged && dialog.open && $('[data-action="buildStretch"]',dialog)) sheetActions.sessions();
+  if (voiceChanged) voice.stop();
+  const changed = newDay || prefsChanged || swipeCleared || musicChanged || voiceChanged || previous.sensitivity!==saved.sensitivity ||
+    previous.events.length!==saved.events.length || previous.sets.length!==saved.sets.length ||
     previous.sportPacks?.ski!==saved.sportPacks?.ski || previous.sportPacks?.racket!==saved.sportPacks?.racket ||
-    previous.theme!==saved.theme || previous.lang!==saved.lang || previous.voiceGuidance!==saved.voiceGuidance || previous.voiceLang!==saved.voiceLang || previous.voiceGender!==saved.voiceGender || previous.limitDecision?.choice!==saved.limitDecision?.choice ||
-    JSON.stringify(previous.safetyReport)!==JSON.stringify(saved.safetyReport);
+    previous.theme!==saved.theme || previous.limitDecision?.choice!==saved.limitDecision?.choice || changedJSON("safetyReport");
   if (previous.lang!==saved.lang) applyLang();
   if (previous.theme!==saved.theme) applyTheme();
-  if (restored || resetGuidance || locked || changed && !lift.editingSet && !document.activeElement?.matches("input,textarea,select")) effects.render();
+  if (removed || restored || resetGuidance || locked || changed && !lift.editingSet && !document.activeElement?.matches("input,textarea,select")) effects.render();
 }
 
 function watchTabs() {
@@ -313,29 +357,6 @@ function watchTabs() {
   });
 }
 
-let tabRevealTimer;
-function setTabsActive(on,delay = 0) {
-  clearTimeout(tabRevealTimer);
-  const el = $("#tabs");
-  if (!el) return;
-  if (on) el.classList.add("tabsActive");
-  else if (delay) tabRevealTimer = setTimeout(() => el.classList.remove("tabsActive"),delay);
-  else el.classList.remove("tabsActive");
-}
-document.addEventListener("touchstart",e => {
-  if (e.target.closest("#tabs")) setTabsActive(true);
-  else setTabsActive(false);
-},{passive:true});
-document.addEventListener("touchend",e => {
-  if (e.target.closest("#tabs")) setTabsActive(false,450);
-},{passive:true});
-document.addEventListener("touchcancel",() => setTabsActive(false),{passive:true});
-document.addEventListener("pointerover",e => {
-  if (e.pointerType !== "touch" && e.target.closest("#tabs")) setTabsActive(true);
-});
-document.addEventListener("pointerout",e => {
-  if (e.pointerType !== "touch" && e.target.closest("#tabs") && !e.relatedTarget?.closest?.("#tabs")) setTabsActive(false);
-});
 function syncKbOpen() {
   const focused = !!document.activeElement?.matches("input:not([type=checkbox],[type=radio]),textarea,select");
   const vh = window.visualViewport?.height || window.innerHeight;
@@ -364,7 +385,13 @@ export function prepareDeepLink(search = location?.search || "", hash = location
     : null;
   if (location.protocol !== "file:") {
     try {
-      window.history.replaceState(window.history.state,"",clearDeepLink(new URL(location.href)).href);
+      const url = new URL(location.href);
+      // Shared routines use the same fragment key as catalog shortcuts.
+      // Leave their opaque payload for routineLink after the welcome check.
+      const shared = /^#routine=[\w-]+$/.test(url.hash) && !parseDeepLink("",url.hash)?.routine;
+      clearDeepLink(url);
+      if (shared) url.hash = location.hash;
+      window.history.replaceState(window.history.state,"",url.href);
     } catch {} // Some embedded browsers disallow history changes.
   }
   return intent;
@@ -412,7 +439,10 @@ export async function boot() {
   const deepLinkApplied = applyPendingDeepLink();
   if (!deepLinkApplied) effects.render();
   bootStage = "welcome";
+  window.addEventListener("hashchange",routineLink);
+  dialog.addEventListener("close",routineLink);
   if (!(deepLinkApplied && (linkIntent?.routine || linkIntent?.move))) showWelcome();
+  routineLink();
   bootStage = "ready";
   nativeBridge.confirmAppReady();
   matchMedia("(prefers-color-scheme:dark)").addEventListener("change",applyTheme);
@@ -423,8 +453,8 @@ export async function boot() {
   }
 }
 window.__goodstretchHandleBack = () => {
-  const activeVid = $(".stageWrap[data-view=video]",dialog.open ? dialog : document);
-  if (activeVid) { mountLocalMode(activeVid); return true; }
+  const activeVid = $(".stageWrap[data-view=video]",dialog.open ? dialog : $("main"));
+  if (activeVid && !practice.auto) { mountLocalMode(activeVid); return true; }
   if (dialog.open) { dismissSheet(); return true; }
   if (navigation.about) { actions.nav("Settings"); return true; }
   if (practice.auto) { actions.exitAuto(); return true; }
@@ -434,6 +464,7 @@ window.__goodstretchHandleBack = () => {
 };
 
 Object.assign(effects, {
-  render, toast, showStorageWarning, sheet, pauseAuto, navigate: actions.nav,
+  cancelGuidance() { stopAuto(); cancelTimer("timer"); },
+  render, toast, hideToast, showStorageWarning, sheet, pauseAuto, cancelAutoLaunch, navigate: actions.nav,
   refreshDurable, notifyTabs, rollover, applyPendingDeepLink
 });

@@ -1,7 +1,7 @@
 import { effects, navigation, practice, state } from "../core/context.js";
 import { DATA } from "../core/data.js";
-import { $, btn, copy, esc, icon } from "../core/dom.js";
-import { exField, exName, rxLabel, t, tKey } from "../core/i18n.js";
+import { $, btn, copy, dialog, esc, icon } from "../core/dom.js";
+import { exName, rxLabel, t, tKey } from "../core/i18n.js";
 import { validSafetyAck } from "../core/model.js";
 import { prescription } from "../core/prescription.js";
 import { localDay } from "../core/rules.js";
@@ -10,7 +10,7 @@ import { save, savePrefs } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
 import { audio } from "../io/audio.js";
 import { autoMoveCueKeys, guideBreath, restCueKey, setCueKeys, voice, voicePhrase } from "../io/voice.js";
-import { stage } from "./stage.js";
+import { canEmbed, pauseEmbeds, stage, videoSpec } from "./stage.js";
 import { cancelTimer, enableSound, playChime } from "./timers.js";
 
 export function nextPhase({phase,set,side},p) {
@@ -19,7 +19,7 @@ export function nextPhase({phase,set,side},p) {
   if (phase==="switch") return active(set,"R");
   if (phase==="rest") return active(set+1);
   if (p.bilateral && side==="L") return {phase:"switch",set,side:"R",seconds:7};
-  if (set<p.sets) return {phase:"rest",set,side:"L",seconds:p.restSec};
+  if (set<p.sets) return p.restSec ? {phase:"rest",set,side:"L",seconds:p.restSec} : active(set+1);
   return {phase:"log"};
 }
 
@@ -29,8 +29,10 @@ function cue(done=false) {
   nativeBridge.haptic(done ? "done" : "tick");
 }
 
+export function cancelAutoLaunch() { launch++; }
+
 export function stopAuto() {
-  launch++;
+  cancelAutoLaunch();
   clearTimeout(pulse);
   ending = null;
   voice.stop();
@@ -40,6 +42,7 @@ export function stopAuto() {
 
 function clearAuto() {
   if (!practice.auto) return;
+  if (practice.auto.youtube) pauseEmbeds();
   practice.auto = null;
   practice.activeSide = "L";
 }
@@ -60,6 +63,7 @@ export function playCompletion() {
 function enter(a,step,keys,delay) {
   const now = Date.now();
   voice.stop();
+  if (a.youtube) keys=null;
   const form = step.phase==="active" && [keys].flat().find(key => key?.startsWith("form_"));
   const text = form ? voicePhrase(form) : "";
   if (a.rotation) a.rotation.direction = undefined;
@@ -102,7 +106,17 @@ function pauseForSetup(a) {
 }
 
 function activeKeys(a) {
+  if (!DATA.exercises[a.code]) return a.bilateral ? "begin_left" : "begin";
   return autoMoveCueKeys({phase:"active",moveId:a.code,variant:a.variant,bilateral:a.bilateral});
+}
+
+function youtube(s,move=s.move) {
+  // The offline fallback must also keep counting without waiting for voice.
+  return s.card.useYoutubeInAuto===true && !!(move.video || videoSpec(move.id,move===s.move ? s.variant : move.variant));
+}
+function prepare(s,order,cursor) {
+  const move=s.moves[order[cursor]], next=s.moves[order[cursor+1]]?.id;
+  if (DATA.exercises[move.id]) return voice.prepare(move.id,DATA.exercises[next] ? next : undefined);
 }
 
 function moveTo(a,cursor,preview=true,delay=0) {
@@ -111,6 +125,7 @@ function moveTo(a,cursor,preview=true,delay=0) {
     effects.render();
     return;
   }
+  if (a.youtube && a.cursor!==cursor) pauseEmbeds();
   a.cursor = cursor;
   a.index = a.order[cursor];
   const s = activeSession();
@@ -120,12 +135,13 @@ function moveTo(a,cursor,preview=true,delay=0) {
   const p = prescription(s.move);
   const phase = preview ? "ready" : "active";
   a.bilateral = p.bilateral;
-  voice.prepare(a.code,s.moves[a.order[cursor+1]]?.id);
-  const keys = preview ? autoMoveCueKeys({
+  a.youtube = !a.local && youtube(s);
+  if (!a.youtube) prepare(s,a.order,cursor);
+  const keys = a.youtube || preview && !DATA.exercises[a.code] ? null : preview ? autoMoveCueKeys({
     phase, moveId:a.code, variant:a.variant, cursor, total:a.order.length
   }) : activeKeys(a);
   let seconds = preview ? 15 : p.activeSec;
-  if (preview && keys.length >= 2 && state.voiceGuidance !== false) {
+  if (preview && keys?.length >= 2 && state.voiceGuidance !== false) {
     const duration = voice.cueDuration(keys[0]) + .46 + voice.cueDuration(keys[1]);
     // Some Cantonese pairs exceed even 17 s. Include the chime and the
     // same setup margin that the decoder checks before admitting a prefix.
@@ -145,6 +161,29 @@ export function reconcileAuto() {
   if (!valid(a,s) || a.code!==s.move.id || a.variant!==s.variant) stopAuto();
 }
 
+// The next exercise can become ineligible before a sibling notification arrives.
+// Keep the old cursor until the transaction succeeds, including Skip and Prev.
+async function guardKneeHug(a,s,enterMove) {
+  a.saving = true;
+  try {
+    await save({training:true,guided:s.gentle ? "shorter" : "standard",e03:true});
+    if (practice.auto===a) enterMove();
+  } catch (error) {
+    if (practice.auto!==a) return;
+    autoActions.exitAuto();
+    if (error.name!=="AbortError") effects.toast(t(error.message));
+  } finally {
+    a.saving = false;
+    if (practice.auto===a) syncAuto();
+  }
+}
+
+function changeMove(a,cursor,preview=true,delay=0) {
+  const s = activeSession();
+  const go = () => moveTo(a,cursor,preview,delay);
+  return s.moves?.[a.order[cursor]]?.id==="E03" ? guardKneeHug(a,s,go) : go();
+}
+
 async function advance(a) {
   const s = activeSession();
   if (!valid(a,s) || s.move.id!==a.code || s.variant!==a.variant) return autoActions.exitAuto();
@@ -152,14 +191,13 @@ async function advance(a) {
   const prevPhase = a.phase;
   const next = nextPhase(a,p);
   if (next.phase!=="log") {
-    cue();
     const keys = next.phase==="switch" ? "switch_sides" :
       prevPhase==="switch" ? "switch_right" :
       next.phase==="rest" ? restCueKey(next.seconds) :
       prevPhase==="ready" ? activeKeys(a) :
-      prevPhase==="rest" ? setCueKeys(next.set,p.sets,p.bilateral,s.move.id) : null;
-    enter(a,next,keys,.35);
-    return;
+      next.set>a.set ? setCueKeys(next.set,p.sets,p.bilateral,s.move.id) : null;
+    const go = () => { cue(); enter(a,next,keys,.35); };
+    return next.phase==="active" && a.code==="E03" ? guardKneeHug(a,s,go) : go();
   }
   a.saving = true;
   try {
@@ -174,7 +212,7 @@ async function advance(a) {
       effects.render();
       return;
     }
-    moveTo(a,a.cursor+1,true,.5);
+    await changeMove(a,a.cursor+1,true,.5);
   } catch (error) {
     if (practice.auto!==a) return;
     autoActions.exitAuto();
@@ -201,7 +239,7 @@ function tick() {
   const breath = a.paused ? t("Paused") : a.phase==="active" ? (elapsed%10<4 ? t("Inhale") : t("Exhale")) : "";
   const caption = $("#autoBreath");
   if (caption.textContent!==breath) caption.textContent=breath;
-  if (!a.paused && a.phase==="active") {
+  if (!a.paused && !a.youtube && a.phase==="active") {
     guideBreath(a,a.seconds,a.deadline,elapsed,now);
   }
   if (!a.paused) pulse=setTimeout(tick,Math.min(ms,100));
@@ -209,7 +247,7 @@ function tick() {
 
 export function syncMusic() {
   if (ending && !document.hidden && state.zenMusic !== false) return;
-  audio.setMusic(!!practice.auto && !practice.auto.paused && !document.hidden && state.zenMusic !== false);
+  audio.setMusic(!!practice.auto && !practice.auto.youtube && !practice.auto.paused && !document.hidden && state.zenMusic !== false);
 }
 
 export function syncAuto() {
@@ -220,6 +258,7 @@ export function syncAuto() {
 }
 
 export function pauseAuto() {
+  if (practice.auto?.youtube) pauseEmbeds();
   launch++;
   ending = null;
   audio.setMusic(false);
@@ -244,6 +283,15 @@ export function pauseAuto() {
 }
 document.addEventListener("visibilitychange",()=>{ if (document.hidden) pauseAuto(); });
 window.addEventListener("pagehide",pauseAuto);
+window.addEventListener("offline",()=>{
+  const a=practice.auto;
+  if (!a?.youtube) return;
+  effects.render();
+});
+
+export function pendingOrder({moves=[],index,checked}) {
+  return moves.map((_,i)=>(i+index)%moves.length).filter(i=>!checked[i]);
+}
 
 export const autoActions = {
   async startAuto() {
@@ -254,22 +302,26 @@ export const autoActions = {
     const token = ++launch;
     voice.unlock();
     cancelTimer("timer");
-    const order = s.moves.map((_,i)=>(i+s.index)%s.moves.length).filter(i=>!s.checked[i]);
+    const order = pendingOrder(s);
     if (!order.length) return;
-    const prepared = voice.prepare(s.moves[order[0]].id,s.moves[order[1]]?.id);
-    if (state.zenMusic !== false) audio.prepareMusic();
-    const selection = [state.voiceLang,state.voiceGender,state.lang,state.figure].join();
-    await save({training:true,guided:s.gentle ? "shorter" : "standard"});
+    const video = youtube(s,s.moves[order[0]]);
+    const prepared = video ? undefined : prepare(s,order,0);
+    if (!video && state.zenMusic !== false) audio.prepareMusic();
+    const options = () => [state.voiceLang,state.voiceGender,state.lang,state.figure].join();
+    const selection = options();
     let timeout;
     try {
       await Promise.race([prepared,new Promise(resolve => { timeout = setTimeout(resolve,3000); })]);
     } finally { clearTimeout(timeout); }
+    if (token!==launch || dialog.open) return;
+    await save({training:true,guided:s.gentle ? "shorter" : "standard",e03:order.some(i=>s.moves[i].id==="E03")});
     const current = activeSession();
-    if (token !== launch || current.index !== s.index || current.variant !== s.variant ||
-        current.move?.id !== s.move.id || selection !== [state.voiceLang,state.voiceGender,state.lang,state.figure].join()) return;
+    if (dialog.open || token !== launch || current.index !== s.index || current.variant !== s.variant ||
+        current.move?.id !== s.move.id || selection !== options()) return;
     if (practice.auto || document.hidden || current.key!==s.key || navigation.page!=="Today" ||
         current.moves.length!==s.moves.length || current.moves.some((move,i) =>
           move.id!==s.moves[i].id || current.checked[i]!==s.checked[i])) return;
+    cancelTimer("timer");
     const a = practice.auto = {date:localDay(),key:s.key,order,paused:false};
     moveTo(a,0,true);
     window.scrollTo(0,0);
@@ -288,12 +340,22 @@ export const autoActions = {
     }
     a.deadline=now+a.remaining;
     a.paused=false;
+    if (a.youtube) pauseEmbeds(null,true);
     a.setupFailed=false;
     if (a.pendingCue) {
       a.opening = a.pendingCue;
       playOpening(a,now,0);
       a.pendingCue = null;
     }
+    effects.render();
+  },
+  localAuto() {
+    const a=practice.auto;
+    if (!a?.youtube) return;
+    pauseEmbeds();
+    a.local=true;
+    a.youtube=false;
+    prepare(activeSession(),a.order,a.cursor);
     effects.render();
   },
   toggleMusic() {
@@ -311,7 +373,7 @@ export const autoActions = {
     }
     else {
       voice.unlock();
-      if (practice.auto) voice.prepare(practice.auto.code);
+      if (DATA.exercises[practice.auto?.code]) voice.prepare(practice.auto.code);
     }
     savePrefs("voiceGuidance");
     effects.render();
@@ -319,13 +381,12 @@ export const autoActions = {
   skipAuto() {
     const a = practice.auto;
     if (a && !a.saving) {
-      if (a.phase==="ready") moveTo(a,a.cursor,false);
-      else moveTo(a,a.cursor+1);
+      return a.phase==="ready" ? changeMove(a,a.cursor,false) : changeMove(a,a.cursor+1);
     }
   },
   prevAuto() {
     const a = practice.auto;
-    if (a && !a.saving) moveTo(a,Math.max(0,a.cursor-1),true);
+    if (a && !a.saving) return changeMove(a,Math.max(0,a.cursor-1),true);
   },
   exitAuto() { stopAuto(); effects.render(); }
 };
@@ -340,8 +401,8 @@ export function autoView(s) {
   return `<div class="autoView" data-phase="${a.phase}" data-paused="${a.paused}">
     <div class="autoHeading" aria-live="polite"><small>${a.setupFailed ? esc(t("Voice unavailable. Resume to retry or turn voice off.")) :
       a.phase==="ready" ? esc(t("Next up · 15s").replace("15",a.seconds)) : esc(t("Auto"))+" · "+(s.index+1)+" / "+s.moves.length}</small>
-    <h2>${esc(exName(s.move.id))}</h2></div>
-    ${stage(s.move.id,s.variant,"auto",side,s.move.hold)}
+    <h2>${esc(s.move.name || exName(s.move.id))}</h2></div>
+    ${stage(s.move.id,s.variant,"auto",side,s.move.hold,false,s.move)}
     ${motion?.has(s.move.id,s.variant) ? "" : `<small>${copy(rxLabel(s.move.rx))}</small>`}
     <div class="autoDial" style="--elapsed:-${Math.max(0,elapsed)}ms">
       <svg viewBox="0 0 240 240" aria-hidden="true"><circle class="autoAura" cx="120" cy="120" r="114"/>
@@ -353,8 +414,9 @@ export function autoView(s) {
       ${btn(icon(a.paused ? "Play" : "Pause")+esc(a.paused ? t("Resume") : t("Pause")),"pauseAuto","","primary")}
       ${btn(esc(t("Skip")),"skipAuto","","")}</div>
     <div class="autoFooter">
-      ${btn(icon(state.voiceGuidance !== false ? "Volume" : "VolumeOff")+esc(t(state.voiceGuidance !== false ? "Voice on" : "Voice off")),"toggleVoice","","autoVoice",`aria-pressed="${state.voiceGuidance !== false}"`)}
-      ${btn(icon("Music")+esc(state.zenMusic !== false ? t("Music on") : t("Music off")),"toggleMusic","","autoVoice",`aria-pressed="${state.zenMusic !== false}"`)}
+      ${a.youtube ? btn(esc(canEmbed() ? t("YouTube audio · Use local") : t("Use local guidance")),"localAuto","","autoVoice") :
+        btn(icon(state.voiceGuidance !== false ? "Volume" : "VolumeOff")+esc(t(state.voiceGuidance !== false ? "Voice on" : "Voice off")),"toggleVoice","","autoVoice",`aria-pressed="${state.voiceGuidance !== false}"`)+
+        btn(icon("Music")+esc(state.zenMusic !== false ? t("Music on") : t("Music off")),"toggleMusic","","autoVoice",`aria-pressed="${state.zenMusic !== false}"`)}
       ${btn(esc(t("Exit Auto")),"exitAuto","","autoExit")}</div>
   </div>`;
 }

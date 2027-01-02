@@ -22,6 +22,7 @@ DIST = ROOT / "dist"
 ICONS = ("icons/logo.svg", "icons/icon-192.png", "icons/icon-512.png")
 WEB_ASSETS = ("icons/social-preview.png",)
 DISCOVERY_FILES = build_discovery.DISCOVERY_FILES
+TEXT_ASSETS = frozenset({"icons/logo.svg", "manifest.json", "audio/manifest.json"})
 EXERCISES = tuple(json.loads((WEB / "data/exercises.json").read_text("utf8"))["exercises"])
 AUDIO = ("audio/manifest.json", "audio/zen-loop.mp3", *(
     filename for voice in ("en-f", "en-m", "yue-f", "yue-m")
@@ -130,7 +131,7 @@ def check_bundle(*parts):
 
 def web_bundle_files(root=ROOT):
     """Files shared by the APK and OTA. Only the browser distribution includes sw.js."""
-    return sorted(["index.html", "manifest.json", *ICONS, "notices.js",
+    return sorted(["index.html", "styles.css", "manifest.json", *ICONS, "notices.js",
                    *AUDIO, *locale_paths(root), *motion_assets.paths(root)])
 
 
@@ -145,8 +146,8 @@ def render(target):
         if source.resolve() != source or source.is_symlink():
             raise ValueError(f"Unsafe asset {path}")
         (target / path).parent.mkdir(exist_ok=True)
-        if source.suffix in {".svg", ".json"}:
-            (target / path).write_bytes(source.read_text("utf8").encode("utf8"))
+        if path in TEXT_ASSETS:
+            (target / path).write_bytes(source.read_text("utf8").replace("\r\n", "\n").replace("\r", "\n").encode("utf8"))
         else:
             shutil.copyfile(source, target / path)
 
@@ -162,8 +163,12 @@ def render(target):
     canonical_url = f"{site_url}/"
     zh_url = f"{site_url}/zh-hant/"
     ld_json = build_discovery.json_ld_text(build_discovery.software_json_ld(site_url, data))
+    (target / "styles.css").write_bytes(styles.encode("utf8"))
+    # A previous worker denies newly introduced paths, but passes through
+    # versioned requests. The current worker precaches this exact URL.
+    style_url = "styles.css?v=" + hashlib.sha256(styles.encode("utf8")).hexdigest()[:12]
     html = (WEB / "index.template.html").read_text("utf8").format(
-        styles=styles, scripts=scripts, data_json=inline_json(data), policy="{policy}",
+        scripts=scripts, style_url=style_url, data_json=inline_json(data), policy="{policy}",
         locale_tags="\n".join(f'<script src="{path}"></script>' for path in locales),
         logo=(target / "icons/logo.svg").read_text("utf8"),
         og_image=og_image, og_url_tag=og_url_tag, canonical_url=canonical_url,
@@ -177,13 +182,13 @@ def render(target):
 
     template = (WEB / "sw.template.js").read_text("utf8")
     digest = hashlib.sha256(template.encode() + version.encode())
-    for path in ["index.html", "manifest.json", "motion/player.js", "motion/LICENSES.txt", *ICONS, "notices.js", *locales, AUDIO[0]]:
+    for path in ["index.html", "styles.css", "manifest.json", "motion/player.js", "motion/LICENSES.txt", *ICONS, "notices.js", *locales, AUDIO[0]]:
         digest.update((target / path).read_bytes())
     audio_digest = hashlib.sha256()
     for path in AUDIO[1:]:
         audio_digest.update(hashlib.sha256((target / path).read_bytes()).digest())
     values = dict(CACHE_NAME="goodstretch-v" + data["appVersion"], SHELL_HASH=digest.hexdigest()[:12],
-                  LOCALE_ASSETS=locales, MOTION_ASSETS=media, AUDIO_ASSETS=AUDIO[1:],
+                  STYLE_URL=style_url, LOCALE_ASSETS=locales, MOTION_ASSETS=media, AUDIO_ASSETS=AUDIO[1:],
                   DISCOVERY_PATHS=build_discovery.discovery_sw_paths(),
                   AUDIO_CACHE="goodstretch-audio-v" + audio_digest.hexdigest()[:16],
                   MOTION_CACHE="goodstretch-motion-v" + version)

@@ -20,12 +20,25 @@ test("ISS-08, ISS-17 and ISS-18 consume only recognized deep links, query first 
   assert.equal(app.prepareDeepLink().move,"E02");
 });
 
+test("Language deep links keep shared routine tokens pending for the import flow",()=>{
+  const token = Buffer.from(JSON.stringify({schema:"goodstretch.routine.v1",name:"Desk",moves:[{id:"E01"}]})).toString("base64url");
+  const href = "https://example.org/app/?lang=zh#routine="+token;
+  let cleaned;
+  const win = {history:{replaceState(_,title,url){cleaned=new URL(url);}},addEventListener(){},scrollTo(){}};
+  const app = client({win,href,initial:{safetyAck:null}});
+  assert.equal(app.prepareDeepLink().lang,"zh-Hant");
+  assert.equal(cleaned.search,"");
+  assert.equal(cleaned.hash,"#routine="+token);
+  assert.equal(app.applyPendingDeepLink(),false);
+});
+
 test("ISS-13 only shell navigations with queries use network first and the offline shell",async()=>{
   const scope = "https://example.org/app/", handlers = {}, calls = [];
+  const stylesheet = read("dist/index.html").match(/href="(styles\.css\?v=[a-f0-9]+)"/)[1];
   let online = false;
   vm.runInNewContext(read("dist/sw.js"),{URL,Response,
     self:{registration:{scope},location:new URL(scope),addEventListener:(name,fn)=>handlers[name]=fn},
-    caches:{open:async()=>({match:async key=>key==="./index.html" ? "cached" : null})},
+    caches:{open:async()=>({match:async key=>key==="./index.html" ? "cached" : key.url===scope+stylesheet ? "styles" : null})},
     fetch:async request=>{
       calls.push(request.url);
       if (!online) throw Error("offline");
@@ -41,6 +54,8 @@ test("ISS-13 only shell navigations with queries use network first and the offli
     assert.equal(await navigate(path),"cached");
     assert.equal(calls.at(-1),scope+path);
   }
+  assert.equal(await navigate(stylesheet,"cors"),"styles");
+  assert.equal(navigate("styles.css?v=stale","cors"),undefined);
   online = true;
   assert.equal((await navigate("?tab=lift")).source,"network");
   assert.equal(navigate("lower-back-hip-unwind/?src=app"),undefined);

@@ -1,6 +1,11 @@
+export const plateSizes = [25,20,15,10,5,2.5,1.25,.5];
+export const standardPlates=Object.fromEntries(plateSizes.map(kg=>[kg,kg===.5 ? 0 : 99]));
+export const setTags = {dropset:"Drop",failure:"Fail",amrap:"AMRAP"};
+export const validRpe = n => Number.isFinite(n) && n>=6 && n<=10 && Number.isInteger(n*2);
+
 // All loads are kilograms. Quantize once to grams, then count complete pairs.
 export function solvePlates(targetKg, opts = {}) {
-  const standard = [25,20,15,10,5,2.5,1.25];
+  const standard = plateSizes.slice(0,-1);
   const colors = ["#dc2626","#2563eb","#eab308","#16a34a","#f4f4f5","#52525b","#9ca3af"];
   const barKg = Number(opts.barKg ?? 20);
   targetKg = Number(targetKg);
@@ -15,7 +20,10 @@ export function solvePlates(targetKg, opts = {}) {
     if (!(grams > 0 && grams <= 5000000 && limit > 0)) continue;
     pairs.set(grams,(pairs.get(grams) || 0)+Math.floor(limit));
   }
-  const capacity = Math.max(0,Math.floor((targetKg-barKg)*500+1e-8));
+  const target = Math.max(0,(targetKg-barKg)*500);
+  // For nearest-load displays, any solution beyond twice the requested plates
+  // is farther away than the empty bar. Warmup ramps still round down.
+  const capacity = Math.floor((opts.nearest ? Math.min(target*2,(10000-barKg)*500) : target)+1e-8);
   const sizes = [...pairs.keys()].filter(g => g <= capacity).sort((a,b) => b-a);
   const gcd = (a,b) => b ? gcd(b,a%b) : a;
   const unit = sizes.reduce(gcd,0) || 1;
@@ -33,10 +41,14 @@ export function solvePlates(targetKg, opts = {}) {
         if (sum <= goal && n < (best.get(sum)?.n ?? Infinity)) best.set(sum,{n,grams,count,prev});
       }
     }
-    if (best.get(goal)?.n === Math.ceil(goal/(sizes[0]/unit))) break;
+    if (!opts.nearest && best.get(goal)?.n === Math.ceil(goal/(sizes[0]/unit))) break;
   }
   let load = 0;
-  for (const k of best.keys()) if (k > load) load = k;
+  let error=Infinity;
+  for (const k of best.keys()) {
+    const delta=Math.abs(k*unit-target);
+    if (delta<error || delta===error && k<load) { load=k; error=delta; }
+  }
   const counts = new Map();
   for (let node = best.get(load); node.n; node = node.prev)
     counts.set(node.grams,(counts.get(node.grams) || 0)+node.count);

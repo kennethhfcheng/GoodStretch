@@ -1,7 +1,9 @@
-import { db, effects, live, replaceState, setLive, state, useDatabase } from "./context.js";
+import { db, effects, live, practice, replaceState, setLive, state, useDatabase } from "./context.js";
 import { openDatabase } from "./db.js";
+import { checkBackupSize, serializeBackup } from "./backup.js";
+import { occurrences, signature } from "./csv.js";
 import { t } from "./i18n.js";
-import { latestCheckIn, migrateV2, uid } from "./model.js";
+import { latestCheckIn, migrateV2, uid, withMarker } from "./model.js";
 import { activeRecords, normalizeAssessment, localDay, setOrder, updateBest } from "./rules.js";
 
 let writeQueue;
@@ -46,7 +48,7 @@ export function buildLive(state) {
   };
   for (const e of live.events) {
     if (e.date === today) live.today.events.push(e);
-    if (e.k === "assess" && e.meta?.date) history.set(e.meta.id || e.ref,latestCheckIn(history.get(e.meta.id || e.ref),e.meta));
+    if (e.k === "assess" && e.meta?.date) history.set(e.meta.id || e.ref,withMarker(history.get(e.meta.id || e.ref),e.meta));
     if (e.k === "session" && e.src === "lb" && e.meta?.day) state.completedDays[e.meta.day] = e.meta.gentle ? "gentle" : "standard";
   }
   if (state.safetyReport) state.safetyReport = normalizeAssessment(state.safetyReport);
@@ -65,6 +67,7 @@ export async function loadStore() {
     replaceState(migrateV2(old || {},localDay()));
   }
   refreshRecords();
+  if (state.swipeSession?.date===localDay()) practice.selection = "swipe";
   if (initial) await save(state);
   else if (state.workout?.length) { state.workout=[]; await savePrefs("liftQueue","drafts","workout"); }
 }
@@ -77,11 +80,24 @@ export function savePrefs(...keys) {
   return save({prefs:Object.fromEntries(keys.map(key => [key,state[key]]))});
 }
 
-export function editPref(key,update) {
-  const gen = state.restoreGen;
-  return enqueueWrite(async () => {
-    const value = await commitState(state,{editPref:{key,update}},false,gen);
-    state[key] = value;
+// Apply just the edited item against the latest durable preference. Publish only after commit.
+export const sharedPrefs = ["stretchRoutines","exerciseNotes","plateInventory","custom","routines"];
+export function editPref(key,update,plate,guard) {
+  const gen=state.restoreGen;
+  return enqueueWrite(async ()=>{
+    const prefs={...guard?.prefs};
+    const edit=saved=>{ prefs[key]=update(saved[key]); };
+    edit(state);
+    const changes={...guard,prefs,edit,plate};
+    if (["stretchRoutines","routines","custom"].includes(key) &&
+        (prefs[key]?.length || 0)>=(state[key]?.length || 0)) {
+      // Recheck against the latest preferences and both history stores in
+      // the write transaction. Deletion stays available to free space.
+      changes.checkImport=(saved,events,sets)=>serializeBackup({...saved,...prefs,events,sets});
+      changes.checkImport(state,state.events,state.sets);
+    }
+    await commitState(state,changes,false,gen);
+    Object.assign(state,prefs);
   });
 }
 
@@ -89,7 +105,7 @@ export function enqueueWrite(operation) {
   const write = (writeQueue || Promise.resolve()).then(operation);
   // A rejected edit is visible to its caller, but must not stop later writes.
   const tail = writeQueue = write.catch(error => {
-    if (["SetConflict","SafetyAlert","SafetyChanged","AbortError"].includes(error?.name)) return;
+    if (["SetConflict","SafetyAlert","SafetyChanged","AbortError","BackupSize"].includes(error?.name)) return;
     effects.showStorageWarning(t("Save failed · Check device storage"));
     if (error && Object.isExtensible(error)) error.storageFailure = true;
     console.error(error);
@@ -105,9 +121,12 @@ async function commitState(next,changes,replace,expectedRestoreGen) {
     if (["SafetyAlert","SafetyChanged","AbortError"].includes(error.name)) await effects.refreshDurable();
     throw error;
   }
-  if (replace || changes.events?.length || changes.sets?.length || changes.prefs?.limitDecision || changes.prefs?.lastWelcomeDate || changes.prefs?.safetyAck || changes.prefs?.safetyReport || changes.prefs?.sportPacks || changes.prefs?.lang || changes.prefs?.figure || changes.prefs?.theme || changes.prefs?.voiceGuidance !== undefined || changes.prefs?.voiceLang !== undefined || changes.prefs?.voiceGender !== undefined || changes.prefs?.zenMusic !== undefined)
+  const p = changes.prefs;
+  if (replace || changes.events?.length || changes.sets?.length ||
+      p && (sharedPrefs.some(k=>p[k]!==undefined) || p.swipeSession !== undefined || p.limitDecision || p.lastWelcomeDate || p.safetyAck || p.safetyReport ||
+        p.sportPacks || p.sensitivity || p.lang || p.figure || p.theme ||
+        p.voiceGuidance !== undefined || p.voiceLang !== undefined || p.voiceGender !== undefined || p.zenMusic !== undefined))
     effects.notifyTabs();
-  else if (changes.editPref || changes.prefs?.routines || changes.prefs?.custom) effects.notifyTabs();
   return value;
 }
 
@@ -120,19 +139,38 @@ export function newEvent(k,src,ref,meta = {},date = localDay()) {
   return {id:uid(),ts:new Date().toISOString(),date,k,src,ref,meta};
 }
 
-export function record(events,sets = [],prefs,sourceId,training = !!sets.length || events.some(e => ["move","session","set"].includes(e.k)),flagReview) {
+export function record(events,sets = [],prefs,sourceId,training = !!sets.length || events.some(e => ["move","session","set"].includes(e.k)),flagReview,importFrom,completeMove) {
   const gen = state.restoreGen;
   const welcomeFrom = prefs?.lastWelcomeDate && events.length ? context().latestAssessment ?? null : undefined;
   return enqueueWrite(async () => {
     if (events.some(e=>e.k==="assess" && e.meta?.date)) {
-      prefs = {...prefs,limitDecision:null};
+      prefs = {...prefs,limitDecision:null,swipeSession:null};
       if (state.storageSafetyHold) prefs.storageSafetyHold = false;
     }
     // Recheck after every earlier write has committed and refreshed the live set list.
     if (sourceId != null && !live.sets.some(s => s.id === sourceId))
       throw Object.assign(Error(t("Set has changed. Reopen the day.")),{name:"SetConflict"});
     const next = {...state,...prefs,events:state.events.concat(events),sets:state.sets.concat(sets)};
-    await commitState(next,{events,sets,prefs,sourceId,training,flagReview,welcomeFrom},false,gen);
+    const changes={events,sets,prefs,sourceId,training,flagReview,welcomeFrom,completeMove};
+    if (importFrom) {
+      const before=occurrences(importFrom), additions=prefs.custom;
+      // Refuse a stale preview if another writer changed any incoming set count.
+      changes.checkImport=(saved,history,rows)=>{
+        const counts=occurrences(activeRecords(history,rows).sets);
+        for (const s of sets) {
+          const key=signature(s);
+          if (counts.get(key)!==before.get(key)) throw Object.assign(Error(t("Import changed")),{name:"AbortError"});
+        }
+        const known=new Map((saved.custom || []).map(ex=>[ex.exercise,ex]));
+        for (const ex of additions) if (!known.has(ex.exercise)) known.set(ex.exercise,ex);
+        prefs.custom=[...known.values()];
+        next.events=history.concat(events);
+        next.sets=rows.concat(sets);
+        checkBackupSize(serializeBackup({...saved,...prefs,events:next.events,sets:next.sets}),512*1024);
+      };
+      changes.checkImport(state,state.events,state.sets);
+    }
+    await commitState(next,changes,false,gen);
     Object.assign(state,prefs,{events:next.events,sets:next.sets});
     refreshRecords();
   });
@@ -153,7 +191,7 @@ export async function saveWelcome(score) {
     Object.assign(state,prefs);
     return;
   }
-  if (!Number.isInteger(score) || score<0 || score>5) throw RangeError("Invalid stiffness");
+  if (!Number.isInteger(score) || score<0 || score>5) throw RangeError(t("Invalid stiffness"));
   const a = withStiffness(context().latestAssessment,date,score);
   const existing = live.today.events.findLast(e=>e.k==="assess" && (e.meta?.id || e.ref)===a.id);
   a.id ??= uid();
@@ -163,15 +201,15 @@ export async function saveWelcome(score) {
   await record(rows,[],prefs,null,true);
 }
 
-export function logSets(sets,prefs,removed = []) {
+export function logSets(sets,prefs,removed = [],importFrom) {
   const events = sets.map(s => ({...newEvent("set","lift",s.id,{},s.date),id:"log:"+s.id,ts:s.ts}));
   const replacement = removed.length===1 && sets.length===1 ? {replacementId:sets[0].id} : {};
   return record([...removed.map(s => newEvent("delete","lift",s.id,replacement,s.date)),...events],sets,prefs,
-    replacement.replacementId ? removed[0].id : undefined,true);
+    replacement.replacementId ? removed[0].id : undefined,true,undefined,importFrom);
 }
 
 export function replaceSet(old,fields,prefs) {
-  if (!old?.id) throw Error("Missing original set.");
+  if (!old?.id) throw Error(t("Missing original set."));
   const set = {...old,...fields,id:uid(),replaces:old.id,date:old.date,exercise:old.exercise,category:old.category,
     order:old.order ?? old.ts,ts:old.ts};
   delete set.pr;
@@ -184,7 +222,7 @@ export function undoRecords(rows,prefs) {
 }
 
 export function context() {
-  return {...state,...live.today,latestAssessment:latestCheckIn(live.checkIn,state.safetyReport)};
+  return {...state,...live.today,latestAssessment:withMarker(live.checkIn,state.safetyReport)};
 }
 
 export { migrateV2, latestCheckIn } from "./model.js";

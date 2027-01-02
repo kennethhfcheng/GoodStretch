@@ -1,3 +1,4 @@
+# Keep packaged text and OTA/APK bundle hashes deterministic across platforms.
 *.svg text eol=lf
 *.json text eol=lf
 *.txt text eol=lf
@@ -11,3 +12,10 @@
 *.kts text eol=lf
 *.md text eol=lf
 *.yml text eol=lf
+LICENSE text eol=lf
+
+assets/icons/logo.svg text eol=lf
+web/manifest.json text eol=lf
+assets/motion/LICENSES.txt text eol=lf
+assets/audio/manifest.json text eol=lf
+THIRD_PARTY_NOTICES.md text eol=lf

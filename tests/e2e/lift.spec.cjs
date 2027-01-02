@@ -430,14 +430,20 @@ async function safetyTabs(browser,mode) {
     console.log("PASS cross-tab safety, cancelled timers and zero committed sets",mode);
   } finally { await ctx.close(); }
 }
-(async () => {
+async function runSuite() {
   const channel = process.env.CHROME_CHANNEL || (require("node:fs").existsSync(chromium.executablePath()) ? undefined : "chrome");
   const browser = await chromium.launch({headless:true,channel});
   try {
     await require("./welcome.cjs")(browser);
+    await require("./agent-routines.cjs")(browser);
+    await require("./community.cjs")(browser,acknowledge);
+    await require("./swipe.cjs")(browser);
     for (const mode of ["broadcast","storage","foreground","stale"]) await safetyTabs(browser,mode);
     await nativeRoundTrip(browser);
     for (const [w,h,theme] of [[390,844,"dark"],[390,844,"light"],[1440,900,"dark"]]) await walk(browser,w,h,theme);
   }
   finally { await browser.close(); }
-})().catch(e=>{console.error(e);process.exitCode=1;});
+}
+
+if (require.main === module) runSuite().catch(error => { console.error(error); process.exitCode = 1; });
+else require("@playwright/test").test("Lift", runSuite);

@@ -82,7 +82,7 @@ test("Credits, all notice paragraphs and every static UI phrase are localized",(
   const {strings}=JSON.parse(read("web/data/locales/zh-Hant.json"));
   const pages=read("THIRD_PARTY_NOTICES.md").replaceAll("\r\n","\n").split("\n## ").slice(1);
   for (const page of pages) for (const line of page.split("\n").filter(x=>x && !x.startsWith("https://"))) assert.ok(strings[line],line);
-  for (const name of ["ui/auto-session","core/prescription","views/settings","views/progress","views/today","ui/stage","ui/sheets"]) {
+  for (const name of ["ui/auto-session","core/prescription","views/settings","views/progress","views/today","ui/stage","ui/sheets","views/stretch","views/lift/track","ui/swipe-builder","core/swipe"]) {
     for (const [,key] of read("web/src/"+name+".js").matchAll(/\bt\("([^"]+)"/g)) assert.ok(strings[key],key);
   }
   for (const key of ["How to","Make it easier","1 set of {amount}","{n} sets of {amount}"]) assert.ok(strings[key],key);

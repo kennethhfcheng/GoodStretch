@@ -1,9 +1,9 @@
 import { effects, live, state } from "../../core/context.js";
 import { $, btn, esc, icon } from "../../core/dom.js";
 import { countLabel, liftExLabel, metricName, t, unitLabel } from "../../core/i18n.js";
-import { buildRepMaxTable, buildWarmupRamp, solvePlates } from "../../core/lift-tools.js";
+import { buildRepMaxTable, buildWarmupRamp, setTags, solvePlates } from "../../core/lift-tools.js";
 import { isWarmup, localDay } from "../../core/rules.js";
-import { savePrefs } from "../../core/store.js";
+import { editPref, savePrefs } from "../../core/store.js";
 import { elapsedSeconds } from "../../core/time.js";
 import { closeSheet } from "../../ui/sheets.js";
 import { formatTime, startTimer, tickTimers } from "../../ui/timers.js";
@@ -17,6 +17,9 @@ import {
 } from "./state.js";
 
 export function draftKey() { return JSON.stringify([lift.date,lift.exercise,lift.editingSet]); }
+export function timedEditor(ex,s) {
+  return s ? !!(s.seconds || s.distance) && (!s.reps || ex.timed) : ex.timed;
+}
 export function liftDraft(ex) {
   const key = draftKey();
   const s = (lift.editingSet ? live.sets.find(s => s.id===lift.editingSet) :
@@ -24,9 +27,10 @@ export function liftDraft(ex) {
   const existing = state.drafts[key];
   if (!existing || existing.prefill && existing.sourceId !== s.id) {
     state.drafts[key] = {prefill:true,sourceId:s.id,weight:s.weightKg == null ? "" : displayWeight(s.weightKg),originalKg:s.weightKg,
-      unit:units(),reps:s.reps ?? "",time:s.seconds ? formatTime(s.seconds) : "",distance:s.distance ?? "",
-      distanceUnit:s.distance ? s.distanceUnit || "" : (/row|erg/i.test(ex.exercise) ? "m" : "km"),calories:lift.editingSet ? s.calories ?? "" : "",
-      warmup:!!lift.editingSet && !!isWarmup(s),notes:lift.editingSet ? s.notes || "" : ""};
+      unit:units(),reps:s.reps ?? "",time:s.seconds ? formatTime(s.seconds) : "",distance:s.distance || "",
+      distanceUnit:lift.editingSet || s.distance ? s.distanceUnit ?? "" : (/row|erg/i.test(ex.exercise) ? "m" : "km"),calories:lift.editingSet ? s.calories ?? "" : "",
+      warmup:!!lift.editingSet && !!isWarmup(s),notes:lift.editingSet ? s.notes || "" : "",
+      rpe:lift.editingSet ? s.rpe : null,tag:lift.editingSet ? s.tag : null};
   }
   const d = state.drafts[key];
   if (d.unit && d.unit !== units() && String(d.weight ?? "").trim()) {
@@ -93,6 +97,7 @@ export function updateMeter(d) {
 
 function trackForm(ex,rows) {
   const d = liftDraft(ex);
+  const timed=timedEditor(ex,rows.find(s=>s.id===lift.editingSet));
   const meter = intensity(d,ex.exercise);
   const last = !ex.timed && exerciseSets(ex.exercise).findLast(s=>s.date<lift.date && !isWarmup(s));
   const prior = last && daySets(last.date).reduce((v,s)=>s.exercise===ex.exercise && !isWarmup(s) ? Math.max(v,s.weightKg*s.reps) : v,0);
@@ -104,12 +109,19 @@ function trackForm(ex,rows) {
       `aria-label="${esc((dir<0 ? t("Decrease ") : t("Increase "))+label)}"`);
     return `<div class="stepper"><b>${esc(label)}</b><div>${control(-1)+input(key,label,mode)+control(1)}</div></div>`;
   };
-  return `<section class="trackForm">${ex.timed ?
+  const note = Object.hasOwn(state.exerciseNotes,ex.exercise) ? state.exerciseNotes[ex.exercise] : "";
+  return `<section class="trackForm">
+    <details class="pinnedNote"><summary>${esc(t("Pinned note"))} · ${esc(note || t("Edit"))}</summary>
+      <div class="row"><input id="pinned" maxlength="500" aria-label="${esc(t("Pinned note"))}" value="${esc(note)}">${btn(esc(t("Save")),"pin","","chip")}</div></details>
+    ${timed ?
     `<div class="two"><label>${esc(t("Time"))} ${input("time",t("Time"),"text",t("mm:ss or hh:mm:ss"))}</label><label>${esc(t("Calories (kcal)"))} ${input("calories",t("Calories"),"decimal",t("Optional"))}</label></div>
     <div class="two"><label>${esc(t("Distance"))} ${input("distance",t("Distance"))}</label><label>${esc(t("Unit"))}<select data-lift="distanceUnit">${distanceKm(d)==null ? `<option value="">${esc(t("Unknown"))}</option>` : ""}${options(["km","m","mi","yd"],d.distanceUnit)}</select></label></div>
     <div class="row spread">${esc(t("Pace"))} <b id="pace">${paceLabel(d)}</b></div>` :
     stepper("weight",t("WEIGHT ({unit})",{unit:unitLabel(units())}),"decimal")+(meter ? `<div class="rmMeter" aria-live="polite">${meter}</div>` : "")+stepper("reps",t("REPS"),"numeric")+powerTools(ex)}
-    <div class="row">${ex.timed ? "" : btn("W","warmup","","chip",`aria-label="${esc(t("Warmup"))}" aria-pressed="${!!d.warmup}"`)}${input("notes",t("Comment"),"text",t("Comment"))}</div>
+    ${timed ? "" : `<div class="row wrap effort">${btn("W","warmup","","chip",`aria-label="${esc(t("Warmup"))}" aria-pressed="${!!d.warmup}"`)}
+      ${Object.entries(setTags).map(([tag,label])=>btn(esc(t(label)),"warmup",tag,"chip",`aria-pressed="${d.tag===tag}"`)).join("")}
+      <select data-lift="rpe" aria-label="RPE"><option value="">RPE</option>${options(Array.from({length:9},(_,i)=>6+i/2),+d.rpe,n=>n+" (RIR "+(10-n)+")")}</select>
+    </div>`}${input("notes",t("Comment"),"text",t("Comment"))}
     <div class="saveActions">${btn(esc(lift.editingSet ? t("UPDATE") : t("SAVE")),"commitSet","","saveSet")+
       (lift.editingSet ? btn(esc(t("DELETE")),"deleteSet","","deleteSet") : "")+btn(esc(t("CLEAR")),"clearSet","","clearSet")}</div></section>
     ${workoutLink()}<section class="trackList"><b>${esc(dateTitle())} · ${esc(countLabel(rows.length,"set"))}</b>${rows.map((s,i) => setLine(s,i,true,prior)).join("")}</section>`;
@@ -157,6 +169,21 @@ export function readLiftField(input) {
 }
 
 export const trackActions = {
+  async pin() {
+    const input=$("#pinned"), name = lift.exercise, note = input.value.trim().slice(0,500);
+    if (["__proto__","prototype","constructor"].includes(name)) throw Error(t("Invalid name"));
+    if (input.saving===note || state.exerciseNotes[name]===note) return;
+    input.saving=note;
+    try {
+      await editPref("exerciseNotes",notes=>{
+        const next={...notes};
+        if (note) next[name]=note;
+        else delete next[name];
+        return next;
+      });
+    } finally { delete input.saving; }
+    if (input.isConnected) input.closest("details").querySelector("summary").textContent=t("Pinned note")+" · "+(note || t("Edit"));
+  },
   moreHistory() { lift.historyLimit+=25; effects.render(); },
   lastSet(id) {
     const last = live.sets.find(s=>s.id===id);
@@ -170,17 +197,16 @@ export const trackActions = {
   plates() {
     const d = liftDraft(currentExercise());
     const target = targetKg(d);
-    const p = solvePlates(target,barOptions());
-    const near = solvePlates(Math.min(10000,target+1.25),barOptions());
-    const best = Math.abs(near.remainderKg)<Math.abs(p.remainderKg) ? near : p;
-    effects.sheet(t("Plate Calculator"),`<p>${esc(t("Target {target} kg · {bar} kg bar",{target:+target.toFixed(3),bar:p.barKg}))}</p>
-      <b>${esc(p.exact ? t("Load") : t("Closest loadable"))} · ${best.achievableKg} kg</b>
+    const best = solvePlates(target,{...barOptions(),nearest:true});
+    effects.sheet(t("Plate Calculator"),`<p>${esc(t("Target {target} kg · {bar} kg bar",{target:+target.toFixed(3),bar:best.barKg}))}</p>
+      <b>${esc(best.exact ? t("Load") : t("Closest loadable"))} · ${best.achievableKg} kg</b>
       <p>${esc(t("Each side"))}</p><div class="plateRow"><i class="plateBar"></i>
       ${best.perSide.map(({kg,count})=>`<span class="plateDisc p${kg<5 ? kg*100 : kg}">${count>1 ? count+"×" : ""}${kg}</span>`).join("") || esc(t("Bar only"))}</div>
       ${btn(esc(t("Use {val} {unit}",{val:displayWeight(best.achievableKg),unit:unitLabel(units())})),"fillWeight",best.achievableKg,"wide primary")}`);
   },
   ramp() {
     const f = strengthFields(liftDraft(currentExercise()));
+    if (!Number.isFinite(f.weightKg) || f.weightKg < 0 || f.weightKg > 10000) throw Error(t("Use 0–10000 kg"));
     const rows = buildWarmupRamp(f.weightKg,f.reps,barOptions());
     effects.sheet(t("Warmup Ramp"),rows.map(s=>btn(esc(t("Log {w} {unit} × {r}",{w:displayWeight(s.weightKg),unit:unitLabel(units()),r:s.reps})),"logWarmup",s.weightKg+":"+s.reps,"listRow")).join("") ||
       `<p>${esc(t("Enter a working weight above the bar."))}</p>`);

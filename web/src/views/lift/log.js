@@ -4,7 +4,8 @@ import {
   countLabel, currentLang, dateLocale, liftExLabel, localePack, muscleLabel, t,
   unitLabel
 } from "../../core/i18n.js";
-import { solvePlates } from "../../core/lift-tools.js";
+import { setTags, solvePlates } from "../../core/lift-tools.js";
+import { matchesExercise } from "../../core/search.js";
 import { isWarmup, localDay, offsetDay, planToday } from "../../core/rules.js";
 import { context, savePrefs } from "../../core/store.js";
 import { nativeBridge } from "../../io/native.js";
@@ -32,9 +33,10 @@ function trophy(s) {
 }
 
 export function platePreview(kg) {
-  const {barKg} = barOptions();
-  if (!(Number.isFinite(barKg) && barKg >= 0 && kg >= barKg && kg <= 10000)) return "";
-  const load = solvePlates(kg,barOptions());
+  const opts = barOptions();
+  const bar = Number(opts.barKg);
+  if (!(Number.isFinite(bar) && bar >= 0 && bar <= 10000 && Number.isFinite(kg) && kg >= bar && kg <= 10000)) return "";
+  const load = solvePlates(kg,{...opts,barKg:bar,nearest:true});
   const discs = load.perSide.map(({kg,count}) =>
     `<span class="plateDisc p${kg<5 ? kg*100 : kg}">${count>1 ? count+"×" : ""}${kg}</span>`).join("");
   return `<span class="platePreview"><span class="plateRow"><i class="plateBar"></i>${discs}<i class="plateBar"></i></span>
@@ -55,15 +57,18 @@ export function setLine(s,i,editable=false,prior=0,preview=false) {
     if (pr) values[2] = esc(s.reps)+" "+esc(t("reps"))+" "+trophy(s);
   }
   const ghost = prior && !isWarmup(s) ? `<span class="ghostFill" style="width:${Math.min(100,100*s.weightKg*s.reps/prior)}%"></span>` : "";
+  const badges = [isWarmup(s) ? t("Warmup") : s.tag && t(setTags[s.tag]),s.rpe && "RPE "+s.rpe].filter(Boolean).join(" · ");
   const content = ghost+(editable ? "<small>"+(i+1)+"</small>" : "")+values.map(v => "<span>"+v+"</span>").join("")+
-    (isWarmup(s) || s.notes ? "<small class='setNote'>"+(isWarmup(s) ? esc(t("Warmup  ")) : "")+esc(s.notes)+"</small>" : "");
+    (badges || s.notes ? "<small class='setNote'>"+(badges ? "<b>"+esc(badges)+"</b> " : "")+esc(s.notes)+"</small>" : "");
   const cls = "setLine"+(cardio ? " cardio" : preview && live.trophies.has(s.id) ? " recordSet" : "");
   return editable ? btn(content,"editSet",s.id,cls+" editable",'aria-pressed="'+(lift.editingSet===s.id)+'"') : '<span class="'+cls+'">'+content+'</span>';
 }
 
 export function liftPicker(term = "",category = "All") {
-  const q = term.toLowerCase().trim();
-  return liftLibrary().filter(ex => (category==="All" || ex.category===category) && (ex.exercise.toLowerCase().includes(q) || liftExLabel(ex.exercise).toLowerCase().includes(q)))
+  const recent = new Map();
+  if (!term.trim()) live.sets.forEach((s,i)=>recent.set(s.exercise,i+1));
+  return liftLibrary().filter(ex => (category==="All" || ex.category===category) && matchesExercise(term,ex.exercise,liftExLabel(ex.exercise)))
+    .sort((a,b)=>(recent.get(b.exercise)||0)-(recent.get(a.exercise)||0))
     .map(ex => btn(`<span>${dot(ex.category)} ${esc(liftExLabel(ex.exercise))}</span><small>${esc(muscleLabel(ex.category))}</small>`,"addLift",ex.exercise,"listRow")).join("") || `<p>${esc(t("No matches"))}</p>`;
 }
 

@@ -6,6 +6,8 @@
 
 The first inline script assigns the escaped exercise catalog and motion variants to `window.APP_DATA`. [data.js](../web/src/core/data.js) reads this value once. The build rejects JSON in the application graph. The Traditional Chinese locale, formatted notices and standalone motion player load before the app script. CSP hashes cover both inline scripts in their final UTF-8 form.
 
+The minified `styles.css` ships alongside the HTML in the browser, APK and OTA distributions. The stylesheet URL includes a content hash so older service workers allow the first request through. The current worker precaches that exact URL for offline use.
+
 [The shell](../web/src/shell.js) binds rendering, navigation, storage notifications and tab refresh callbacks before boot. [Context](../web/src/core/context.js) exposes live bindings for the current database, snapshot and derived indexes, plus transient navigation and practice state. This lets views follow tab updates without importing the shell. [DOM helpers](../web/src/core/dom.js) centralize escaping, buttons and icons. The store queues writes and the database enforces durable safety checks. Settings and its two attribution views share primary navigation. The build embeds the notice paragraphs, source links and legal texts in a local script that also works over `file://`.
 
 ## Guided sessions

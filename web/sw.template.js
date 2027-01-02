@@ -12,6 +12,7 @@ const ASSETS = [
   "notices.js", "motion/player.js", "motion/manifest.json", "motion/LICENSES.txt",
   "./",
   "./index.html",
+  {{STYLE_URL}},
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/logo.svg",
@@ -95,7 +96,7 @@ self.addEventListener("fetch", (event) => {
   if (!url.href.startsWith(self.registration.scope)) return;
   // Keep query-bearing navigation URLs in the browser, but never cache one
   // shell per query or overwrite the canonical shell with a query response.
-  const query = !!url.search;
+  const query = !!url.search && url.href !== new URL({{STYLE_URL}},self.registration.scope).href;
   if (query) {
     url.search = "";
     if (event.request.mode !== "navigate" ||

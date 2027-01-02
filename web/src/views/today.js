@@ -3,8 +3,8 @@ import { DATA } from "../core/data.js";
 import { $, btn, copy, dialog, esc, icon } from "../core/dom.js";
 import { cardTitle, exField, exName, rxLabel, t, tKey } from "../core/i18n.js";
 import { checkInLimit, localDay } from "../core/rules.js";
-import { activeSession, replayRound, celebrate, chooseCheckInLimit, finishMove } from "../core/session.js";
-import { context, savePrefs, undoRecords } from "../core/store.js";
+import { activeSession, canChooseSessions, replayRound, celebrate, chooseCheckInLimit, finishMove, swipeCard } from "../core/session.js";
+import { context, save, savePrefs, undoRecords } from "../core/store.js";
 import { nativeBridge } from "../io/native.js";
 import { autoView } from "../ui/auto-session.js";
 import { stage } from "../ui/stage.js";
@@ -95,6 +95,7 @@ function completion(s,banner) {
 
 export function todayView() {
   const s = activeSession();
+  if (s.id==="missing") return `<section><p>${esc(t("This routine is no longer available."))}</p>${btn(esc(t("Quick Routines")),"sessions","","primary")}</section>`;
   if (s.safety && s.id !== "pause") return s.id === "tracking" ? trackingCard() : safetyCard(s.storageHold);
   const {latestAssessment:latest,limitDecision,date} = context();
   const limit = checkInLimit(latest,limitDecision,date);
@@ -113,16 +114,19 @@ export function todayView() {
   return `<div class="today">
     ${banner}
     ${card.caution ? "" : `<div class="quickCheck row spread">${btn(esc(routine)+icon("ChevronRight"),"sessions","","routinePicker link")}
+      ${canChooseSessions() ? btn(esc(t("Swipe")),"swipeBuilder","","",`aria-label="${esc(t("Swipe Builder"))}"`) : ""}
       ${btn(esc(check),"checkIn","","chip")}</div>`}
     <section class="player">
-      <div class="row spread"><span class="muted">${esc(t("Day {n} of 30",{n:s.dayNum}))} · ${index+1} / ${moves.length}</span></div>
+      <div class="row spread"><span class="muted">${esc(s.src==="custom" ? t("Custom routine") : t("Day {n} of 30",{n:s.dayNum}))} · ${index+1} / ${moves.length}</span></div>
       <div class="segments">${moves.map((m,i) => btn("","move",i,(checked[i] ? "checked " : "")+(i === index ? "current" : ""),
-        `aria-label="${i+1}. ${esc(exName(m.id))}${checked[i] ? esc(t(", done")) : ""}"`)).join("")}</div>
-      ${stage(move.id,variant,"motion",bilateral ? practice.activeSide : null,move.hold,!complete)}
-      <div class="exercise"><h2>${copy(exName(move.id))}</h2><b class="rx">${compactRx(move)}</b></div>
-      <div class="cueArea"><p class="cue">${copy(exField(ex,"cueShort"))}</p></div>
+        `aria-label="${i+1}. ${esc(m.name || exName(m.id))}${checked[i] ? esc(t(", done")) : ""}"`)).join("")}</div>
+      ${stage(move.id,variant,"motion",bilateral ? practice.activeSide : null,move.hold,!complete,move)}
+      <div class="exercise"><h2>${esc(move.name || exName(move.id))}</h2><b class="rx">${compactRx(move)}</b></div>
+      ${ex ? `<div class="cueArea"><p class="cue">${copy(exField(ex,"cueShort"))}</p></div>` :
+        move.cue?.trim() ? `<div class="cueArea"><p class="cue">${esc(move.cue)}</p></div>` : ""}
       <div class="row spread wrap" style="margin:4px 0 4px">
-        <div class="row tools" style="margin:0">${["How to","Make it easier"].map(k => btn(esc(t(k)),"help",k,"link")).join("")}</div>
+        <div class="row tools" style="margin:0">${ex ? ["How to","Make it easier"].map(k => btn(esc(t(k)),"help",k,"link")).join("") :
+          move.cue?.trim() ? btn(esc(t("How to")),"help","How to","link") : ""}</div>
         ${sideBar}
       </div>
       <div class="row timers">
@@ -135,9 +139,16 @@ export function todayView() {
         <div class="timerRest">${restBtn+btn(esc(t("+10s")),"extend",10,"chip","hidden")}</div>
       </div>
       <div class="actions">${btn(icon("ChevronLeft"),"jump",-1,"arrow",`aria-label="${esc(t("Previous move"))}"`)}
-      ${complete ? btn(esc(t("Repeat round ↻")),"repeat","","primary") : btn(esc(t("Done ✓")),"done","","primary")}
+      ${complete ? btn(esc(t("Repeat round ↻")),"repeat","","primary") : btn(esc(t("Done ✓")),"done",s.key,"primary")}
       ${btn(icon("ChevronRight"),"jump",1,"arrow",`aria-label="${esc(t("Next move"))}"`)}</div>
     </section></div>`;
+}
+
+function shiftMove(dir) {
+  for (const el of document.querySelectorAll(".player .stageWrap, .player .exercise")) {
+    el.dataset.dir = dir > 0 ? "next" : "prev";
+    el.classList.add("stageShift");
+  }
 }
 
 export function jumpMove(delta) {
@@ -146,6 +157,7 @@ export function jumpMove(delta) {
   practice.activeSide = "L";
   todayActions.move((s.index + delta + s.moves.length) % s.moves.length,null,delta);
 }
+let replaying = false;
 export const todayActions = {
   async checkInLimit(choice) {
     try { await chooseCheckInLimit(choice); }
@@ -154,26 +166,55 @@ export const todayActions = {
     $(".limitStatus b")?.focus?.({preventScroll:true});
   },
   replayDay() {
+    if (replaying) return;
     const prev = practice.completed;
     const id = !prev || prev.day ? "lb-done" : prev.id;
+    if (id==="swipe") {
+      const card = canChooseSessions() && swipeCard({...context(),swipeSession:prev.swipeSession});
+      if (card) return todayActions.repeat(card);
+      practice.completed = practice.selection = null;
+      return effects.render();
+    }
     practice.completed = null;
     practice.selection = id;
-    todayActions.repeat();
+    return todayActions.repeat();
   },
   side(v) { practice.activeSide = v === "R" ? "R" : "L"; cancelTimer("timer"); effects.render(); },
-  choose(id) {
+  choose(id,button,cleared=false) {
+    effects.hideToast();
+    practice.missing=false;
+    if (id!=="swipe") {
+      state.swipeSession = null;
+      if (!cleared) savePrefs("swipeSession");
+    }
     practice.completed = null;
     practice.selection = id;
     practice.activeSide = "L";
     cancelTimer("timer");
     effects.navigate("Today");
   },
-  repeat() {
-    const s = activeSession();
-    if (s.safety || !s.baseKey) return;
-    let round = replayRound[s.baseKey] || 0;
-    do { round++; } while (live.today.events.some(e=>e.k==="session" && e.meta?.key===`${s.baseKey}-r${round}`));
-    replayRound[s.baseKey] = round;
+  async repeat(card) {
+    if (replaying) return;
+    const {safety,baseKey,id,moves} = card || activeSession();
+    if (safety || !baseKey) return;
+    effects.hideToast();
+    let round = replayRound[baseKey] || 0;
+    do { round++; } while (live.today.events.some(e=>e.k==="session" && e.meta?.key===`${baseKey}-r${round}`));
+    if (id==="swipe") {
+      if (round>99) return;
+      const next = {...(card ? practice.completed.swipeSession : state.swipeSession),moves,baseKey,round};
+      replaying = true;
+      try { await save({training:true,guided:"standard",prefs:{swipeSession:next}}); }
+      catch (err) {
+        if (practice.selection==="swipe" && activeSession().id!=="swipe") practice.selection = null;
+        if (err.name!=="AbortError") effects.toast(t(err.message));
+        return effects.render();
+      } finally { replaying = false; }
+      practice.completed = null;
+      practice.selection = "swipe";
+      state.swipeSession = next;
+    }
+    replayRound[baseKey] = round;
     practice.activeSide = "L";
     cancelTimer("timer");
     effects.render();
@@ -187,7 +228,7 @@ export const todayActions = {
     savePrefs("positions");
     nativeBridge.haptic("tick");
     effects.render();
-    $(".player")?.classList.add((delta ?? i-s.index)>0 ? "slide-left" : "slide-right");
+    if (Number(i) !== s.index) shiftMove(delta ?? i-s.index);
   },
   jump(n) { jumpMove(Number(n)); },
   timer(n,b) {
@@ -202,10 +243,12 @@ export const todayActions = {
     if (s.safety || s.completedDay || t?.meta?.purpose!=="hold" || t.endsAt<=Date.now()) return;
     return startTimer("timer",10+(t.endsAt-Date.now())/1000,t.started,t.meta);
   },
-  async done() {
+  async done(keyShown) {
     const s = activeSession();
+    if (keyShown && keyShown!==s.key) return;
     if (practice.auto || s.safety || s.completedDay || s.complete) return;
     if (s.checked[s.index]) return jumpMove(1);
+    const swipe = s.id==="swipe" && state.swipeSession;
     const result = await finishMove(s);
     if (!result) return;
     const {rows,left,day} = result;
@@ -216,7 +259,7 @@ export const todayActions = {
     nativeBridge.haptic(left ? "tick" : "done");
     effects.render();
     if (left) {
-      $(".player")?.classList.add("slide-left");
+      shiftMove(1);
       $(`.segments [data-value="${index}"]`)?.classList.add("justDone");
     }
     const message = !left ? t("Session complete ✓") : left===1 ? t("One move left") :
@@ -224,7 +267,9 @@ export const todayActions = {
     if (message) effects.toast(message,async () => {
       const restore = {positions:{...state.positions,[key]:index}};
       if (!left && src === "lb" && !s.card.replayDay) restore.currentDay = day;
+      if (swipe) restore.swipeSession = swipe;
       await undoRecords(rows,restore);
+      if (swipe) replayRound[swipe.baseKey] = swipe.round || 0;
       practice.completed = null;
       practice.selection = s.id;
       effects.navigate("Today");
@@ -233,7 +278,7 @@ export const todayActions = {
 };
 let touchStart;
 document.addEventListener("touchstart",e => {
-  touchStart = e.target.closest(".player") && !e.target.closest(".videoActive,iframe") ? e.touches[0] : null;
+  touchStart = e.target.closest(".player") && !e.target.closest(".videoActive,iframe,.segments") ? e.touches[0] : null;
 },{passive:true});
 document.addEventListener("touchend",e => {
   if (!touchStart || dialog.open) return;

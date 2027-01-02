@@ -31,7 +31,7 @@ test("ISS-06 malformed Lift fields cannot replace history through Settings",asyn
   }
   assert.equal(commits,0);
   assert.deepEqual(app.state.sets,[existing]);
-  const sets = [{...row,weightKg:10000,rpe:8.5,tags:["pull"],tag:"pull",notes:"",warmup:false,category:"Back"},
+  const sets = [{...row,weightKg:10000,rpe:8.5,tags:["pull"],tag:"amrap",notes:"",warmup:false,category:"Back"},
     {...lift("Run"),weightKg:null,reps:null,seconds:60,distance:0.5,distanceUnit:"km",calories:0,tags:[]}];
   assert.deepEqual(restore({sets}).state.sets,sets);
 });
@@ -82,8 +82,9 @@ test("ISS-06 invalid Lift settings are rejected before restore and legacy bad da
     routines:[{},[null],[{name:" ",names:[]}],[{name:"X",names:[1]}],[{name:"X",names:[],id:"__proto__"}]],
     liftQueue:[[],{[date]:{}},{[date]:[false]}]
   };
+  const errors = {custom:/Invalid custom exercise/,routines:/Invalid routines/,liftQueue:/Invalid exercise queue/};
   for (const [key,values] of Object.entries(invalid)) for (const value of values)
-    assert.throws(()=>restore({[key]:value}),/invalid preferences/,key);
+    assert.throws(()=>restore({[key]:value}),errors[key] || /invalid settings/,key);
   const valid = {currentDay:30,barKg:0,warmupRest:3600,weightStep:1000,sportPacks:{ski:false},
     routines:[{id:"r1",name:"Day",names:["Bench"]}],custom:[{exercise:"Bench",category:"Chest"}],
     liftQueue:{[date]:["Bench"]}};
@@ -102,7 +103,7 @@ test("ISS-09 calendar dates must exist in records, check-ins and date-indexed pr
     {events:[{...session("a"),k:"assess",meta:{date:bad}}]},{limitDecision:{date:bad}},
     {liftQueue:{[bad]:[]}},{checkInDecision:{[bad]:true}},{assessments:[{date:bad}]},
     {safetyReport:{date:bad}},{lastDate:"2026-04-31"},{skiDate:"2026-13-01"}])
-    assert.throws(()=>restore(state),/invalid/);
+    assert.throws(()=>restore(state),/invalid/i);
   assert.equal(restore({lastDate:"2024-02-29"}).state.lastDate,"2024-02-29");
 });
 
