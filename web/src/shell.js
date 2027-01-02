@@ -116,8 +116,14 @@ const actions = {
     navigation.about = null;
     lift.exercise = lift.editingSet = null;
     motion?.dispose();
+    const changed = navigation.page !== name;
     navigation.page = name;
     effects.render();
+    const view = changed && $("main > *");
+    if (view && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      view.classList.add("viewEnter");
+      view.addEventListener("animationend",()=>view.classList.remove("viewEnter"),{once:true});
+    }
     window.scrollTo(0,0);
   },
   theme(value) {
@@ -226,11 +232,12 @@ function rollover() {
   savePrefs("lastDate","positions","swipeSession");
   effects.render();
 }
+const SWIPE_NAV_GUARD = 500;
 document.addEventListener("click",async e => {
   const b = e.target.closest("[data-action]");
   if (!validSafetyAck(state?.safetyAck) && !["setMode","welcomeLang","dismissBrowserHint","dismissInstallHint","installPwa"].includes(b?.dataset.action)) return;
   if (!b || b.disabled || !Object.hasOwn(actions,b.dataset.action)) return;
-  if (b.dataset.action==="nav" && (e.detail || e.pointerType==="touch") && b.closest("#tabs") && performance.now()-swipeClosedAt<350) return;
+  if (b.dataset.action==="nav" && (e.detail || e.pointerType==="touch") && b.closest("#tabs") && performance.now()-swipeClosedAt<SWIPE_NAV_GUARD) return;
   try { await actions[b.dataset.action](b.dataset.value,b); }
   catch (err) { if (err.name !== "AbortError") toast(t(err.message)); }
 });
@@ -342,29 +349,6 @@ function watchTabs() {
   });
 }
 
-let tabRevealTimer;
-function setTabsActive(on,delay = 0) {
-  clearTimeout(tabRevealTimer);
-  const el = $("#tabs");
-  if (!el) return;
-  if (on) el.classList.add("tabsActive");
-  else if (delay) tabRevealTimer = setTimeout(() => el.classList.remove("tabsActive"),delay);
-  else el.classList.remove("tabsActive");
-}
-document.addEventListener("touchstart",e => {
-  if (e.target.closest("#tabs")) setTabsActive(true);
-  else setTabsActive(false);
-},{passive:true});
-document.addEventListener("touchend",e => {
-  if (e.target.closest("#tabs")) setTabsActive(false,450);
-},{passive:true});
-document.addEventListener("touchcancel",() => setTabsActive(false),{passive:true});
-document.addEventListener("pointerover",e => {
-  if (e.pointerType !== "touch" && e.target.closest("#tabs")) setTabsActive(true);
-});
-document.addEventListener("pointerout",e => {
-  if (e.pointerType !== "touch" && e.target.closest("#tabs") && !e.relatedTarget?.closest?.("#tabs")) setTabsActive(false);
-});
 function syncKbOpen() {
   const focused = !!document.activeElement?.matches("input:not([type=checkbox],[type=radio]),textarea,select");
   const vh = window.visualViewport?.height || window.innerHeight;
@@ -400,7 +384,7 @@ export async function boot() {
   }
 }
 window.__goodstretchHandleBack = () => {
-  const activeVid = $(".stageWrap[data-view=video]",dialog.open ? dialog : document);
+  const activeVid = $(".stageWrap[data-view=video]",dialog.open ? dialog : $("main"));
   if (activeVid && !practice.auto) { mountLocalMode(activeVid); return true; }
   if (dialog.open) { dismissSheet(); return true; }
   if (navigation.about) { actions.nav("Settings"); return true; }

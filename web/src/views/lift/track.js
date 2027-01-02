@@ -106,7 +106,7 @@ function trackForm(ex,rows) {
   };
   const note = Object.hasOwn(state.exerciseNotes,ex.exercise) ? state.exerciseNotes[ex.exercise] : "";
   return `<section class="trackForm">
-    <details><summary>${esc(t("Pinned note"))} · ${esc(note || t("Edit"))}</summary>
+    <details class="pinnedNote"><summary>${esc(t("Pinned note"))} · ${esc(note || t("Edit"))}</summary>
       <div class="row"><input id="pinned" maxlength="500" aria-label="${esc(t("Pinned note"))}" value="${esc(note)}">${btn(esc(t("Save")),"pin","","chip")}</div></details>
     ${timed ?
     `<div class="two"><label>${esc(t("Time"))} ${input("time",t("Time"),"text",t("mm:ss or hh:mm:ss"))}</label><label>${esc(t("Calories (kcal)"))} ${input("calories",t("Calories"),"decimal",t("Optional"))}</label></div>

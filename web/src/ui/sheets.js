@@ -7,22 +7,36 @@ import { quickRoutines } from "../core/rules.js";
 import { activeSession, canChooseSessions } from "../core/session.js";
 import { clearVideo, externalVideo, mountStages, videoSpec } from "./stage.js";
 
-let sheetDismissTimer;
 export let sheetGen = 0, swipeClosedAt = -Infinity;
 export function closeSheet(gen) {
   if (typeof gen === "number" && gen !== sheetGen) return;
-  clearTimeout(sheetDismissTimer);
   if (!dialog.open || !validSafetyAck(state?.safetyAck)) return;
-  sheetGen++;
-  if ($(".swipeBuilder",dialog)) swipeClosedAt = performance.now();
+  const closing = ++sheetGen;
+  const swipe = $(".swipeBuilder",dialog);
+  if (swipe) swipeClosedAt = performance.now();
   dialog.onkeydown = null;
   if ($(".stage",dialog)) clearVideo();
   dialog.classList.remove("dragging");
-  dialog.style.transform = "";
   const toastEl = $("#toast");
   if (toastEl) document.body.append(toastEl);
   dialog.close();
-  dialog.innerHTML = "";
+  // Keep the sheet painted through its discrete exit, even after close().
+  let fallback;
+  function cleanup(event) {
+    if (event && (event.target !== dialog || event.propertyName !== "transform")) return;
+    clearTimeout(fallback);
+    dialog.removeEventListener?.("transitionend",cleanup);
+    if (closing !== sheetGen || dialog.open) return;
+    dialog.style.transform = "";
+    dialog.innerHTML = "";
+    // Hidden-sheet taps can arrive a full transition after the close request.
+    if (swipe) swipeClosedAt = performance.now();
+  }
+  if (!window.matchMedia || window.matchMedia("(prefers-reduced-motion: reduce)").matches || dialog.classList.contains("welcome")) cleanup();
+  else {
+    dialog.addEventListener("transitionend",cleanup);
+    fallback = setTimeout(cleanup,180);
+  }
   if (!dialog.open) mountStages($("main"));
 }
 
@@ -38,7 +52,6 @@ export function sheet(title,html,kind = "") {
   sheetGen++;
   effects.cancelAutoLaunch();
   dialog.onkeydown = null;
-  clearTimeout(sheetDismissTimer);
   clearVideo();
   dialog.classList.remove("dragging");
   dialog.style.transform = "";
@@ -95,8 +108,7 @@ export function sheet(title,html,kind = "") {
     const vel = Math.max((d.lastY - d.prevY) / dt,d.dy / totalDt);
     if (!cancel && (d.dy > 90 || (d.dy > 24 && vel > 0.5))) {
       dlg.style.transform = "translateY(100%)";
-      clearTimeout(sheetDismissTimer);
-      sheetDismissTimer = setTimeout(closeSheet,190);
+      closeSheet();
     } else {
       dlg.style.transform = "";
     }
@@ -138,9 +150,9 @@ export const sheetActions = {
     if (state.sportPacks?.ski) packs.push({id:"ski",title:t("Ski Prep")});
     if (state.sportPacks?.racket) packs.push({id:"tennis",title:t("Racket Sports Recovery")});
     const builder = btn(`<span>${esc(t("Swipe Builder"))} <span class="riskPill">${esc(t("Experimental"))}</span><small>${esc(t("Swipe right to build a 5–10 min routine"))}</small></span>${icon("ChevronRight")}`,"swipeBuilder","","listRow");
-    effects.sheet(t("Quick Routines"),`<div class="row wrap">${btn(esc(t("Build by Time & Area")),"buildStretch","","primary")+
+    effects.sheet(t("Quick Routines"),`<div class="quickGrid">${btn(esc(t("Build by Time & Area")),"buildStretch","","primary")+
       btn(esc(t("Create routine")),"editStretch")+btn(esc(t("Import JSON")),"importRoutine")}</div>`+
-      state.stretchRoutines.map(r=>`<div class="row">${row({id:"custom:"+r.id,title:r.name})+btn(esc(t("Edit")),"editStretch",r.id,"chip")}</div>`).join("")+
+      state.stretchRoutines.map(r=>`<div class="customRoutineRow">${row({id:"custom:"+r.id,title:r.name})+btn(esc(t("Edit")),"editStretch",r.id,"chip")}</div>`).join("")+
       builder+quickRoutines.map(r => row({id:r.id,title:routineField(r,"title"),summary:routineField(r,"summary")})).join("")+
       `<h3>${esc(t("Daily Mobility · 30 days"))}</h3>`+row({id:"lb",title:t("Day {n}",{n:state.currentDay})})+row({id:"gentle",title:t("Gentle Day")})+
       (packs.length ? `<h3>${esc(t("Sport Packs"))}</h3>`+packs.map(row).join("") : ""));

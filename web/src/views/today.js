@@ -144,6 +144,13 @@ export function todayView() {
     </section></div>`;
 }
 
+function shiftMove(dir) {
+  for (const el of document.querySelectorAll(".player .stageWrap, .player .exercise")) {
+    el.dataset.dir = dir > 0 ? "next" : "prev";
+    el.classList.add("stageShift");
+  }
+}
+
 export function jumpMove(delta) {
   const s = activeSession();
   if (s.safety || s.completedDay) return;
@@ -221,7 +228,7 @@ export const todayActions = {
     savePrefs("positions");
     nativeBridge.haptic("tick");
     effects.render();
-    $(".player")?.classList.add((delta ?? i-s.index)>0 ? "slide-left" : "slide-right");
+    if (Number(i) !== s.index) shiftMove(delta ?? i-s.index);
   },
   jump(n) { jumpMove(Number(n)); },
   timer(n,b) {
@@ -252,7 +259,7 @@ export const todayActions = {
     nativeBridge.haptic(left ? "tick" : "done");
     effects.render();
     if (left) {
-      $(".player")?.classList.add("slide-left");
+      shiftMove(1);
       $(`.segments [data-value="${index}"]`)?.classList.add("justDone");
     }
     const message = !left ? t("Session complete ✓") : left===1 ? t("One move left") :

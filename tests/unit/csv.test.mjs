@@ -96,7 +96,7 @@ test("Settings previews without mutation, confirms via logSets, preserves check-
   const box={value:"Date,Exercise,Weight (kgs),Reps\n2025-01-01,New lift,40,10\n2025-01-01,New lift,40,10"}, preview={};
   app.document.querySelector=sel=>({"#csvText":box,"#csvPreview":preview,"#csvUnit":{value:"lbs"}}[sel] || app.document);
   await app.settingsActions.previewCsv();
-  assert.match(preview.innerHTML,/FitNotes.*Sets to import <b>2.*Exercise count <b>1/);
+  assert.match(preview.innerHTML,/FitNotes.*<small>Sets to import<\/small> <b>2.*<small>Exercise count<\/small> <b>1/);
   assert.equal(app.live.sets.length,0);
   await app.settingsActions.previewCsv("yes",{});
   assert.equal(app.live.sets.length,2);
@@ -105,6 +105,6 @@ test("Settings previews without mutation, confirms via logSets, preserves check-
   assert.deepEqual(app.state.custom.map(x=>x.exercise),["New lift"]);
   assert.match(app.liftPicker(),/New lift/);
   await app.settingsActions.previewCsv();
-  assert.match(preview.innerHTML,/Sets to import <b>0.*Duplicates skipped <b>2/);
+  assert.match(preview.innerHTML,/<small>Sets to import<\/small> <b>0.*<small>Duplicates skipped<\/small> <b>2/);
   assert.doesNotMatch(preview.innerHTML,/Confirm import/);
 });

@@ -61,6 +61,7 @@ async function saveTrack(remove=false,warmup) {
       if (here && !fields.warmup && group.next) lift.exercise = group.next;
     }
     effects.render();
+    if (fresh) $(`.trackList .editable[data-value="${fresh.id}"]`)?.classList.add("setPop");
     if (pr) {
       playPrChime();
       effects.toast(liftExLabel(ex.exercise)+" · "+pr+" PR");

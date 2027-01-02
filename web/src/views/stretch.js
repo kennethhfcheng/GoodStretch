@@ -17,7 +17,7 @@ const label = key=>esc(t(key));
 const summary = moves=>esc(t("{n} moves · ~{minutes} min",{n:moves.length,minutes:Math.max(1,Math.round(stretchSeconds(moves)/60))}));
 const title = name=>`<label>${label("Routine name")}<input id="stretchName" maxlength="80" required value="${esc(name)}"></label>`;
 let draft, saving;
-const optIn=(on=false)=>`<label class="row"><input type="checkbox" id="youtubeAuto" ${on ? "checked" : ""}>${label("Use YouTube video & audio in Auto mode")}</label>`;
+const optIn=(on=false)=>`<label class="toggleRow"><input type="checkbox" id="youtubeAuto" ${on ? "checked" : ""}>${label("Use YouTube video & audio in Auto mode")}</label>`;
 const enabled=()=>$("#youtubeAuto")?.checked===true;
 
 function preview(raw,fromLink=false) {
@@ -26,13 +26,13 @@ function preview(raw,fromLink=false) {
   if (fromLink) effects.pauseAuto();
   effects.sheet(t("Import Routine Preview"),`<div class="routinePreview"><h3>${esc(draft.name)}</h3>${summary(draft.moves)}
     <ol>${draft.moves.map(m=>{
-      const type=DATA.exercises[m.id] ? "3D motion" : m.video ? "YouTube" : "Timer only";
+      const [cls,type]=DATA.exercises[m.id] ? ["motion","3D motion"] : m.video ? ["yt","YouTube"] : ["timer","Timer only"];
       const video=m.video || DATA.exercises[m.id]?.video;
-      return `<li><b>${esc(m.name || exName(m.id))}</b> · ${label(type)}<br>${compactRx(timedMove(m))} · ${esc(t("Rest {n}s",{n:m.rest}))}
+      return `<li><b>${esc(m.name || exName(m.id))}</b> <span class="mediaTag ${cls}">${label(type)}</span><br>${compactRx(timedMove(m))} · ${esc(t("Rest {n}s",{n:m.rest}))}
         ${m.cue ? `<div>${esc(m.cue)}</div>` : ""}
         ${video ? `<small>YouTube · ${esc(video.title || video.id)} ${esc(video.channel)}</small>` : ""}</li>`;
     }).join("")}</ol></div>${optIn()}
-    <div class="row wrap">${btn(label("Save & Open"),"acceptRoutine","save","primary")+btn(label("Start Now"),"acceptRoutine")}</div>`);
+    <div class="sheetFoot">${btn(label("Save & Open"),"acceptRoutine","save","primary")+btn(label("Start Now"),"acceptRoutine")}</div>`);
 }
 
 export function routineLink() {
@@ -66,15 +66,15 @@ function generate() {
   const area = $("#area").value, minutes = +$("#minutes").value;
   const moves = generateRoutine(area,minutes,context());
   draft = {moves,name:t(areas[area])+" · "+t("{n} min",{n:minutes})};
-  $("#previewStretch").innerHTML = `<p><b>${summary(moves)}</b></p>`+
-    moves.map(m=>`<div class="row spread">${esc(exName(m.id))}<small>${compactRx(timedMove(m))}</small></div>`).join("")+
-    title(draft.name)+`<div class="row wrap">${btn(label("Start Now"),"startStretch","","primary")+
+  $("#previewStretch").innerHTML = `<p class="genMeta"><b>${summary(moves)}</b></p>${title(draft.name)}<div class="genList">`+
+    moves.map(m=>`<div class="row spread">${esc(exName(m.id))}<small class="genDur">${compactRx(timedMove(m))}</small></div>`).join("")+
+    `</div><div class="sheetFoot">${btn(label("Start Now"),"startStretch","","primary")+
       btn(label("Save as Routine"),"saveStretch")}</div>`;
 }
 
 function choices(term="") {
   $("#stretchChoices").innerHTML = findMoves(term).map(ex=>btn(esc(exName(ex.id))+icon("Plus"),"addStretch",ex.id,"listRow")).join("") ||
-    label("No matches");
+    `<p class="muted">${label("No matches")}</p>`;
 }
 
 function editor() {
@@ -83,15 +83,15 @@ function editor() {
       `aria-label="${label(text)}" ${disabled ? "disabled" : ""}`);
     const input=(key,text,value,attrs="")=>`<label>${label(text)}<input data-step="${i}" data-field="${key}" value="${esc(value)}" ${attrs}></label>`;
     const time='type="number" min="0" max="43200" inputmode="numeric"';
-    return `<fieldset><legend>${i+1}. ${esc(m.name || (DATA.exercises[m.id] ? exName(m.id) : t("Custom move")))}</legend>
+    return `<fieldset class="moveEditorCard"><legend class="moveCardHead"><span class="moveIdx">${i+1}</span> ${esc(m.name || (DATA.exercises[m.id] ? exName(m.id) : t("Custom move")))}</legend>
       ${DATA.exercises[m.id] ? "" : input("name","Name",m.name,'required maxlength="80"')+input("cue","Cue",m.cue,'maxlength="500"')+
-        `<label class="row"><input type="checkbox" data-step="${i}" data-field="bilateral" ${m.bilateral ? "checked" : ""}>${label("Bilateral")}</label>`}
-      <div class="row">${Object.entries(stretchBounds).map(([key,[min,max]])=>
+        `<label class="toggleRow"><input type="checkbox" data-step="${i}" data-field="bilateral" ${m.bilateral ? "checked" : ""}>${label("Bilateral")}</label>`}
+      <div class="moveNumGrid">${Object.entries(stretchBounds).map(([key,[min,max]])=>
         `<label>${label(fields[key])}<input type="number" inputmode="numeric" data-step="${i}" data-field="${key}" required min="${min}" max="${max}" value="${m[key] ?? ""}"></label>`).join("")}</div>
-      <details ${m.video || m.link || !DATA.exercises[m.id] ? "open" : ""}><summary>YouTube</summary>
+      <details class="ytDisclosure" ${m.video || m.link || !DATA.exercises[m.id] ? "open" : ""}><summary>YouTube</summary>
       ${input("link","YouTube URL or ID",m.link,'maxlength="2048"')}
       <div class="row">${input("start","Start (s)",m.start,time)+input("end","End (s)",m.end,time)}</div></details>
-      <div class="row">${tool("Up","Move Up",-1,!i)+tool("Down","Move Down",1,i===draft.moves.length-1)+tool("Close","Remove",0)}</div></fieldset>`;
+      <div class="moveCardTools">${tool("Up","Move Up",-1,!i)+tool("Down","Move Down",1,i===draft.moves.length-1)+tool("Close","Remove",0)}</div></fieldset>`;
   }).join("");
 }
 document.addEventListener("input",({target:e})=>{
@@ -142,9 +142,9 @@ async function persist(routine,launch) {
 
 export const stretchActions = {
   importRoutine() {
-    const picker=nativeBridge.isAndroid() ? "" : btn(label("Choose .json file"),"pickRoutine");
-    effects.sheet(t("Import JSON"),`<label>${label("Paste routine JSON")}<textarea id="routineJson" maxlength="${routineLimit}" rows="6"></textarea></label>
-      <div class="row wrap">${picker+btn(label("Preview import"),"previewRoutine","","primary")}</div>`);
+    const picker=nativeBridge.isAndroid() ? "" : btn(label("Choose .json file"),"pickRoutine","","csvDrop");
+    effects.sheet(t("Import JSON"),`${picker}<label>${label("Paste routine JSON")}<textarea class="codeArea" id="routineJson" maxlength="${routineLimit}" rows="6"></textarea></label>
+      <div class="sheetFoot">${btn(label("Preview import"),"previewRoutine","","primary")}</div>`);
   },
   pickRoutine() {
     const input=document.createElement("input"), box=$("#routineJson");
@@ -191,7 +191,7 @@ export const stretchActions = {
     catch { effects.sheet(t("Share / Copy link"),`<textarea readonly rows="6">${esc(text)}</textarea>`); }
   },
   buildStretch() {
-    effects.sheet(t("Build by Time & Area"),`<div class="two">
+    effects.sheet(t("Build by Time & Area"),`<div class="buildControls">
       <label>${label("Area")}<select id="area">${Object.entries(areas).map(([id,name])=>`<option value="${id}">${label(name)}</option>`).join("")}</select></label>
       <label>${label("Time")}<select id="minutes">${[5,10,15,20].map(n=>`<option value="${n}">${esc(t("{n} min",{n}))}</option>`).join("")}</select></label></div>
       <div id="previewStretch" aria-live="polite"></div>`);
@@ -207,11 +207,11 @@ export const stretchActions = {
     draft = r ? {...r,moves:r.moves.map(m=>({...m,link:m.video?.id ?? "",
       start:String(m.video?.start ?? ""),end:String(m.video?.end ?? "")}))} : {moves:[],name:""};
     effects.sheet(t("Custom routine"),title(draft.name)+optIn(usesYoutube(draft))+`<div id="stretchRows"></div>
-      ${btn(label("+ Add custom / YouTube move"),"addStretch","","wide")}
-      <div class="row wrap">${btn(label("Save"),"saveStretch","","primary")+
-        (r ? btn(label("Share / Copy link"),"shareRoutine",id)+btn(label("DELETE"),"deleteStretch","","deleteSet") : "")}</div>
+      ${btn(label("+ Add custom / YouTube move"),"addStretch","","addMoveBtn")}
       <label>${label("Find a move")}<input type="search" id="findStretch"></label>
-      <div id="stretchChoices" class="pickerList"></div>`);
+      <div id="stretchChoices" class="pickerList" aria-live="polite"></div>
+      <div class="sheetFoot">${btn(label("Save"),"saveStretch","","primary")+
+        (r ? btn(label("Share / Copy link"),"shareRoutine",id)+btn(label("DELETE"),"deleteStretch","","deleteSet") : "")}</div>`);
     editor();
     choices();
   },

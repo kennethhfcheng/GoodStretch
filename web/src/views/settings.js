@@ -38,9 +38,20 @@ function importSets(sets,existing) {
 }
 
 function inventory() {
-  return plateSizes.map(kg=>`<label>${kg} kg<input type="number" min="0" max="99" required inputmode="numeric" data-plate="${kg}"
-    value="${(state.plateInventory ?? standardPlates)[kg] ?? 0}"></label>`).join("");
+  const counts=state.plateInventory ?? standardPlates;
+  return plateSizes.map(kg=>{
+    const count=counts[kg] ?? 0;
+    return `<label class="plateCard${count===0 ? " isZero" : ""}" data-kg="${kg}"><span class="plateBadge">${kg}</span><span class="plateUnit"> ${esc(unitLabel("kgs"))}</span>
+      <input type="number" min="0" max="99" required inputmode="numeric" data-plate="${kg}" value="${count}"></label>`;
+  }).join("");
 }
+
+function updatePlate(input) {
+  input.parentElement?.classList.toggle("isZero",input.valueAsNumber===0);
+}
+document.addEventListener("input",({target})=>{
+  if (target.dataset?.plate) updatePlate(target);
+});
 
 function skiOptions() {
   if (!state.sportPacks?.ski) return "";
@@ -154,8 +165,8 @@ export function settingsView() {
     <label>${esc(t("Back comfort preference"))}<select id="sensitivity">${Object.entries({
       standard:t("Standard"),flexion:t("Avoid deep rounding (flexion)"),extension:t("Avoid deep arching (extension)")
     }).map(([s,label]) => `<option value="${s}" ${s === state.sensitivity ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label>
-    <label><input type="checkbox" id="gentle" ${state.gentleMode ? "checked" : ""}> ${esc(t("Gentle days"))}</label>
-    <label><input type="checkbox" id="voiceGuidance" ${state.voiceGuidance !== false ? "checked" : ""}> ${esc(t("Voice guidance"))}</label>
+    <label class="toggleRow"><input type="checkbox" id="gentle" ${state.gentleMode ? "checked" : ""}> ${esc(t("Gentle days"))}</label>
+    <label class="toggleRow"><input type="checkbox" id="voiceGuidance" ${state.voiceGuidance !== false ? "checked" : ""}> ${esc(t("Voice guidance"))}</label>
     <small>${esc(t("Calm spoken breathing cues, countdowns, and next stretches during hands-free sessions."))}</small>
     ${state.voiceGuidance !== false ? `<label>${esc(t("Voice language"))}<select id="voiceLang">${Object.entries({
         auto:t("Match app language"),en:t("English"),yue:t("Cantonese (廣東話)")
@@ -167,20 +178,20 @@ export function settingsView() {
       </div>
     </div>
     <div class="row">${btn(icon("Volume")+esc(t("Test voice")),"testVoice")}</div>` : ""}
-    <label><input type="checkbox" id="zenMusic" ${state.zenMusic !== false ? "checked" : ""}> ${esc(t("Calm background music"))}</label>
+    <label class="toggleRow"><input type="checkbox" id="zenMusic" ${state.zenMusic !== false ? "checked" : ""}> ${esc(t("Calm background music"))}</label>
     <small>${esc(t("Plays a soft ambient zen loop during hands-free sessions."))}</small>
     </section><section><h3>${esc(t("Lift"))}</h3><div class="two"><label>${esc(t("Weight unit"))}<select id="weightUnit">${options(["kgs","lbs"],units(),unitLabel)}</select></label>
     <label>${esc(t("Increment"))}<input inputmode="decimal" id="weightStep" value="${esc(state.weightStep || 2.5)}"></label></div>
     <div class="two"><label>${esc(t("Barbell Weight (kg)"))}<input inputmode="decimal" id="barKg" value="${esc(state.barKg ?? 20)}"></label>
       <label>${esc(t("Warmup Rest (s)"))}<input inputmode="numeric" id="warmupRest" value="${esc(state.warmupRest ?? 30)}"></label></div>
     <details><summary>${esc(t("Plate Inventory"))}</summary><small>${esc(t("Pairs available · 0 disables a plate"))}</small>
-      <div class="two" id="inventory">${inventory()}</div>${btn(esc(t("Reset to standard")),"resetPlates")}</details>
-    <label><input type="checkbox" id="alarmClock" ${state.alarmClock ? "checked" : ""}> ${esc(t("Alarm-Clock Rest Timer"))}</label>
+      <div class="plateGrid" id="inventory">${inventory()}</div>${btn(esc(t("Reset to standard")),"resetPlates")}</details>
+    <label class="toggleRow"><input type="checkbox" id="alarmClock" ${state.alarmClock ? "checked" : ""}> ${esc(t("Alarm-Clock Rest Timer"))}</label>
     <small>${esc(t("Android uses alarm-clock mode when exact alarms are allowed."))}</small>
     </section><section><h3>${esc(t("Sport Packs"))}</h3>
-    <label><input type="checkbox" id="skiPack" aria-controls="skiOptions" ${state.sportPacks?.ski ? "checked" : ""}> ${esc(t("Ski Prep pack"))}</label>
+    <label class="toggleRow"><input type="checkbox" id="skiPack" aria-controls="skiOptions" ${state.sportPacks?.ski ? "checked" : ""}> ${esc(t("Ski Prep pack"))}</label>
     <div id="skiOptions">${skiOptions()}</div>
-    <label><input type="checkbox" id="racketPack" ${state.sportPacks?.racket ? "checked" : ""}> ${esc(t("Racket sports recovery"))}</label>
+    <label class="toggleRow"><input type="checkbox" id="racketPack" ${state.sportPacks?.racket ? "checked" : ""}> ${esc(t("Racket sports recovery"))}</label>
     </section><section><h3>${esc(t("Backup & Transfer"))}</h3>
     <small>${esc(t("All records stay on this device. Export a backup to save to iCloud Drive, Google Drive, or move to a new phone."))}</small>
     <div class="row wrap">${btn(esc(t("Export backup")),"exportBackup")}${btn(esc(t("Copy JSON")),"copyBackup")}${btn(esc(t("Restore backup")),"openRestore")}</div>
@@ -199,6 +210,7 @@ export function changeSetting(e) {
     if (!e.target.checkValidity()) return e.target.reportValidity();
     return editPref("plateInventory",current=>({...(current ?? standardPlates),[kg]:+value}),kg).catch(error=>{
       e.target.value=(state.plateInventory ?? standardPlates)[kg] ?? 0;
+      updatePlate(e.target);
       effects.toast(t(error.message));
     });
   }
@@ -289,11 +301,11 @@ export const settingsActions = {
     if (grid) grid.innerHTML=inventory();
   },
   openCsv() {
-    effects.sheet(t("Import Lift CSV"),`<p>GoodStretch · Strong · Hevy · FitNotes</p>
-      ${nativeBridge.isAndroid() ? "" : btn(esc(t("Choose .csv file")),"pickCsv")}
-      <label>${esc(t("Paste CSV"))}<textarea id="csvText" rows="4" spellcheck="false"></textarea></label>
+    effects.sheet(t("Import Lift CSV"),`<div class="formatStrip">${["GoodStretch","Strong","Hevy","FitNotes"].map(f=>`<span class="formatBadge">${f}</span>`).join("")}</div>
+      ${nativeBridge.isAndroid() ? "" : btn(esc(t("Choose .csv file")),"pickCsv","","csvDrop")}
+      <label>${esc(t("Paste CSV"))}<textarea id="csvText" class="codeArea" rows="4" spellcheck="false"></textarea></label>
       <label>${esc(t("Default weight unit"))}<select id="csvUnit">${options(["kgs","lbs"],units(),unitLabel)}</select></label>
-      ${btn(esc(t("Preview import")),"previewCsv")}<div id="csvPreview" aria-live="polite"></div>`);
+      ${btn(esc(t("Preview import")),"previewCsv","","wide")}<div id="csvPreview" aria-live="polite"></div>`);
     const box = $("#csvText");
     box.oninput=()=>{ delete box.raw; box.placeholder=""; $("#csvPreview").innerHTML=""; };
     $("#csvUnit").onchange=()=>{ $("#csvPreview").innerHTML=""; };
@@ -319,14 +331,15 @@ export const settingsActions = {
     const box=$("#csvText"), preview=$("#csvPreview");
     let result;
     try { result=parseImportCsv(box.raw ?? box.value,{unit:$("#csvUnit").value,existing:live.sets}); }
-    catch (e) { preview.textContent=t(e.message); return; }
+    catch (e) { preview.innerHTML=`<p class="alert">${esc(t(e.message))}</p>`; return; }
     const {format,sets,first,last}=result;
     if (!confirm || !sets.length || preview.snapshot!==live.sets) {
       preview.snapshot=live.sets;
       const summary=[[t("Sets to import"),sets.length],[t("Exercise count"),result.exercises],
         [t("Duplicates skipped"),result.duplicates],[t("Invalid rows skipped"),result.invalid]];
-      preview.innerHTML=`<h3>${format}</h3>`+summary.map(([key,n])=>`<div class="row spread">${esc(key)} <b>${n}</b></div>`).join("")+
-        (sets.length ? `<p>${first} – ${last}</p>`+btn(esc(t("Confirm import")),"previewCsv","yes","primary") : "");
+      const stats=summary.map(([key,n],i)=>`<div class="csvStat${i===0 && sets.length>0 ? " accent" : ""}"><small>${esc(key)}</small> <b>${n}</b></div>`).join("");
+      preview.innerHTML=`<h3>${format}</h3><div class="csvStats">${stats}</div>`+
+        (sets.length ? `<p>${first} – ${last}</p><div class="sheetFoot">${btn(esc(t("Confirm import")),"previewCsv","yes","primary")}</div>` : "");
       return;
     }
     importing=button.disabled=true;
